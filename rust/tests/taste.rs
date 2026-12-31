@@ -121,7 +121,10 @@ fn the_taste_replay_runs_end_to_end() {
         last.starts_with("taste-replay-ok "),
         "the replay's last line must be assertable: {last:?}\n{stdout}"
     );
-    assert!(last.contains("tests=42/42"), "unexpected test count: {last}");
+    assert!(
+        last.contains("tests=42/42"),
+        "unexpected test count: {last}"
+    );
     assert!(last.contains("digest="), "missing digest: {last}");
     assert!(
         stdout.contains("ok - replay digest="),
@@ -139,10 +142,7 @@ fn the_taste_replay_runs_end_to_end() {
         stdout.contains("ok - refused private-data with private_data_in_public"),
         "{stdout}"
     );
-    assert!(
-        stdout.contains("ok - empty-sample result="),
-        "{stdout}"
-    );
+    assert!(stdout.contains("ok - empty-sample result="), "{stdout}");
 }
 
 #[test]
@@ -230,12 +230,27 @@ fn the_taste_replay_prints_the_t02_locked_snapshot_line() {
     );
     let report: serde_json::Value = serde_json::from_str(&stdout).expect("replay prints JSON");
     assert_eq!(report["ok"], serde_json::json!(true));
-    assert_eq!(report["chrome_rounded_2dp"]["2024"], serde_json::json!(22.23));
-    assert_eq!(report["chrome_rounded_2dp"]["2025"], serde_json::json!(28.61));
-    assert_eq!(report["chrome_rounded_2dp"]["2026"], serde_json::json!(38.48));
+    assert_eq!(
+        report["chrome_rounded_2dp"]["2024"],
+        serde_json::json!(22.23)
+    );
+    assert_eq!(
+        report["chrome_rounded_2dp"]["2025"],
+        serde_json::json!(28.61)
+    );
+    assert_eq!(
+        report["chrome_rounded_2dp"]["2026"],
+        serde_json::json!(38.48)
+    );
     assert_eq!(report["github_total_count"]["2024"], serde_json::json!(371));
-    assert_eq!(report["github_total_count"]["2025"], serde_json::json!(2010));
-    assert_eq!(report["github_total_count"]["2026"], serde_json::json!(4709));
+    assert_eq!(
+        report["github_total_count"]["2025"],
+        serde_json::json!(2010)
+    );
+    assert_eq!(
+        report["github_total_count"]["2026"],
+        serde_json::json!(4709)
+    );
     assert_eq!(report["t01_records"]["observation"], serde_json::json!(6));
     assert_eq!(report["diffs"], serde_json::json!([]));
 }
@@ -274,7 +289,10 @@ fn the_taste_judge_tests_hold() {
     let counts = summary.trim_start_matches("taste judge tests: ").trim();
     let (passed, total) = counts.split_once('/').unwrap_or(("0", "0"));
     let total = total.trim_end_matches(" passed");
-    assert_eq!(passed, total, "not every Taste T09 judge test passed: {summary}");
+    assert_eq!(
+        passed, total,
+        "not every Taste T09 judge test passed: {summary}"
+    );
     let passed: usize = passed.parse().unwrap_or(0);
     assert!(
         passed >= 34,
@@ -342,11 +360,23 @@ fn the_taste_judge_replay_runs_end_to_end() {
         last.starts_with("taste-judge-ok "),
         "the replay's last line must be assertable: {last:?}\n{stdout}"
     );
-    assert!(last.contains("tests=34/34"), "unexpected test count: {last}");
+    assert!(
+        last.contains("tests=34/34"),
+        "unexpected test count: {last}"
+    );
     assert!(last.contains("judges=8"), "unexpected judge count: {last}");
-    assert!(last.contains("qualified=1"), "unexpected qualified count: {last}");
-    assert!(last.contains("advisory=3"), "unexpected advisory count: {last}");
-    assert!(last.contains("disqualified=4"), "unexpected disqualified count: {last}");
+    assert!(
+        last.contains("qualified=1"),
+        "unexpected qualified count: {last}"
+    );
+    assert!(
+        last.contains("advisory=3"),
+        "unexpected advisory count: {last}"
+    );
+    assert!(
+        last.contains("disqualified=4"),
+        "unexpected disqualified count: {last}"
+    );
     assert!(
         stdout.contains("ok - deterministic replay: results identical across two regenerations"),
         "missing deterministic replay line:\n{stdout}"
@@ -470,8 +500,14 @@ fn the_taste_preference_replay_runs_end_to_end() {
         last.starts_with("taste-preference-ok "),
         "the replay's last line must be assertable: {last:?}\n{stdout}"
     );
-    assert!(last.contains("tests=56/56"), "unexpected test count: {last}");
-    assert!(last.contains("scenarios="), "missing scenario count: {last}");
+    assert!(
+        last.contains("tests=56/56"),
+        "unexpected test count: {last}"
+    );
+    assert!(
+        last.contains("scenarios="),
+        "missing scenario count: {last}"
+    );
     assert!(last.contains("digest="), "missing digest: {last}");
     for line in [
         "ok - scenario deterministic store digest=",
@@ -574,21 +610,32 @@ fn the_taste_fatigue_replay_runs_end_to_end() {
         last.starts_with("taste-fatigue-ok "),
         "the fatigue replay's last line must be assertable: {last:?}\n{stdout}"
     );
-    assert!(last.contains("tests=36/36"), "unexpected test count: {last}");
+    assert!(
+        last.contains("tests=36/36"),
+        "unexpected test count: {last}"
+    );
     assert!(last.contains("refs=3"), "missing refs: {last}");
-    assert!(last.contains("exhaustive=false"), "missing exhaustive flag: {last}");
+    assert!(
+        last.contains("exhaustive=false"),
+        "missing exhaustive flag: {last}"
+    );
     assert!(last.contains("windows="), "missing windows: {last}");
     assert!(last.contains("digest="), "missing digest: {last}");
     assert!(
-        stdout.contains("ok - ref 49044238 object=notch attitude=negative cause=unrelated rule=R-NOTCH"),
+        stdout.contains(
+            "ok - ref 49044238 object=notch attitude=negative cause=unrelated rule=R-NOTCH"
+        ),
         "{stdout}"
     );
     assert!(
-        stdout.contains("ok - ref 47807730 object=glassmorphism attitude=negative cause=template_sameness"),
+        stdout.contains(
+            "ok - ref 47807730 object=glassmorphism attitude=negative cause=template_sameness"
+        ),
         "{stdout}"
     );
     assert!(
-        stdout.contains("ok - ref 45690934 object=glassmorphism attitude=positive cause=preference"),
+        stdout
+            .contains("ok - ref 45690934 object=glassmorphism attitude=positive cause=preference"),
         "{stdout}"
     );
 }
@@ -627,7 +674,10 @@ fn the_taste_collector_tests_hold() {
     let counts = summary.trim_start_matches("taste collector tests: ").trim();
     let (passed, total) = counts.split_once('/').unwrap_or(("0", "0"));
     let total = total.trim_end_matches(" passed");
-    assert_eq!(passed, total, "not every Taste T03 collector test passed: {summary}");
+    assert_eq!(
+        passed, total,
+        "not every Taste T03 collector test passed: {summary}"
+    );
     let passed: usize = passed.parse().unwrap_or(0);
     assert!(
         passed >= 37,
@@ -692,8 +742,14 @@ fn the_taste_collector_replay_runs_end_to_end() {
         last.starts_with("taste-collector-ok "),
         "the collector replay's last line must be assertable: {last:?}\n{stdout}"
     );
-    assert!(last.contains("tests=37/37"), "unexpected test count: {last}");
-    assert!(last.contains("requests=3"), "unexpected demo request count: {last}");
+    assert!(
+        last.contains("tests=37/37"),
+        "unexpected test count: {last}"
+    );
+    assert!(
+        last.contains("requests=3"),
+        "unexpected demo request count: {last}"
+    );
     assert!(last.contains("digest="), "missing digest: {last}");
     assert!(
         stdout.contains("ok - demo replay counts={'ok': 3} requests=3 bytes=16206 recovered=1"),
@@ -736,7 +792,10 @@ fn the_taste_exposure_tests_hold() {
     let counts = summary.trim_start_matches("taste exposure tests: ").trim();
     let (passed, total) = counts.split_once('/').unwrap_or(("0", "0"));
     let total = total.trim_end_matches(" passed");
-    assert_eq!(passed, total, "not every Taste T10 exposure test passed: {summary}");
+    assert_eq!(
+        passed, total,
+        "not every Taste T10 exposure test passed: {summary}"
+    );
     let passed: usize = passed.parse().unwrap_or(0);
     assert!(
         passed >= 41,
@@ -798,14 +857,20 @@ fn the_taste_exposure_replay_runs_end_to_end() {
         last.starts_with("taste-exposure-ok "),
         "the exposure replay's last line must be assertable: {last:?}\n{stdout}"
     );
-    assert!(last.contains("tests=41/41"), "unexpected test count: {last}");
+    assert!(
+        last.contains("tests=41/41"),
+        "unexpected test count: {last}"
+    );
     assert!(last.contains("scenarios=5"), "missing scenarios: {last}");
     assert!(last.contains("recovered=5"), "missing recovered: {last}");
     assert!(
         last.contains("status=pending_real_audience"),
         "missing pending status: {last}"
     );
-    assert!(last.contains("synthetic=true"), "missing synthetic flag: {last}");
+    assert!(
+        last.contains("synthetic=true"),
+        "missing synthetic flag: {last}"
+    );
     assert!(last.contains("digest="), "missing digest: {last}");
     for line in [
         "ok - scenario first_sight_dislike  expected=first_sight_dislike  classified=first_sight_dislike",
@@ -854,7 +919,10 @@ fn the_taste_trend_tests_hold() {
     let counts = summary.trim_start_matches("taste trend tests: ").trim();
     let (passed, total) = counts.split_once('/').unwrap_or(("0", "0"));
     let total = total.trim_end_matches(" passed");
-    assert_eq!(passed, total, "not every Taste T07 trend test passed: {summary}");
+    assert_eq!(
+        passed, total,
+        "not every Taste T07 trend test passed: {summary}"
+    );
     let passed: usize = passed.parse().unwrap_or(0);
     assert!(
         passed >= 43,
@@ -920,13 +988,19 @@ fn the_taste_trend_replay_runs_end_to_end() {
         last.starts_with("taste-trend-ok "),
         "the trend replay's last line must be assertable: {last:?}\n{stdout}"
     );
-    assert!(last.contains("tests=43/43"), "unexpected test count: {last}");
+    assert!(
+        last.contains("tests=43/43"),
+        "unexpected test count: {last}"
+    );
     assert!(last.contains("cases=10"), "unexpected case count: {last}");
     assert!(
         last.contains("glassmorphism_stage=growing"),
         "unexpected glassmorphism stage: {last}"
     );
-    assert!(last.contains("fatigue=unknown"), "unexpected fatigue: {last}");
+    assert!(
+        last.contains("fatigue=unknown"),
+        "unexpected fatigue: {last}"
+    );
     assert!(
         last.contains("growth=meaningful_growth"),
         "unexpected growth call: {last}"
@@ -986,7 +1060,10 @@ fn the_taste_supply_tests_hold() {
     let counts = summary.trim_start_matches("taste supply tests: ").trim();
     let (passed, total) = counts.split_once('/').unwrap_or(("0", "0"));
     let total = total.trim_end_matches(" passed");
-    assert_eq!(passed, total, "not every Taste T04 supply test passed: {summary}");
+    assert_eq!(
+        passed, total,
+        "not every Taste T04 supply test passed: {summary}"
+    );
     let passed: usize = passed.parse().unwrap_or(0);
     assert!(
         passed >= 30,
@@ -1049,11 +1126,26 @@ fn the_taste_supply_replay_runs_end_to_end() {
         last.starts_with("taste-supply-ok "),
         "the supply replay's last line must be assertable: {last:?}\n{stdout}"
     );
-    assert!(last.contains("tests=30/30"), "unexpected test count: {last}");
-    assert!(last.contains("sources=4"), "unexpected source count: {last}");
-    assert!(last.contains("verified=25"), "unexpected verified sample: {last}");
-    assert!(last.contains("coverage=0.017313"), "unexpected coverage: {last}");
-    assert!(last.contains("period2_new=0/0/1"), "unexpected period-2 new: {last}");
+    assert!(
+        last.contains("tests=30/30"),
+        "unexpected test count: {last}"
+    );
+    assert!(
+        last.contains("sources=4"),
+        "unexpected source count: {last}"
+    );
+    assert!(
+        last.contains("verified=25"),
+        "unexpected verified sample: {last}"
+    );
+    assert!(
+        last.contains("coverage=0.017313"),
+        "unexpected coverage: {last}"
+    );
+    assert!(
+        last.contains("period2_new=0/0/1"),
+        "unexpected period-2 new: {last}"
+    );
     assert!(last.contains("digest="), "missing digest: {last}");
     assert!(
         stdout.contains("ok - period2 changes new={'npm': 0, 'wordpress': 0, 'ph': 1} updated={'npm': 0, 'wordpress': 0, 'ph': 0} exited={'npm': 0, 'wordpress': 0, 'ph': 1}"),
@@ -1098,7 +1190,10 @@ fn the_taste_render_tests_hold() {
     let counts = summary.trim_start_matches("taste render tests: ").trim();
     let (passed, total) = counts.split_once('/').unwrap_or(("0", "0"));
     let total = total.trim_end_matches(" passed");
-    assert_eq!(passed, total, "not every Taste T06 render test passed: {summary}");
+    assert_eq!(
+        passed, total,
+        "not every Taste T06 render test passed: {summary}"
+    );
     let passed: usize = passed.parse().unwrap_or(0);
     assert!(
         passed >= 36,
@@ -1149,7 +1244,8 @@ fn the_taste_render_replay_runs_end_to_end() {
     cmd.env("PATH", std::env::var("PATH").unwrap_or_default());
     cmd.env("PYTHONDONTWRITEBYTECODE", "1");
     cmd.env("PYTHON", &python);
-    cmd.env("GIT_CONFIG_GLOBAL", "/dev/null").env("GIT_CONFIG_NOSYSTEM", "1");
+    cmd.env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1");
     let output = cmd.output().expect("sh runs");
     let stdout = String::from_utf8_lossy(&output.stdout);
     let stderr = String::from_utf8_lossy(&output.stderr);
@@ -1166,15 +1262,39 @@ fn the_taste_render_replay_runs_end_to_end() {
         last.starts_with("taste-render-ok "),
         "the render replay's last line must be assertable: {last:?}\n{stdout}"
     );
-    assert!(last.contains("tests=36/36"), "unexpected test count: {last}");
-    assert!(last.contains("pages=25"), "unexpected p1 rendered_ok: {last}");
+    assert!(
+        last.contains("tests=36/36"),
+        "unexpected test count: {last}"
+    );
+    assert!(
+        last.contains("pages=25"),
+        "unexpected p1 rendered_ok: {last}"
+    );
     assert!(last.contains("works=21"), "unexpected p1 works: {last}");
-    assert!(last.contains("full=2"), "unexpected pooled full_page works: {last}");
-    assert!(last.contains("partial=6"), "unexpected pooled partial works: {last}");
-    assert!(last.contains("modal=2"), "unexpected pooled modal_local works: {last}");
-    assert!(last.contains("css_only=6"), "unexpected pooled css_only works: {last}");
-    assert!(last.contains("unnamed_clusters=4"), "unexpected unnamed clusters: {last}");
-    assert!(last.contains("bias=biased_upward"), "unexpected trigger bias flag: {last}");
+    assert!(
+        last.contains("full=2"),
+        "unexpected pooled full_page works: {last}"
+    );
+    assert!(
+        last.contains("partial=6"),
+        "unexpected pooled partial works: {last}"
+    );
+    assert!(
+        last.contains("modal=2"),
+        "unexpected pooled modal_local works: {last}"
+    );
+    assert!(
+        last.contains("css_only=6"),
+        "unexpected pooled css_only works: {last}"
+    );
+    assert!(
+        last.contains("unnamed_clusters=4"),
+        "unexpected unnamed clusters: {last}"
+    );
+    assert!(
+        last.contains("bias=biased_upward"),
+        "unexpected trigger bias flag: {last}"
+    );
     for marker in [
         "ok - render report p1 pages=25 works=21 failures=2 unauthorized=1",
         "ok - dedup before=36 after=26 collapsed=10",
@@ -1221,7 +1341,10 @@ fn the_taste_creation_tests_hold() {
     let counts = summary.trim_start_matches("taste creation tests: ").trim();
     let (passed, total) = counts.split_once('/').unwrap_or(("0", "0"));
     let total = total.trim_end_matches(" passed");
-    assert_eq!(passed, total, "not every Taste T11 creation test passed: {summary}");
+    assert_eq!(
+        passed, total,
+        "not every Taste T11 creation test passed: {summary}"
+    );
     let passed: usize = passed.parse().unwrap_or(0);
     assert!(
         passed >= 73,
@@ -1316,7 +1439,10 @@ fn the_taste_creation_replay_runs_end_to_end() {
         last.starts_with("taste-creation-ok "),
         "the creation replay's last line must be assertable: {last:?}\n{stdout}"
     );
-    assert!(last.contains("tests=73/73"), "unexpected test count: {last}");
+    assert!(
+        last.contains("tests=73/73"),
+        "unexpected test count: {last}"
+    );
     assert!(last.contains("tasks=9"), "unexpected task count: {last}");
     assert!(
         last.contains("plain_win_rate=0.6667"),
@@ -1334,7 +1460,10 @@ fn the_taste_creation_replay_runs_end_to_end() {
         last.contains("decision=keep_plain_no_injection"),
         "unexpected decision: {last}"
     );
-    assert!(last.contains("judge_blind=true"), "judge blind check: {last}");
+    assert!(
+        last.contains("judge_blind=true"),
+        "judge blind check: {last}"
+    );
     for marker in [
         "ok - no-glass task drops explore in trend mode; trend_context injected as environment only fatigue=unknown",
         "ok - decision=keep_plain_no_injection reasons=D-NO-GAIN",
@@ -1378,7 +1507,10 @@ fn the_taste_backtest_tests_hold() {
     let counts = summary.trim_start_matches("taste backtest tests: ").trim();
     let (passed, total) = counts.split_once('/').unwrap_or(("0", "0"));
     let total = total.trim_end_matches(" passed");
-    assert_eq!(passed, total, "not every Taste T12 backtest test passed: {summary}");
+    assert_eq!(
+        passed, total,
+        "not every Taste T12 backtest test passed: {summary}"
+    );
     let passed: usize = passed.parse().unwrap_or(0);
     assert!(
         passed >= 48,
@@ -1444,12 +1576,27 @@ fn the_taste_backtest_replay_runs_end_to_end() {
         last.starts_with("taste-backtest-ok "),
         "the backtest replay's last line must be assertable: {last:?}\n{stdout}"
     );
-    assert!(last.contains("tests=48/48"), "unexpected test count: {last}");
-    assert!(last.contains("predictions=10"), "unexpected prediction count: {last}");
+    assert!(
+        last.contains("tests=48/48"),
+        "unexpected test count: {last}"
+    );
+    assert!(
+        last.contains("predictions=10"),
+        "unexpected prediction count: {last}"
+    );
     assert!(last.contains("due=7"), "unexpected due count: {last}");
-    assert!(last.contains("labeled=4"), "unexpected labeled count: {last}");
-    assert!(last.contains("unknown=3"), "unexpected unknown count: {last}");
-    assert!(last.contains("not_due=3"), "unexpected not_due count: {last}");
+    assert!(
+        last.contains("labeled=4"),
+        "unexpected labeled count: {last}"
+    );
+    assert!(
+        last.contains("unknown=3"),
+        "unexpected unknown count: {last}"
+    );
+    assert!(
+        last.contains("not_due=3"),
+        "unexpected not_due count: {last}"
+    );
     assert!(last.contains("brier=0.1381"), "unexpected brier: {last}");
     assert!(
         last.contains("decision=insufficient_evidence"),
@@ -1499,7 +1646,10 @@ fn the_taste_evolve_tests_hold() {
     let counts = summary.trim_start_matches("taste evolve tests: ").trim();
     let (passed, total) = counts.split_once('/').unwrap_or(("0", "0"));
     let total = total.trim_end_matches(" passed");
-    assert_eq!(passed, total, "not every Taste T13 evolve test passed: {summary}");
+    assert_eq!(
+        passed, total,
+        "not every Taste T13 evolve test passed: {summary}"
+    );
     let passed: usize = passed.parse().unwrap_or(0);
     assert!(
         passed >= 46,
@@ -1569,12 +1719,27 @@ fn the_taste_evolve_replay_runs_end_to_end() {
         last.starts_with("taste-evolve-ok "),
         "the evolve replay's last line must be assertable: {last:?}\n{stdout}"
     );
-    assert!(last.contains("tests=46/46"), "unexpected test count: {last}");
+    assert!(
+        last.contains("tests=46/46"),
+        "unexpected test count: {last}"
+    );
     assert!(last.contains("rounds=1"), "unexpected round count: {last}");
-    assert!(last.contains("knob=reference_retrieval"), "unexpected knob: {last}");
-    assert!(last.contains("auto_adopt=false"), "auto_adopt must be false: {last}");
-    assert!(last.contains("real_model_calls=0"), "real model calls must be 0: {last}");
-    assert!(last.contains("rollback_ok=true"), "rollback must succeed: {last}");
+    assert!(
+        last.contains("knob=reference_retrieval"),
+        "unexpected knob: {last}"
+    );
+    assert!(
+        last.contains("auto_adopt=false"),
+        "auto_adopt must be false: {last}"
+    );
+    assert!(
+        last.contains("real_model_calls=0"),
+        "real model calls must be 0: {last}"
+    );
+    assert!(
+        last.contains("rollback_ok=true"),
+        "rollback must succeed: {last}"
+    );
     assert!(last.contains("digest="), "missing digest: {last}");
     assert!(
         stdout.contains("ok - round digest=") && stdout.contains("real_model_calls=0"),

@@ -43,7 +43,10 @@ impl World {
         std::fs::create_dir_all(dir.join("bin")).unwrap();
         let dir = dir.canonicalize().unwrap();
         std::fs::write(dir.join("pressure.json"), "{\"level\":\"ok\"}").unwrap();
-        let world = Self { dir, env: Vec::new() };
+        let world = Self {
+            dir,
+            env: Vec::new(),
+        };
         world.program("worker", WORKER);
         world.sh("git init -q -b main; git config user.email a@example.invalid; git config user.name t; \
              \"$HARNESS\" setup --name ada >/dev/null; \"$HARNESS\" init --verify true --id demo >/dev/null; \
@@ -76,11 +79,21 @@ impl World {
             .env_clear()
             .env("HARNESS_PATIENCE", "600")
             .env("HARNESS_HOOK_TIMEOUT", "600")
-            .env("PATH", format!("{}/bin:{}", self.dir.display(), std::env::var("PATH").unwrap()))
+            .env(
+                "PATH",
+                format!(
+                    "{}/bin:{}",
+                    self.dir.display(),
+                    std::env::var("PATH").unwrap()
+                ),
+            )
             .env("HOME", &self.dir)
             .env("HARNESS_HOME", self.dir.join("home"))
             .env("HARNESS", HARNESS)
-            .env("HARNESS_RESOURCE_PRESSURE_FILE", self.dir.join("pressure.json"))
+            .env(
+                "HARNESS_RESOURCE_PRESSURE_FILE",
+                self.dir.join("pressure.json"),
+            )
             .env("GIT_CONFIG_GLOBAL", "/dev/null")
             .env("GIT_CONFIG_NOSYSTEM", "1")
             .envs(self.env.iter().cloned())
@@ -90,7 +103,8 @@ impl World {
 
     fn try_sh(&self, script: &str) -> (bool, String) {
         let out = self.command(script).output().unwrap();
-        let text = String::from_utf8_lossy(&out.stdout).into_owned() + &String::from_utf8_lossy(&out.stderr);
+        let text = String::from_utf8_lossy(&out.stdout).into_owned()
+            + &String::from_utf8_lossy(&out.stderr);
         (out.status.success(), text)
     }
 
@@ -101,8 +115,12 @@ impl World {
     }
 
     fn task(&self, title: &str) -> String {
-        let out = self.sh(&format!("\"$HARNESS\" task new '{title}' --no-focus --check 'it is there :: true'"));
-        let id = out.split(['(', ')']).find(|word| word.starts_with("T-demo"));
+        let out = self.sh(&format!(
+            "\"$HARNESS\" task new '{title}' --no-focus --check 'it is there :: true'"
+        ));
+        let id = out
+            .split(['(', ')'])
+            .find(|word| word.starts_with("T-demo"));
         id.unwrap_or_else(|| panic!("{out}")).to_string()
     }
 
@@ -145,7 +163,10 @@ impl World {
         while !what() {
             looks += 1;
             let now = self.list();
-            assert!(looks <= 600, "{name} was not written after {looks} looks: {now}");
+            assert!(
+                looks <= 600,
+                "{name} was not written after {looks} looks: {now}"
+            );
             std::thread::sleep(Duration::from_millis(50));
         }
     }
@@ -170,7 +191,8 @@ impl Drop for World {
 }
 
 fn says(text: &str, task: &str, what: &str) -> bool {
-    text.lines().any(|line| line.contains(&format!("{task} {what}")))
+    text.lines()
+        .any(|line| line.contains(&format!("{task} {what}")))
 }
 
 /// Why a gc put this lease off, as `harness lease list` shows it. `gc --auto` records the reason on the
@@ -199,17 +221,35 @@ fn two_tasks_are_worked_on_apart_and_each_result_is_told_once() {
     let list = world.until(|now| says(now, &a, "done") && says(now, &b, "done"));
     assert!(list.contains(&format!("branch lane/{a}")), "{list}");
     let files = |task: &str| world.sh(&format!("git diff --name-only main...lane/{task}"));
-    assert_eq!((files(&a).trim(), files(&b).trim()), ("alpha.txt", "beta.txt"), "neither sees the other's");
-    assert_eq!(world.sh("git status --porcelain"), "", "nothing happens in the front checkout");
+    assert_eq!(
+        (files(&a).trim(), files(&b).trim()),
+        ("alpha.txt", "beta.txt"),
+        "neither sees the other's"
+    );
+    assert_eq!(
+        world.sh("git status --porcelain"),
+        "",
+        "nothing happens in the front checkout"
+    );
     for task in [&a, &b] {
-        assert!(world.dir.join(format!("home/engineers/default/tasks/{task}/HANDOFF.md")).is_file());
+        assert!(world
+            .dir
+            .join(format!("home/engineers/default/tasks/{task}/HANDOFF.md"))
+            .is_file());
     }
     let workers = std::fs::read_to_string(world.dir.join("worker.env")).unwrap();
-    assert!(workers.lines().all(|line| line == "|1|"), "a worker is not the front session: {workers}");
+    assert!(
+        workers.lines().all(|line| line == "|1|"),
+        "a worker is not the front session: {workers}"
+    );
 
     let told = world.hook("session-start") + &world.hook("prompt");
     for task in [&a, &b] {
-        assert_eq!(told.matches(&format!("Lane {task} done")).count(), 1, "{told}");
+        assert_eq!(
+            told.matches(&format!("Lane {task} done")).count(),
+            1,
+            "{told}"
+        );
     }
     // What is committed is on the branch: the worktree of a closed task goes.
     // One that the hooks started may be at it already: then this one leaves it to that.
@@ -229,7 +269,10 @@ fn two_tasks_are_worked_on_apart_and_each_result_is_told_once() {
     while world.lane(&a).exists() {
         let said = world.sh("\"$HARNESS\" gc --auto");
         turns += 1;
-        assert!(!said.contains("KEPT"), "`gc --auto` would not give the worktree back: {said}");
+        assert!(
+            !said.contains("KEPT"),
+            "`gc --auto` would not give the worktree back: {said}"
+        );
         let leases = world.sh("\"$HARNESS\" lease list --all");
         if let Some(why) = put_off(&leases, &world.lane(&a)) {
             // That is `--auto`'s patience, not a fault. What the product promises is that the worktree of
@@ -250,21 +293,37 @@ fn two_tasks_are_worked_on_apart_and_each_result_is_told_once() {
         );
         std::thread::sleep(Duration::from_millis(100));
     }
-    world.sh(&format!("git merge -q --no-edit lane/{a} lane/{b}; test -f alpha.txt -a -f beta.txt"));
+    world.sh(&format!(
+        "git merge -q --no-edit lane/{a} lane/{b}; test -f alpha.txt -a -f beta.txt"
+    ));
 }
 
 #[test]
 fn what_exceeds_the_limit_waits_and_says_why() {
     let world = World::new("queue");
-    let tasks: Vec<String> = (1..4).map(|n| world.task(&format!("wait for go {n}"))).collect();
+    let tasks: Vec<String> = (1..4)
+        .map(|n| world.task(&format!("wait for go {n}")))
+        .collect();
     // The board's order decides among those that wait: the first two are at work before the third comes.
-    world.sh(&format!("\"$HARNESS\" lane start {} {}", tasks[0], tasks[1]));
+    world.sh(&format!(
+        "\"$HARNESS\" lane start {} {}",
+        tasks[0], tasks[1]
+    ));
     world.until(|now| says(now, &tasks[0], "running") && says(now, &tasks[1], "running"));
     world.sh(&format!("\"$HARNESS\" lane start {}", tasks[2]));
     let list = world.until(|now| says(now, &tasks[2], "queued") && now.contains("at most"));
-    assert!(says(&list, &tasks[0], "running") && says(&list, &tasks[1], "running"), "{list}");
-    assert!(list.contains("2 at work, at most 2: time mode open"), "{list}");
-    assert!(!world.hook("prompt").contains("Lane "), "nothing to tell yet");
+    assert!(
+        says(&list, &tasks[0], "running") && says(&list, &tasks[1], "running"),
+        "{list}"
+    );
+    assert!(
+        list.contains("2 at work, at most 2: time mode open"),
+        "{list}"
+    );
+    assert!(
+        !world.hook("prompt").contains("Lane "),
+        "nothing to tell yet"
+    );
     std::fs::write(world.dir.join("go"), "").unwrap();
     world.until(|now| tasks.iter().all(|task| says(now, task, "done")));
 }
@@ -286,7 +345,9 @@ fn under_critical_pressure_nothing_starts_until_it_is_over() {
 fn a_claim_is_not_a_result_and_a_block_is_passed_on() {
     let world = World::new("claim");
     let (claim, block) = (world.task("only claim"), world.task("ask first"));
-    world.sh(&format!("\"$HARNESS\" lane start {claim} {block} --max-iterations 1"));
+    world.sh(&format!(
+        "\"$HARNESS\" lane start {claim} {block} --max-iterations 1"
+    ));
     world.until(|now| says(now, &claim, "not done") && says(now, &block, "blocked"));
     let told = world.hook("prompt");
     assert!(told.contains("1 passes used; open:"), "{told}");
@@ -304,9 +365,17 @@ fn a_task_closed_on_a_tree_that_no_longer_passes_is_not_done() {
     world.sh("printf '#!/bin/sh\\ntest ! -e broken.txt\\n' > gate.sh; chmod +x gate.sh; \
          sed -i.bak 's/^command = .*/command = \"sh gate.sh\"/' .harness/project.toml; rm -f .harness/project.toml.bak; \
          grep -q gate.sh .harness/project.toml; git add -A; git commit -q -m gate");
-    world.program("worker", &WORKER.replace("work alpha.txt; finish", "work alpha.txt; finish; touch broken.txt"));
+    world.program(
+        "worker",
+        &WORKER.replace(
+            "work alpha.txt; finish",
+            "work alpha.txt; finish; touch broken.txt",
+        ),
+    );
     let task = world.task("make alpha");
-    world.sh(&format!("\"$HARNESS\" lane start {task} --max-iterations 1"));
+    world.sh(&format!(
+        "\"$HARNESS\" lane start {task} --max-iterations 1"
+    ));
     let list = world.until(|now| !says(now, &task, "queued") && !says(now, &task, "running"));
     assert!(says(&list, &task, "not done"), "{list}");
 }
@@ -317,11 +386,22 @@ fn a_lane_whose_process_died_is_interrupted_and_goes_on_from_its_worktree() {
     let task = world.task("take long");
     world.sh(&format!("\"$HARNESS\" lane start {task}"));
     let half = world.lane(&task).join("half.txt");
-    world.until_written("half.txt and worker.pid", || half.exists() && world.dir.join("worker.pid").exists());
+    world.until_written("half.txt and worker.pid", || {
+        half.exists() && world.dir.join("worker.pid").exists()
+    });
     let (twice, said) = world.try_sh(&format!("\"$HARNESS\" lane start {task}"));
     assert!(!twice && said.contains("already has a lane"), "{said}");
-    let book = std::fs::read_to_string(world.dir.join("home/engineers/default/lanes.json")).unwrap();
-    let pid = book.split("\"pid\": ").nth(1).unwrap().split(',').next().unwrap().trim().to_string();
+    let book =
+        std::fs::read_to_string(world.dir.join("home/engineers/default/lanes.json")).unwrap();
+    let pid = book
+        .split("\"pid\": ")
+        .nth(1)
+        .unwrap()
+        .split(',')
+        .next()
+        .unwrap()
+        .trim()
+        .to_string();
     world.sh(&format!("kill -9 {pid}"));
     world.until(|now| says(now, &task, "interrupted"));
     let told = world.hook("session-start");
@@ -333,10 +413,19 @@ fn a_lane_whose_process_died_is_interrupted_and_goes_on_from_its_worktree() {
     let (started, said) = world.try_sh(&format!("\"$HARNESS\" lane start {task}"));
     assert!(!started && said.contains("works there"), "{said}");
     world.end_worker();
-    world.program("worker", &WORKER.replace("echo half > half.txt; echo $$ > \"$HOME/worker.pid\"; exec sleep 3600", "work rest.txt; finish"));
+    world.program(
+        "worker",
+        &WORKER.replace(
+            "echo half > half.txt; echo $$ > \"$HOME/worker.pid\"; exec sleep 3600",
+            "work rest.txt; finish",
+        ),
+    );
     world.sh(&format!("\"$HARNESS\" lane start {task}"));
     world.until(|now| says(now, &task, "done"));
-    assert_eq!(world.sh(&format!("git show lane/{task}:half.txt")).trim(), "half");
+    assert_eq!(
+        world.sh(&format!("git show lane/{task}:half.txt")).trim(),
+        "half"
+    );
 }
 
 #[test]
@@ -349,8 +438,14 @@ fn stopping_a_lane_ends_its_worker_and_keeps_its_work() {
     assert!(says(&said, &task, "stopped"), "{said}");
     assert!(world.lane(&task).join("half.txt").exists());
     let left = world.try_sh("ps -o stat= -p $(cat \"$HOME/worker.pid\")").1;
-    assert!(left.trim().is_empty() || left.contains('Z'), "the worker is gone: {left}");
-    assert!(!world.hook("prompt").contains("Lane "), "who stopped it knows");
+    assert!(
+        left.trim().is_empty() || left.contains('Z'),
+        "the worker is gone: {left}"
+    );
+    assert!(
+        !world.hook("prompt").contains("Lane "),
+        "who stopped it knows"
+    );
 }
 
 #[test]
@@ -377,22 +472,38 @@ esac
 #[test]
 fn inside_orca_its_worktree_and_terminal_are_used() {
     let mut world = World::new("orca");
-    world.env.push(("ORCA_WORKTREE_ID".into(), format!("repo1::{}/repo", world.dir.display())));
+    world.env.push((
+        "ORCA_WORKTREE_ID".into(),
+        format!("repo1::{}/repo", world.dir.display()),
+    ));
     world.program("orca", ORCA);
     let task = world.task("make alpha");
     let said = world.sh(&format!("\"$HARNESS\" lane start {task}"));
-    assert!(said.contains(&format!("on branch me/{task}")) && !said.contains("Orca did not"), "{said}");
+    assert!(
+        said.contains(&format!("on branch me/{task}")) && !said.contains("Orca did not"),
+        "{said}"
+    );
     world.until(|now| says(now, &task, "done"));
     let log = std::fs::read_to_string(world.dir.join("orca.log")).unwrap();
-    assert!(log.contains("worktree create --repo id:repo1 --name") && log.contains("--worktree id:repo1::"), "{log}");
+    assert!(
+        log.contains("worktree create --repo id:repo1 --name")
+            && log.contains("--worktree id:repo1::"),
+        "{log}"
+    );
 }
 
 /// Orca's command may return only when the lane is over: that lane did start.
 #[test]
 fn a_lane_that_ended_before_orca_answered_has_started() {
     let mut world = World::new("orca-late");
-    world.env.push(("ORCA_WORKTREE_ID".into(), format!("repo1::{}/repo", world.dir.display())));
-    let late = ORCA.replace("nohup sh -c \"$2\" >/dev/null 2>&1 &", "sh -c \"$2\" >/dev/null 2>&1");
+    world.env.push((
+        "ORCA_WORKTREE_ID".into(),
+        format!("repo1::{}/repo", world.dir.display()),
+    ));
+    let late = ORCA.replace(
+        "nohup sh -c \"$2\" >/dev/null 2>&1 &",
+        "sh -c \"$2\" >/dev/null 2>&1",
+    );
     assert_ne!(late, ORCA);
     world.program("orca", &late);
     let task = world.task("make alpha");
@@ -404,11 +515,20 @@ fn a_lane_that_ended_before_orca_answered_has_started() {
 #[test]
 fn when_orca_refuses_git_and_a_background_process_do_the_same() {
     let mut world = World::new("no-orca");
-    world.env.push(("ORCA_WORKTREE_ID".into(), format!("repo1::{}/repo", world.dir.display())));
-    world.program("orca", "#!/bin/sh\necho 'Orca is not running' >&2\nexit 1\n");
+    world.env.push((
+        "ORCA_WORKTREE_ID".into(),
+        format!("repo1::{}/repo", world.dir.display()),
+    ));
+    world.program(
+        "orca",
+        "#!/bin/sh\necho 'Orca is not running' >&2\nexit 1\n",
+    );
     let task = world.task("make alpha");
     let said = world.sh(&format!("\"$HARNESS\" lane start {task}"));
-    assert!(said.contains("Orca did not make the worktree (Orca is not running), git did"), "{said}");
+    assert!(
+        said.contains("Orca did not make the worktree (Orca is not running), git did"),
+        "{said}"
+    );
     world.until(|now| says(now, &task, "done"));
 }
 
@@ -418,16 +538,26 @@ fn a_worker_does_not_start_lanes() {
     let task = world.task("make alpha");
     world.env.push(("HARNESS_DRIVEN".into(), "1".into()));
     let (ok, said) = world.try_sh(&format!("\"$HARNESS\" lane start {task}"));
-    assert!(!ok && said.contains("only the front session starts lanes"), "{said}");
+    assert!(
+        !ok && said.contains("only the front session starts lanes"),
+        "{said}"
+    );
     assert!(!Path::new(&world.lane(&task)).exists());
 }
 
 #[test]
 fn the_human_changes_the_limit_while_lanes_wait_and_an_agent_only_lowers_it() {
     let world = World::new("limit");
-    let tasks: Vec<String> = (1..4).map(|n| world.task(&format!("wait for go {n}"))).collect();
+    let tasks: Vec<String> = (1..4)
+        .map(|n| world.task(&format!("wait for go {n}")))
+        .collect();
     world.sh(&format!("\"$HARNESS\" lane start {}", tasks.join(" ")));
-    let running = |now: &str| tasks.iter().filter(|task| says(now, task, "running")).count();
+    let running = |now: &str| {
+        tasks
+            .iter()
+            .filter(|task| says(now, task, "running"))
+            .count()
+    };
     world.until(|now| running(now) == 2 && now.contains("time mode open"));
     let (ok, said) = world.try_sh("\"$HARNESS\" lane limit 3");
     assert!(!ok && said.contains("--from M-n"), "{said}");
@@ -438,11 +568,17 @@ fn the_human_changes_the_limit_while_lanes_wait_and_an_agent_only_lowers_it() {
     world.sh("printf '{\"session_id\":\"FRONT\",\"cwd\":\"%s\",\"prompt\":\"run three at once\"}' \"$PWD\" | \"$HARNESS\" hook prompt --agent claude");
     let inbox = world.sh("\"$HARNESS\" inbox list");
     let at = inbox.find("M-").expect("the logged message");
-    let message: String = inbox[at..].chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '-').collect();
+    let message: String = inbox[at..]
+        .chars()
+        .take_while(|c| c.is_ascii_alphanumeric() || *c == '-')
+        .collect();
     world.sh(&format!("\"$HARNESS\" lane limit 3 --from {message}"));
     world.until(|now| running(now) == 3);
     let (ok, said) = world.try_sh("\"$HARNESS\" lane limit auto");
-    assert!(!ok && said.contains("the human said 3"), "it stands until they say otherwise: {said}");
+    assert!(
+        !ok && said.contains("the human said 3"),
+        "it stands until they say otherwise: {said}"
+    );
     std::fs::write(world.dir.join("go"), "").unwrap();
     world.until(|now| tasks.iter().all(|task| says(now, task, "done")));
 }
@@ -451,7 +587,9 @@ fn the_human_changes_the_limit_while_lanes_wait_and_an_agent_only_lowers_it() {
 fn the_project_states_a_lower_limit() {
     let world = World::new("baseline");
     world.sh("printf '\\n[lanes]\\nlimit = 1\\n' >> .harness/project.toml; git commit -qam limit");
-    let tasks: Vec<String> = (1..3).map(|n| world.task(&format!("wait for go {n}"))).collect();
+    let tasks: Vec<String> = (1..3)
+        .map(|n| world.task(&format!("wait for go {n}")))
+        .collect();
     world.sh(&format!("\"$HARNESS\" lane start {}", tasks.join(" ")));
     world.until(|now| now.contains("at most 1: `[lanes] limit` of the project"));
     std::fs::write(world.dir.join("go"), "").unwrap();
@@ -462,16 +600,30 @@ fn the_project_states_a_lower_limit() {
 fn the_board_decides_who_of_the_waiting_goes_first() {
     let world = World::new("order");
     world.sh("printf '\\n[lanes]\\nlimit = 1\\n' >> .harness/project.toml; git commit -qam limit");
-    let tasks: Vec<String> = (1..4).map(|n| world.task(&format!("wait for go {n}"))).collect();
-    world.program("worker", &WORKER.replace("#!/bin/sh\n", "#!/bin/sh\ngit branch --show-current >> \"$HOME/order\"\n"));
+    let tasks: Vec<String> = (1..4)
+        .map(|n| world.task(&format!("wait for go {n}")))
+        .collect();
+    world.program(
+        "worker",
+        &WORKER.replace(
+            "#!/bin/sh\n",
+            "#!/bin/sh\ngit branch --show-current >> \"$HOME/order\"\n",
+        ),
+    );
     world.sh(&format!("\"$HARNESS\" lane start {}", tasks[0]));
     world.until(|now| says(now, &tasks[0], "running"));
-    world.sh(&format!("\"$HARNESS\" lane start {} {}", tasks[1], tasks[2]));
+    world.sh(&format!(
+        "\"$HARNESS\" lane start {} {}",
+        tasks[1], tasks[2]
+    ));
     world.sh(&format!("\"$HARNESS\" task edit --task {} --urgent --important --why-urgent 'the demo is today' --why-important 'it is the demo'", tasks[2]));
     std::fs::write(world.dir.join("go"), "").unwrap();
     world.until(|now| tasks.iter().all(|task| says(now, task, "done")));
     let order = std::fs::read_to_string(world.dir.join("order")).unwrap();
-    let expected: Vec<String> = [0, 2, 1].iter().map(|n| format!("lane/{}", tasks[*n])).collect();
+    let expected: Vec<String> = [0, 2, 1]
+        .iter()
+        .map(|n| format!("lane/{}", tasks[*n]))
+        .collect();
     assert_eq!(order.lines().collect::<Vec<_>>(), expected);
 }
 
@@ -485,13 +637,26 @@ fn reading_the_lanes_leaves_a_working_lane_s_index_alone() {
     world.sh(&format!("\"$HARNESS\" lane start {task}"));
     world.until_written("worker.pid", || world.dir.join("worker.pid").exists());
     let tree = world.lane(&task);
-    let index = PathBuf::from(world.sh(&format!("git -C '{}' rev-parse --path-format=absolute --git-path index", tree.display())).trim());
+    let index = PathBuf::from(
+        world
+            .sh(&format!(
+                "git -C '{}' rev-parse --path-format=absolute --git-path index",
+                tree.display()
+            ))
+            .trim(),
+    );
     // A tracked file whose time changed and whose content did not: what a refresh would write down.
-    world.sh(&format!("touch -d '2001-01-01 00:00:00' '{}/.harness/project.toml'", tree.display()));
+    world.sh(&format!(
+        "touch -d '2001-01-01 00:00:00' '{}/.harness/project.toml'",
+        tree.display()
+    ));
     let before = std::fs::read(&index).unwrap();
     world.list();
     world.hook("prompt");
-    assert!(std::fs::read(&index).unwrap() == before, "reading the lanes rewrote the index of {task}");
+    assert!(
+        std::fs::read(&index).unwrap() == before,
+        "reading the lanes rewrote the index of {task}"
+    );
     world.sh(&format!("\"$HARNESS\" lane stop {task}"));
 }
 
@@ -501,7 +666,9 @@ fn a_stopped_lane_is_resumed_as_ordered_and_dropped_only_when_nothing_is_lost() 
     let task = world.task("take long");
     let (ok, said) = world.try_sh(&format!("\"$HARNESS\" lane resume {task}"));
     assert!(!ok && said.contains("has no lane"), "{said}");
-    world.sh(&format!("\"$HARNESS\" lane start {task} --max-iterations 3"));
+    world.sh(&format!(
+        "\"$HARNESS\" lane start {task} --max-iterations 3"
+    ));
     world.until_written("worker.pid", || world.dir.join("worker.pid").exists());
     let (ok, said) = world.try_sh(&format!("\"$HARNESS\" lane drop {task}"));
     assert!(!ok && said.contains("lane stop"), "{said}");
@@ -512,13 +679,23 @@ fn a_stopped_lane_is_resumed_as_ordered_and_dropped_only_when_nothing_is_lost() 
     assert!(!ok && said.contains("worktree kept"), "{said}");
     assert!(world.lane(&task).join("half.txt").exists());
 
-    world.program("worker", &WORKER.replace("echo half > half.txt; echo $$ > \"$HOME/worker.pid\"; exec sleep 3600", "work rest.txt"));
+    world.program(
+        "worker",
+        &WORKER.replace(
+            "echo half > half.txt; echo $$ > \"$HOME/worker.pid\"; exec sleep 3600",
+            "work rest.txt",
+        ),
+    );
     world.sh(&format!("\"$HARNESS\" lane resume {task}"));
     let list = world.until(|now| says(now, &task, "not done"));
     assert!(list.contains("3 passes used"), "as it was ordered: {list}");
     world.sh(&format!("\"$HARNESS\" lane drop {task}"));
     assert!(!world.lane(&task).exists() && !world.list().contains(&task));
-    assert_eq!(world.sh(&format!("git show lane/{task}:half.txt")).trim(), "half", "the branch stays");
+    assert_eq!(
+        world.sh(&format!("git show lane/{task}:half.txt")).trim(),
+        "half",
+        "the branch stays"
+    );
     // The task is in the front checkout again, and can have a lane again on its branch.
     world.sh(&format!("\"$HARNESS\" task focus {task}"));
 }
@@ -528,16 +705,27 @@ fn a_worktree_somebody_else_made_is_used_and_never_removed() {
     let world = World::new("given");
     let (task, other) = (world.task("make alpha"), world.task("make beta"));
     let tree = world.dir.join("theirs");
-    world.sh(&format!("git worktree add -q -b theirs/{task} '{}'", tree.display()));
+    world.sh(&format!(
+        "git worktree add -q -b theirs/{task} '{}'",
+        tree.display()
+    ));
     let (ok, said) = world.try_sh(&format!("\"$HARNESS\" lane start {task} --worktree ."));
     assert!(!ok && said.contains("not another worktree"), "{said}");
-    let (ok, said) = world.try_sh(&format!("\"$HARNESS\" lane start {task} {other} --worktree '{}'", tree.display()));
+    let (ok, said) = world.try_sh(&format!(
+        "\"$HARNESS\" lane start {task} {other} --worktree '{}'",
+        tree.display()
+    ));
     assert!(!ok && said.contains("one task"), "{said}");
-    world.sh(&format!("\"$HARNESS\" lane start {task} --worktree '{}'", tree.display()));
+    world.sh(&format!(
+        "\"$HARNESS\" lane start {task} --worktree '{}'",
+        tree.display()
+    ));
     let list = world.until(|now| says(now, &task, "done"));
     assert!(list.contains("branch theirs/"), "{list}");
     world.hook("prompt");
-    world.sh(&format!("\"$HARNESS\" gc --auto; \"$HARNESS\" lane drop {task}"));
+    world.sh(&format!(
+        "\"$HARNESS\" gc --auto; \"$HARNESS\" lane drop {task}"
+    ));
     assert!(tree.join("alpha.txt").exists());
 }
 
@@ -545,8 +733,14 @@ fn a_worktree_somebody_else_made_is_used_and_never_removed() {
 fn a_project_below_the_top_of_its_repository_is_worked_on_at_the_same_place() {
     let world = World::new("below");
     world.sh("mkdir app && git mv .harness app/ && git commit -qam 'move the project down'");
-    let out = world.sh("cd app && \"$HARNESS\" task new 'make alpha' --no-focus --check 'it is there :: true'");
-    let task = out.split(['(', ')']).find(|word| word.starts_with("T-demo")).unwrap().to_string();
+    let out = world.sh(
+        "cd app && \"$HARNESS\" task new 'make alpha' --no-focus --check 'it is there :: true'",
+    );
+    let task = out
+        .split(['(', ')'])
+        .find(|word| word.starts_with("T-demo"))
+        .unwrap()
+        .to_string();
     world.sh(&format!("cd app && \"$HARNESS\" lane start {task}"));
     // The lane's own word that it is done, waited for the way every other lane is here: the loop counts its own
     // looks and not the clock. Six hundred looks are the 60 s of naps this loop asks for at the pace below; what
@@ -558,25 +752,104 @@ fn a_project_below_the_top_of_its_repository_is_worked_on_at_the_same_place() {
             break;
         }
         looks += 1;
-        assert!(looks <= 600, "the lane was not done after {looks} looks: {now}");
+        assert!(
+            looks <= 600,
+            "the lane was not done after {looks} looks: {now}"
+        );
         std::thread::sleep(Duration::from_millis(100));
     }
-    assert_eq!(world.sh(&format!("git show lane/{task}:app/alpha.txt")).trim(), task);
+    assert_eq!(
+        world
+            .sh(&format!("git show lane/{task}:app/alpha.txt"))
+            .trim(),
+        task
+    );
 }
 
 /// A process that left the worktree still belongs to the lane that started it.
 #[test]
 fn what_a_dead_lane_left_running_elsewhere_keeps_a_second_worker_out() {
     let world = World::new("leftover");
-    world.program("worker", "#!/bin/sh\ncd / && echo $$ > \"$HOME/worker.pid\" && exec sleep 3600\n");
+    world.program(
+        "worker",
+        "#!/bin/sh\ncd / && echo $$ > \"$HOME/worker.pid\" && exec sleep 3600\n",
+    );
     let task = world.task("take long");
     world.sh(&format!("\"$HARNESS\" lane start {task}"));
     world.until_written("worker.pid", || world.dir.join("worker.pid").exists());
-    world.sh("kill -9 $(\"$HARNESS\" lane list --json | sed -n 's/.*\"pid\": \\([0-9]*\\).*/\\1/p')");
+    world.sh(
+        "kill -9 $(\"$HARNESS\" lane list --json | sed -n 's/.*\"pid\": \\([0-9]*\\).*/\\1/p')",
+    );
     world.until(|now| says(now, &task, "interrupted"));
     let (ok, said) = world.try_sh(&format!("\"$HARNESS\" lane resume {task}"));
     assert!(!ok && said.contains("still running"), "{said}");
     world.end_worker();
     world.program("worker", WORKER);
     world.sh(&format!("\"$HARNESS\" lane resume {task}"));
+}
+
+#[test]
+fn unavailable_layerfs_is_optional_until_explicitly_required() {
+    let world = World::new("layerfs-offline");
+    let task = world.task("make alpha");
+    world.program(
+        "layerfs",
+        "#!/bin/sh\necho \"$*\" >> \"$HOME/calls\"\nexit 1\n",
+    );
+    world.sh(&format!(
+        "git config --local harness.layerfsBase \"$(git rev-parse HEAD) s/h {}\"",
+        "a".repeat(66)
+    ));
+    let (ok, said) = world.try_sh(&format!(
+        "HARNESS_LANE_BACKEND=layerfs \"$HARNESS\" lane start {task}"
+    ));
+    assert!(!ok && said.contains("baseline unavailable"), "{said}");
+    let calls = std::fs::read_to_string(world.dir.join("calls")).unwrap();
+    assert!(calls.contains("branch get s/h main") && !calls.contains("fork"));
+    assert!(world.sh("git branch --list 'lane/*'").trim().is_empty());
+    world.sh(&format!(
+        "HARNESS_LANE_BACKEND=auto \"$HARNESS\" lane start {task}"
+    ));
+    world.until(|now| says(now, &task, "done"));
+    assert_eq!(
+        std::fs::read_to_string(world.dir.join("calls")).unwrap(),
+        calls
+    );
+}
+
+#[test]
+fn ambiguous_layerfs_fork_is_never_retried_or_replaced_by_git() {
+    let world = World::new("layerfs-ambiguous");
+    let task = world.task("make alpha");
+    let commit = "a".repeat(66);
+    world.program(
+        "layerfs",
+        &format!(
+            r#"#!/bin/sh
+case "$1 $2" in
+"branch get") echo '{{"commit":"{commit}"}}' ;;
+"branch fork") echo fork >> "$HOME/forks"; exit 1 ;;
+*) exit 1 ;;
+esac
+"#
+        ),
+    );
+    world.sh(&format!(
+        "git config --local harness.layerfsBase \"$(git rev-parse HEAD) s/h {commit}\""
+    ));
+    for (mode, reason) in [
+        ("layerfs", "setup stopped"),
+        ("layerfs", "already reserved"),
+        ("git", "already reserved"),
+    ] {
+        let (ok, said) = world.try_sh(&format!(
+            "HARNESS_LANE_BACKEND={mode} \"$HARNESS\" lane start {task}"
+        ));
+        assert!(!ok && said.contains(reason), "{said}");
+    }
+    assert_eq!(
+        std::fs::read_to_string(world.dir.join("forks")).unwrap(),
+        "fork\n"
+    );
+    assert!(world.sh("git branch --list 'lane/*'").trim().is_empty());
 }

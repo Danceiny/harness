@@ -80,9 +80,8 @@ pub struct TodoStatus {
 /// bound to another one since). A refusal from LoopX, or a goal without that todo, is
 /// returned as an error and never changes the harness task.
 pub fn status_pull(project: &Project, task: &Task) -> Result<TodoStatus> {
-    let link = link_of(task).ok_or_else(|| {
-        HarnessError::new("task has no LoopX link; push it first")
-    })?;
+    let link =
+        link_of(task).ok_or_else(|| HarnessError::new("task has no LoopX link; push it first"))?;
     let bound = binding(project)?;
     if bound.goal_id.is_empty() {
         bail!("no LoopX goal is bound to this project: `harness loopx bind <goal-id>`");
@@ -127,7 +126,12 @@ pub fn binding(project: &Project) -> Result<Binding> {
 }
 
 /// Bind a LoopX goal to this project; the binding lives in the engineer home, never in the repository.
-pub fn bind(project: &Project, goal_id: &str, registry: &str, runtime_root: &str) -> Result<Binding> {
+pub fn bind(
+    project: &Project,
+    goal_id: &str,
+    registry: &str,
+    runtime_root: &str,
+) -> Result<Binding> {
     let goal_id = goal_id.trim();
     if goal_id.is_empty() {
         bail!("binding needs a LoopX goal id (see `loopx status`)");
@@ -142,7 +146,11 @@ pub fn bind(project: &Project, goal_id: &str, registry: &str, runtime_root: &str
     let value =
         serde_json::to_value(&binding).map_err(|error| HarnessError::new(error.to_string()))?;
     util::write_json(&binding_file(project), &value, util::DEFAULT_MODE)?;
-    journal::log("loopx.bind", Some(project), vec![("goal", Value::from(goal_id))]);
+    journal::log(
+        "loopx.bind",
+        Some(project),
+        vec![("goal", Value::from(goal_id))],
+    );
     Ok(binding)
 }
 
@@ -153,7 +161,10 @@ pub fn unbind(project: &Project) {
 
 /// ``git:github.com/owner/repo`` — the credential-free identity LoopX uses for workspace isolation.
 pub fn repository_identity(project: &Project) -> String {
-    let (code, url, _) = util::git(project.root.as_path(), &["config", "--get", "remote.origin.url"]);
+    let (code, url, _) = util::git(
+        project.root.as_path(),
+        &["config", "--get", "remote.origin.url"],
+    );
     if code != 0 || url.is_empty() {
         return String::new();
     }
@@ -172,11 +183,7 @@ fn launcher() -> String {
 
 /// The command LoopX runs (without a shell) before it lets the todo complete.
 pub fn validation_command(project: &Project, task: &Task) -> String {
-    harness_bridge::validation_command(
-        &launcher(),
-        &project.root.to_string_lossy(),
-        &task.id,
-    )
+    harness_bridge::validation_command(&launcher(), &project.root.to_string_lossy(), &task.id)
 }
 
 /// One answer of the `loopx` CLI, as its JSON envelope.
@@ -217,8 +224,7 @@ pub fn link_of(task: &Task) -> Option<LoopxLink> {
 }
 
 fn set_link(task: &mut Task, link: &LoopxLink) {
-    let value =
-        serde_json::to_value(link).expect("a link is always serializable");
+    let value = serde_json::to_value(link).expect("a link is always serializable");
     match task.rest.get_mut("links") {
         Some(links @ Value::Object(_)) => {
             if let Some(links) = links.as_object_mut() {
@@ -395,7 +401,14 @@ mod tests {
             &call[at + 1]
         }
 
-        fn new_task(&self, title: &str, due: &str, dod: &[&str], important: bool, focus: bool) -> Task {
+        fn new_task(
+            &self,
+            title: &str,
+            due: &str,
+            dod: &[&str],
+            important: bool,
+            focus: bool,
+        ) -> Task {
             crate::tasks::create(
                 &self.root,
                 None,
@@ -539,13 +552,22 @@ mod tests {
         );
         testutil::git(
             &world.root,
-            &["git", "remote", "set-url", "origin", "git@github.com:acme/shop.git"],
+            &[
+                "git",
+                "remote",
+                "set-url",
+                "origin",
+                "git@github.com:acme/shop.git",
+            ],
         );
         assert_eq!(
             repository_identity(&world.project),
             "git:github.com/acme/shop"
         );
-        testutil::git(&world.root, &["git", "remote", "set-url", "origin", "/not/a/remote/url"]);
+        testutil::git(
+            &world.root,
+            &["git", "remote", "set-url", "origin", "/not/a/remote/url"],
+        );
         assert_eq!(repository_identity(&world.project), "");
     }
 
@@ -558,7 +580,11 @@ mod tests {
         let before = world.real_calls().len();
         let second = push(&world.project, &mut task, "").unwrap();
         assert_eq!(first, second);
-        assert_eq!(world.real_calls().len(), before, "the second push is the stored link");
+        assert_eq!(
+            world.real_calls().len(),
+            before,
+            "the second push is the stored link"
+        );
     }
 
     #[test]
@@ -575,15 +601,19 @@ mod tests {
     fn a_refusal_from_loopx_never_costs_the_task() {
         let mut world = World::new("loopx-refused-");
         world.bind("goal-shop");
-        world
-            .home
-            .set_more("STANDIN_REPLY", "{\"ok\": false, \"error\": \"goal_not_found\"}");
+        world.home.set_more(
+            "STANDIN_REPLY",
+            "{\"ok\": false, \"error\": \"goal_not_found\"}",
+        );
         let mut task = world.new_task("Add retry", "", &["x"], true, true);
         let error = push(&world.project, &mut task, "").unwrap_err();
         assert_eq!(error.message, "loopx refused: goal_not_found");
         let stored = crate::tasks::load(&task.id).unwrap();
         assert_eq!(stored.title, "Add retry");
-        assert!(link_of(&stored).is_none(), "no link was recorded for a refused push");
+        assert!(
+            link_of(&stored).is_none(),
+            "no link was recorded for a refused push"
+        );
     }
 
     #[test]
@@ -649,7 +679,12 @@ mod tests {
             goal_id: "goal-shop".to_string(),
             ..Binding::default()
         };
-        let error = call(&bound, &["todo".to_string(), "add".to_string()], CALL_TIMEOUT).unwrap_err();
+        let error = call(
+            &bound,
+            &["todo".to_string(), "add".to_string()],
+            CALL_TIMEOUT,
+        )
+        .unwrap_err();
         assert_eq!(error.message, "loopx is not on PATH");
     }
 
@@ -698,7 +733,10 @@ mod tests {
             "{\"ok\": true, \"matched\": false, \"todo_count\": 0}",
         );
         let error = status_pull(&world.project, &task).unwrap_err();
-        assert_eq!(error.message, "LoopX goal goal-shop has no todo todo_abc123");
+        assert_eq!(
+            error.message,
+            "LoopX goal goal-shop has no todo todo_abc123"
+        );
     }
 
     impl World {

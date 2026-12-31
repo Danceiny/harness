@@ -6,29 +6,78 @@ use std::{
     time::{Duration, Instant},
 };
 
+/// One engineer's tasks: `<engineer home>/tasks/` only, never another engineer's home. Each
+/// record keeps the id in its directory and is listed once by that id; a record that cannot be
+/// read, carries an unknown state or names another id is reported in `gaps` and never dropped
+/// silently.
 pub(crate) fn inventory() -> Result<(Vec<Task>, Vec<String>)> {
     let dir = paths::tasks_dir();
     let mut tasks = vec![];
     let mut gaps = vec![];
+    let mut seen = BTreeSet::new();
     if dir.is_dir() {
-        for item in fs::read_dir(dir)? {
-            let item = item?;
-            let id = item.file_name().to_string_lossy().into_owned();
-            if !safe_id(&id) {
-                continue;
+        match fs::read_dir(&dir) {
+            Ok(entries) => {
+                for item in entries {
+                    let item = match item {
+                        Ok(item) => item,
+                        Err(err) => {
+                            gaps.push(format!("tasks directory: unreadable entry: {err}"));
+                            continue;
+                        }
+                    };
+                    let id = item.file_name().to_string_lossy().into_owned();
+                    if !safe_id(&id) {
+                        continue;
+                    }
+                    if !item.file_type().is_ok_and(|kind| kind.is_dir())
+                        || item.path().join(tasks::TASK_FILE).is_symlink()
+                    {
+                        gaps.push(format!("{id}: invalid directory"));
+                        continue;
+                    }
+                    match members(std::slice::from_ref(&id)) {
+                        Ok(found) => {
+                            for task in found {
+                                if !tasks::STATES.contains(&task.state.as_str()) {
+                                    gaps.push(format!("{id}: unknown task state: {}", task.state));
+                                    continue;
+                                }
+                                if !seen.insert(task.id.clone()) {
+                                    gaps.push(format!("{id}: duplicate task id: {}", task.id));
+                                    continue;
+                                }
+                                tasks.push(task);
+                            }
+                        }
+                        Err(err) => gaps.push(format!("{id}: {}", gap_reason(&err))),
+                    }
+                }
             }
-            if !item.file_type()?.is_dir() || item.path().join(tasks::TASK_FILE).is_symlink() {
-                gaps.push(format!("{id}: invalid directory"));
-                continue;
-            }
-            match members(std::slice::from_ref(&id)) {
-                Ok(mut found) => tasks.append(&mut found),
-                Err(_) => gaps.push(format!("{id}: missing or unreadable task")),
-            }
+            Err(err) => gaps.push(format!("tasks directory: unreadable: {err}")),
         }
     }
     tasks.sort_by(|a, b| a.id.cmp(&b.id));
+    gaps.sort();
     Ok((tasks, gaps))
+}
+
+/// Why one task directory could not be read, in one line: the record's own failure named, the
+/// machine path left out.
+fn gap_reason(err: &HarnessError) -> String {
+    let message = err.message.as_str();
+    if message.starts_with("no task ") {
+        return "missing task record".into();
+    }
+    if message.starts_with("task directory mismatch") {
+        return "task record id does not match its directory".into();
+    }
+    let detail = message
+        .rsplit_once("task.json")
+        .map(|(_, rest)| rest.trim_start_matches([':', ' ']))
+        .filter(|rest| !rest.is_empty())
+        .unwrap_or(message);
+    format!("unreadable task record: {}", util::one_line(detail, 200))
 }
 
 pub(super) fn scan(r: &Value) -> Result<Value> {

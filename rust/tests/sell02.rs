@@ -31,7 +31,8 @@ fn python() -> Option<String> {
 
 fn read_json(path: &Path) -> serde_json::Value {
     serde_json::from_str(
-        &std::fs::read_to_string(path).unwrap_or_else(|error| panic!("{}: {error}", path.display())),
+        &std::fs::read_to_string(path)
+            .unwrap_or_else(|error| panic!("{}: {error}", path.display())),
     )
     .unwrap_or_else(|error| panic!("{} is not JSON: {error}", path.display()))
 }
@@ -133,12 +134,25 @@ fn the_sell02_committed_report_holds() {
     assert_eq!(report["market_validation"]["purchase_claimed"], false);
 
     // four cost categories with items, and unknown is never 0
-    let cats = report["cost_model"]["categories"].as_object().expect("categories");
+    let cats = report["cost_model"]["categories"]
+        .as_object()
+        .expect("categories");
     assert_eq!(cats.len(), 4);
-    for id in ["one_time_setup", "ongoing_management", "model_spend", "customer_specific_assets"] {
+    for id in [
+        "one_time_setup",
+        "ongoing_management",
+        "model_spend",
+        "customer_specific_assets",
+    ] {
         let cat = &cats[id];
-        assert!(cat["item_count"].as_u64().unwrap_or(0) > 0, "{id} has no item");
-        assert!(cat["measured_count"].as_u64().unwrap_or(0) > 0, "{id} has no measured item");
+        assert!(
+            cat["item_count"].as_u64().unwrap_or(0) > 0,
+            "{id} has no item"
+        );
+        assert!(
+            cat["measured_count"].as_u64().unwrap_or(0) > 0,
+            "{id} has no measured item"
+        );
     }
     let items = report["cost_model"]["items"].as_array().expect("items");
     let unknown: Vec<&serde_json::Value> = items
@@ -147,13 +161,23 @@ fn the_sell02_committed_report_holds() {
         .collect();
     assert_eq!(unknown.len(), 7, "the seven unknown items");
     for item in &unknown {
-        assert!(item["value"].is_null(), "{}: unknown value is not null", item["id"]);
-        assert!(item["range"]["low"].is_null() && item["range"]["high"].is_null(), "{}: unknown range is not null", item["id"]);
+        assert!(
+            item["value"].is_null(),
+            "{}: unknown value is not null",
+            item["id"]
+        );
+        assert!(
+            item["range"]["low"].is_null() && item["range"]["high"].is_null(),
+            "{}: unknown range is not null",
+            item["id"]
+        );
     }
 
     // equal-quality comparison: A manual == reuse; B reuse is a no-op
     let comparison = &report["comparison"];
-    let comps = comparison["equal_quality_comparison"].as_array().expect("comparisons");
+    let comps = comparison["equal_quality_comparison"]
+        .as_array()
+        .expect("comparisons");
     let a = comps.iter().find(|c| c["org"] == "A").expect("A");
     let b = comps.iter().find(|c| c["org"] == "B").expect("B");
     assert_eq!(a["equal_quality"], true);
@@ -165,7 +189,10 @@ fn the_sell02_committed_report_holds() {
     assert_eq!(a["check_ms_reduction_pct"], 74.94);
     assert_eq!(b["equal_quality"], false);
     assert_eq!(b["quality_manual"]["false_blocks"], 7);
-    assert_eq!(comparison["org_pack_second_company"]["second_cheaper"], false);
+    assert_eq!(
+        comparison["org_pack_second_company"]["second_cheaper"],
+        false
+    );
     assert_eq!(report["conclusion"]["second_deployment_cheaper"], false);
     assert_eq!(report["conclusion"]["reuse_equal_quality_for_a"], true);
     assert_eq!(report["conclusion"]["reuse_benefit_for_b"], false);
@@ -178,7 +205,11 @@ fn the_sell02_committed_report_holds() {
     assert_eq!(scenarios.len(), 8);
     for sc in scenarios {
         for volume in ["5", "20", "100"] {
-            assert!(sc["volumes"][volume]["status"].is_string(), "{} missing volume {volume}", sc["id"]);
+            assert!(
+                sc["volumes"][volume]["status"].is_string(),
+                "{} missing volume {volume}",
+                sc["id"]
+            );
         }
         if sc["pays_back"] == false {
             assert_eq!(sc["payback_deliveries"], "never");
@@ -187,13 +218,30 @@ fn the_sell02_committed_report_holds() {
             assert!(sc["payback_deliveries"].as_f64().unwrap_or(0.0) > 0.0);
         }
     }
-    assert!(payback["assumptions"].as_array().expect("assumptions").len() >= 8);
+    assert!(
+        payback["assumptions"]
+            .as_array()
+            .expect("assumptions")
+            .len()
+            >= 8
+    );
 
     // assets: every take-away asset carries the required fields; not-carried matches the product list
     let assets = &report["assets"];
     for asset in assets["take_away_assets"].as_array().expect("assets") {
-        for field in ["id", "name", "kind", "format", "where_it_lives", "owner", "take_away",
-                      "take_away_detail", "fields_to_check", "verified_by", "synthetic_evidence"] {
+        for field in [
+            "id",
+            "name",
+            "kind",
+            "format",
+            "where_it_lives",
+            "owner",
+            "take_away",
+            "take_away_detail",
+            "fields_to_check",
+            "verified_by",
+            "synthetic_evidence",
+        ] {
             assert!(!asset[field].is_null(), "{} missing {field}", asset["id"]);
         }
     }
@@ -204,7 +252,13 @@ fn the_sell02_committed_report_holds() {
         .filter_map(|row| row["item"].as_str())
         .collect();
     assert_eq!(not_carried, harness::bundle::NOT_CARRIED.to_vec());
-    assert!(assets["pilot_acceptance_table"].as_array().expect("pilot").len() >= 8);
+    assert!(
+        assets["pilot_acceptance_table"]
+            .as_array()
+            .expect("pilot")
+            .len()
+            >= 8
+    );
     let statuses: Vec<&str> = assets["pilot_acceptance_table"]
         .as_array()
         .expect("pilot")
@@ -212,6 +266,12 @@ fn the_sell02_committed_report_holds() {
         .filter_map(|row| row["status_today"].as_str())
         .collect();
     assert!(statuses.contains(&"needs_real_customer"));
-    assert!(assets["assumptions_needing_real_customer"].as_array().expect("assumptions").len() >= 8);
+    assert!(
+        assets["assumptions_needing_real_customer"]
+            .as_array()
+            .expect("assumptions")
+            .len()
+            >= 8
+    );
     assert_eq!(assets["authorization"]["status"], "offline_only");
 }

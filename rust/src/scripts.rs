@@ -18,7 +18,11 @@ pub(crate) const MAKEFILES: [&str; 3] = ["GNUmakefile", "makefile", "Makefile"];
 
 /// The text of a file of this project; nothing outside it, nothing large.
 pub(crate) fn text_of(path: &str, context: &Context) -> Option<String> {
-    let root = if context.root.is_empty() { context.cwd } else { context.root };
+    let root = if context.root.is_empty() {
+        context.cwd
+    } else {
+        context.root
+    };
     let path = shell::realpath(path);
     if root.is_empty() || !Path::new(&path).starts_with(shell::realpath(root)) {
         return None;
@@ -35,9 +39,16 @@ pub fn body(segment: &Segment, context: &Context) -> Option<(String, Vec<Segment
     if !segment.remote.is_empty() {
         return None; // the file is on the other machine
     }
-    let directory = if segment.cwd.is_empty() { context.cwd } else { &segment.cwd };
+    let directory = if segment.cwd.is_empty() {
+        context.cwd
+    } else {
+        &segment.cwd
+    };
     let (name, text, directory) = read(segment, directory, context)?;
-    Some((name, shell::parse(&text, &directory, Some(&segment.variables))))
+    Some((
+        name,
+        shell::parse(&text, &directory, Some(&segment.variables)),
+    ))
 }
 
 /// What an entry point a recorded run names would run, read wherever the command points — a script
@@ -48,7 +59,11 @@ pub fn recorded_body(segment: &Segment, directory: &str) -> Option<(String, Vec<
     if !segment.remote.is_empty() {
         return None;
     }
-    let directory = if segment.cwd.is_empty() { directory } else { &segment.cwd };
+    let directory = if segment.cwd.is_empty() {
+        directory
+    } else {
+        &segment.cwd
+    };
     let context = Context::new(directory, "/", Vec::new());
     let (name, text, next) = read(segment, directory, &context)?;
     let segments = shell::parse(&text, &next, Some(&segment.variables));
@@ -102,7 +117,13 @@ fn make(args: &[String], directory: &str, context: &Context) -> Option<(String, 
     for goal in &goals {
         makefile.recipe(goal, &mut seen, &mut recipe);
     }
-    (!recipe.is_empty()).then(|| (format!("make {}", goals.join(" ")), recipe.join("\n"), directory))
+    (!recipe.is_empty()).then(|| {
+        (
+            format!("make {}", goals.join(" ")),
+            recipe.join("\n"),
+            directory,
+        )
+    })
 }
 
 /// As much of a makefile as says what a target runs: its rules, its recipes and plain variables.
@@ -114,13 +135,18 @@ struct Makefile {
 
 impl Makefile {
     fn read(text: &str, given: BTreeMap<String, String>) -> Self {
-        let mut found = Self { targets: Vec::new(), variables: BTreeMap::new() };
+        let mut found = Self {
+            targets: Vec::new(),
+            variables: BTreeMap::new(),
+        };
         let joined = text.replace("\\\n", " ");
         let mut current = 0..0;
         for line in joined.lines() {
             if let Some(command) = line.strip_prefix('\t') {
                 for index in current.clone() {
-                    found.targets[index].2.push(command.trim_start_matches(['@', '-', '+', ' ']).to_string());
+                    found.targets[index]
+                        .2
+                        .push(command.trim_start_matches(['@', '-', '+', ' ']).to_string());
                 }
                 continue;
             }
@@ -131,18 +157,32 @@ impl Makefile {
             if let Some((name, value)) = line.split_once('=') {
                 let name = name.trim_end_matches([':', '?', '+', ' ', '\t']).trim();
                 if !name.is_empty() && name.chars().all(|c| c.is_alphanumeric() || c == '_') {
-                    found.variables.insert(name.to_string(), value.trim().to_string());
+                    found
+                        .variables
+                        .insert(name.to_string(), value.trim().to_string());
                     continue;
                 }
             }
             if let Some((names, rest)) = line.split_once(':') {
                 let (needs, inline) = rest.split_once(';').unwrap_or((rest, ""));
-                let needs: Vec<String> =
-                    needs.trim_start_matches(':').split_whitespace().map(str::to_string).collect();
+                let needs: Vec<String> = needs
+                    .trim_start_matches(':')
+                    .split_whitespace()
+                    .map(str::to_string)
+                    .collect();
                 let start = found.targets.len();
-                for name in names.split_whitespace().filter(|name| !name.starts_with('.')) {
-                    let recipe = if inline.trim().is_empty() { Vec::new() } else { vec![inline.trim().to_string()] };
-                    found.targets.push((name.to_string(), needs.clone(), recipe));
+                for name in names
+                    .split_whitespace()
+                    .filter(|name| !name.starts_with('.'))
+                {
+                    let recipe = if inline.trim().is_empty() {
+                        Vec::new()
+                    } else {
+                        vec![inline.trim().to_string()]
+                    };
+                    found
+                        .targets
+                        .push((name.to_string(), needs.clone(), recipe));
                 }
                 current = start..found.targets.len();
             }
@@ -183,8 +223,11 @@ fn package_script(
     directory: &str,
     context: &Context,
 ) -> Option<(String, String, String)> {
-    let words: Vec<&String> =
-        segment.args().iter().filter(|word| !word.starts_with('-')).collect();
+    let words: Vec<&String> = segment
+        .args()
+        .iter()
+        .filter(|word| !word.starts_with('-'))
+        .collect();
     let task = match words.first()?.as_str() {
         "run" | "run-script" => words.get(1)?.as_str(),
         first => first, // `yarn release`, `npm test`
@@ -193,21 +236,39 @@ fn package_script(
     let package: Value = serde_json::from_str(&text).ok()?;
     let scripts = package.get("scripts")?.as_object()?;
     let own = scripts.get(task)?.as_str()?;
-    let around = |when: &str| scripts.get(&format!("{}{}", when, task)).and_then(Value::as_str);
+    let around = |when: &str| {
+        scripts
+            .get(&format!("{}{}", when, task))
+            .and_then(Value::as_str)
+    };
     let text = [around("pre"), Some(own), around("post")]
         .into_iter()
         .flatten()
         .collect::<Vec<_>>()
         .join("\n");
-    Some((format!("{} run {}", segment.name(), task), text, directory.to_string()))
+    Some((
+        format!("{} run {}", segment.name(), task),
+        text,
+        directory.to_string(),
+    ))
 }
 
-fn script(segment: &Segment, directory: &str, context: &Context) -> Option<(String, String, String)> {
+fn script(
+    segment: &Segment,
+    directory: &str,
+    context: &Context,
+) -> Option<(String, String, String)> {
     let by_shell = SHELLS.contains(&segment.name());
     let (file, given) = if by_shell {
-        let at = segment.args().iter().position(|word| !word.starts_with('-'))?;
+        let at = segment
+            .args()
+            .iter()
+            .position(|word| !word.starts_with('-'))?;
         let options = &segment.args()[..at];
-        if options.iter().any(|word| !word.starts_with("--") && word.contains(['c', 'n'])) {
+        if options
+            .iter()
+            .any(|word| !word.starts_with("--") && word.contains(['c', 'n']))
+        {
             return None; // `-c` was read already, `-n` only checks the syntax
         }
         (&segment.args()[at], &segment.args()[at + 1..])
@@ -250,7 +311,10 @@ pub fn entry_points(root: &str) -> Vec<String> {
     }
     let package = text_of(&shell::join_path(root, "package.json"), &context)
         .and_then(|text| serde_json::from_str::<Value>(&text).ok());
-    if let Some(scripts) = package.as_ref().and_then(|package| package.get("scripts")?.as_object()) {
+    if let Some(scripts) = package
+        .as_ref()
+        .and_then(|package| package.get("scripts")?.as_object())
+    {
         found.extend(scripts.keys().map(|name| format!("npm run {}", name)));
     }
     found

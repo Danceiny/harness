@@ -365,7 +365,14 @@ pub fn parse_lsof(text: &str) -> LsofSnapshot {
 #[cfg(target_os = "macos")]
 pub fn run_lsof(_table: &[ProcRow]) -> Option<LsofSnapshot> {
     let argv = util::strings(&["lsof", "-w", "-n", "-P", "-Fpftnd"]);
-    let captured = util::capture_raw(&argv, Path::new("/"), Duration::from_secs(5), &[]);
+    // Same wait as `ps`: five seconds on a quiet machine, and `HARNESS_PATIENCE` on a busy one.
+    // A shorter wait left stdio unchecked, and every orphan then read as unknown.
+    let captured = util::capture_raw(
+        &argv,
+        Path::new("/"),
+        util::patience(Duration::from_secs(5)),
+        &[],
+    );
     if captured.code == 127 && captured.out.is_empty() {
         return None; // lsof not installed, or did not answer
     }

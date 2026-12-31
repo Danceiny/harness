@@ -40,7 +40,8 @@ pub fn split_http_url(url: &str) -> Result<(String, u16, String), String> {
 }
 
 fn find_sub(hay: &[u8], needle: &[u8]) -> Option<usize> {
-    hay.windows(needle.len()).position(|window| window == needle)
+    hay.windows(needle.len())
+        .position(|window| window == needle)
 }
 
 fn dechunk(body: &[u8]) -> Result<Vec<u8>, String> {
@@ -51,11 +52,8 @@ fn dechunk(body: &[u8]) -> Result<Vec<u8>, String> {
             break;
         };
         let size_text = String::from_utf8_lossy(&rest[..line_end]);
-        let size = usize::from_str_radix(
-            size_text.trim().split(';').next().unwrap_or("0"),
-            16,
-        )
-        .map_err(|_| format!("bad chunk size {:?}", size_text))?;
+        let size = usize::from_str_radix(size_text.trim().split(';').next().unwrap_or("0"), 16)
+            .map_err(|_| format!("bad chunk size {:?}", size_text))?;
         if size == 0 {
             break;
         }
@@ -96,9 +94,8 @@ pub fn http_call(
     } else {
         format!("{base_path}/{path}")
     };
-    let mut request = format!(
-        "{method} {full_path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n"
-    );
+    let mut request =
+        format!("{method} {full_path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n");
     if let Some(bytes) = body {
         request.push_str(&format!("Content-Length: {}\r\n", bytes.len()));
         request.push_str("Content-Type: application/json\r\n");
@@ -111,9 +108,7 @@ pub fn http_call(
         .write_all(request.as_bytes())
         .map_err(|error| error.to_string())?;
     if let Some(bytes) = body {
-        stream
-            .write_all(bytes)
-            .map_err(|error| error.to_string())?;
+        stream.write_all(bytes).map_err(|error| error.to_string())?;
     }
     let mut raw = Vec::new();
     stream
@@ -130,7 +125,10 @@ pub fn http_call(
         .and_then(|s| s.parse().ok())
         .ok_or_else(|| format!("bad status line {status_line:?}"))?;
     let mut body = raw[header_end + 4..].to_vec();
-    if head.to_ascii_lowercase().contains("transfer-encoding: chunked") {
+    if head
+        .to_ascii_lowercase()
+        .contains("transfer-encoding: chunked")
+    {
         body = dechunk(&body)?;
     }
     Ok((code, body))
@@ -199,7 +197,9 @@ pub fn curl_call(
         command.arg("--header").arg(format!("{name}: {value}"));
     }
     let tmp_body = if let Some(bytes) = body {
-        command.arg("--header").arg("Content-Type: application/json");
+        command
+            .arg("--header")
+            .arg("Content-Type: application/json");
         let path = std::env::temp_dir().join(format!("harness-ov-{}.json", std::process::id()));
         std::fs::write(&path, bytes).map_err(|error| CurlError(error.to_string()))?;
         command
@@ -217,9 +217,7 @@ pub fn curl_call(
     let status = loop {
         match child.try_wait() {
             Ok(Some(status)) => break status,
-            Ok(None) if Instant::now() < deadline => {
-                std::thread::sleep(Duration::from_millis(5))
-            }
+            Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(5)),
             Ok(None) => {
                 let _ = child.kill();
                 let _ = child.wait();
@@ -265,15 +263,18 @@ pub fn curl_call(
 pub fn decode_response(code: u16, raw: &[u8]) -> Result<Value, String> {
     let text = String::from_utf8_lossy(raw);
     if code >= 400 {
-        let one_line: String = text.chars().take(200).collect::<String>().replace('\n', " ");
+        let one_line: String = text
+            .chars()
+            .take(200)
+            .collect::<String>()
+            .replace('\n', " ");
         return Err(format!("answered {code}: {one_line}"));
     }
     let payload: Value = if text.trim().is_empty() {
         Value::Object(Map::new())
     } else {
-        serde_json::from_str(text.trim()).map_err(|_| {
-            "returned something that is not JSON".to_string()
-        })?
+        serde_json::from_str(text.trim())
+            .map_err(|_| "returned something that is not JSON".to_string())?
     };
     if payload.get("status").and_then(Value::as_str) == Some("error") {
         let error = payload.get("error").cloned().unwrap_or(Value::Null);
@@ -311,11 +312,10 @@ mod tests {
         let bare = decode_response(200, br#"{"hits":[1]}"#).unwrap();
         assert_eq!(bare, json!({"hits":[1]}));
         assert!(decode_response(500, b"nope").unwrap_err().contains("500"));
-        assert!(decode_response(
-            200,
-            br#"{"status":"error","error":{"message":"boom"}}"#
-        )
-        .unwrap_err()
-        .contains("boom"));
+        assert!(
+            decode_response(200, br#"{"status":"error","error":{"message":"boom"}}"#)
+                .unwrap_err()
+                .contains("boom")
+        );
     }
 }

@@ -70,11 +70,20 @@ pub fn render_meta(task: &Task) -> String {
     lines.push("| | |".to_string());
     lines.push("|---|---|".to_string());
     if crate::plan::registered(task) {
-        lines.push("| Plan | [PLAN.md](PLAN.md) · run `harness plan check` before acting |".to_string());
+        lines.push(
+            "| Plan | [PLAN.md](PLAN.md) · run `harness plan check` before acting |".to_string(),
+        );
     }
-    lines.push(format!("| Task | {} (`{}`) |", util::one_line(&task.title, 100).replace('|', "\\|"), task.id));
+    lines.push(format!(
+        "| Task | {} (`{}`) |",
+        util::one_line(&task.title, 100).replace('|', "\\|"),
+        task.id
+    ));
     if let Some(parent) = &task.parent {
-        lines.push(format!("| Parent | {} |", tasks::named_reference(parent).replace('|', "\\|")));
+        lines.push(format!(
+            "| Parent | {} |",
+            tasks::named_reference(parent).replace('|', "\\|")
+        ));
     }
     if !task.related.is_empty() {
         lines.push(format!(
@@ -107,7 +116,10 @@ pub fn render_meta(task: &Task) -> String {
         ));
     }
     if let Some(session) = &task.from_session {
-        lines.push(format!("| From session | {} |", session.line().replace('|', "\\|")));
+        lines.push(format!(
+            "| From session | {} |",
+            session.line().replace('|', "\\|")
+        ));
     }
     lines.push(format!(
         "| State | {} · {} |",
@@ -115,7 +127,10 @@ pub fn render_meta(task: &Task) -> String {
         tasks::priority(task, None)
     ));
     if !task.severity.is_empty() {
-        lines.push(format!("| Severity | {} |", tasks::severity_text(task).replace('|', "\\|")));
+        lines.push(format!(
+            "| Severity | {} |",
+            tasks::severity_text(task).replace('|', "\\|")
+        ));
     }
     lines.push(format!(
         "| Due | {} |",
@@ -242,11 +257,12 @@ pub fn render_meta(task: &Task) -> String {
             let verdict = final_of.get(item.id.as_str());
             let passed = verdict.is_some_and(|verdict| verdict.status == "pass");
             let expired = crate::tasks::waiver_expired(item, moment);
-            let mark = if item.status == "attested" || (item.status == "waived" && !expired) || passed {
-                "x"
-            } else {
-                " "
-            };
+            let mark =
+                if item.status == "attested" || (item.status == "waived" && !expired) || passed {
+                    "x"
+                } else {
+                    " "
+                };
             let mut suffix = String::new();
             if !item.check.is_empty() {
                 suffix = format!(" — check: `{}`", item.check);
@@ -475,11 +491,7 @@ pub fn seed_inquiry_context(child: &Task, parent: &Task, prior: &str) -> Result<
     if !prior.is_empty() {
         context.push_str(&format!(
             "{}{}**Context from related tasks (conclusions + prior Q&A):**{}{}{}",
-            eol,
-            eol,
-            eol,
-            prior,
-            eol
+            eol, eol, eol, prior, eol
         ));
     }
     let updated = replace_section_placeholder(&text, "## Current state", &context, &eol);
@@ -562,8 +574,8 @@ fn heading_positions(text: &str, heading: &str) -> Vec<usize> {
             .split('\n')
             .next()
             .unwrap_or_default();
-        let on_its_own_line = (start == 0 || text[..start].ends_with('\n'))
-            && rest_of_line.trim().is_empty();
+        let on_its_own_line =
+            (start == 0 || text[..start].ends_with('\n')) && rest_of_line.trim().is_empty();
         if on_its_own_line {
             found.push(start);
         }
@@ -580,9 +592,16 @@ fn heading_positions(text: &str, heading: &str) -> Vec<usize> {
 /// back above the log, as [`refresh_at`] puts the managed block back under the title.
 fn put_next_step(text: &str, step: &str, eol: &str) -> String {
     // One line, whatever the shell passed: the section's first line is read as one (`next_step_text`).
-    let line = format!("- {}", step.split_whitespace().collect::<Vec<_>>().join(" "));
+    let line = format!(
+        "- {}",
+        step.split_whitespace().collect::<Vec<_>>().join(" ")
+    );
     let Some(start) = heading_at(text, NEXT_STEPS) else {
-        return insert_before_log(text, &format!("{NEXT_STEPS}{eol}{eol}{line}{eol}{eol}"), eol);
+        return insert_before_log(
+            text,
+            &format!("{NEXT_STEPS}{eol}{eol}{line}{eol}{eol}"),
+            eol,
+        );
     };
     // Past the heading and any blanks it carries on its line, so a hand-edited heading keeps its
     // own bytes: this rebuilds the text around the body, and what a person wrote is theirs.
@@ -704,26 +723,42 @@ fn owner_map(task: &Task) -> Option<Vec<OwnerMapRow>> {
     let text = fs::read_to_string(path_for(task)).ok()?;
     let body = &text[heading_at(&text, OWNER_MAP)? + OWNER_MAP.len()..];
     let mut rows: Vec<OwnerMapRow> = Vec::new();
-    for line in body.lines().take_while(|line| !line.starts_with("## ")).map(str::trim) {
+    for line in body
+        .lines()
+        .take_while(|line| !line.starts_with("## "))
+        .map(str::trim)
+    {
         // A line without a pipe is prose under the heading, not a row.
         if !line.contains('|') {
             continue;
         }
         let inner = line.strip_prefix('|').unwrap_or(line);
         let inner = inner.strip_suffix('|').unwrap_or(inner);
-        let cells: Vec<String> = inner.split('|').map(|cell| cell.trim().to_string()).collect();
+        let cells: Vec<String> = inner
+            .split('|')
+            .map(|cell| cell.trim().to_string())
+            .collect();
         let rule = cells.iter().any(|cell| !cell.is_empty())
-            && cells.iter().all(|cell| cell.chars().all(|c| matches!(c, '-' | ':')));
+            && cells
+                .iter()
+                .all(|cell| cell.chars().all(|c| matches!(c, '-' | ':')));
         // The header names its second column `owner`, and the separator is dashes and colons.
         // A line that starts with a pipe is a row however many cells it has; a line that does
         // not is a row only when it has the two cells a row needs (so prose with one `|` is not).
-        if rule || cells.get(1).is_some_and(|cell| cell.eq_ignore_ascii_case("owner")) {
+        if rule
+            || cells
+                .get(1)
+                .is_some_and(|cell| cell.eq_ignore_ascii_case("owner"))
+        {
             continue;
         }
         if !line.starts_with('|') && cells.len() < 2 {
             continue;
         }
-        rows.push(OwnerMapRow { row: rows.len() + 1, cells });
+        rows.push(OwnerMapRow {
+            row: rows.len() + 1,
+            cells,
+        });
     }
     Some(rows)
 }
@@ -769,8 +804,13 @@ fn open_cell(cell: &str) -> bool {
     if trimmed.is_empty() {
         return true;
     }
-    let bare = trimmed.trim_matches(|c: char| !c.is_alphanumeric()).to_lowercase();
-    if matches!(bare.as_str(), "" | "unknown" | "tbd" | "todo" | "未知" | "待定") {
+    let bare = trimmed
+        .trim_matches(|c: char| !c.is_alphanumeric())
+        .to_lowercase();
+    if matches!(
+        bare.as_str(),
+        "" | "unknown" | "tbd" | "todo" | "未知" | "待定"
+    ) {
         return true;
     }
     let lower = trimmed.to_lowercase();
@@ -785,8 +825,12 @@ fn open_cell(cell: &str) -> bool {
         if !separated {
             return true;
         }
-        let explained = rest.trim_start().trim_start_matches([':', '：', '-', '—', '(', '（', '[']);
-        return explained.trim_matches(|c: char| !c.is_alphanumeric()).is_empty();
+        let explained = rest
+            .trim_start()
+            .trim_start_matches([':', '：', '-', '—', '(', '（', '[']);
+        return explained
+            .trim_matches(|c: char| !c.is_alphanumeric())
+            .is_empty();
     }
     false
 }
@@ -824,24 +868,26 @@ pub fn section_excerpt_text(text: &str, heading: &str) -> Option<String> {
     // The template's empty section may stand above one somebody added under the same heading, so
     // every heading of that name is tried — but only a line that is the heading itself, never the
     // managed block's quotation of a task that names the section ([`heading_positions`]).
-    heading_positions(text, heading).into_iter().find_map(|start| {
-        let body = &text[start + heading.len()..];
-        let mut lines = Vec::new();
-        for line in body.lines() {
-            if line.starts_with("## ") {
-                break;
+    heading_positions(text, heading)
+        .into_iter()
+        .find_map(|start| {
+            let body = &text[start + heading.len()..];
+            let mut lines = Vec::new();
+            for line in body.lines() {
+                if line.starts_with("## ") {
+                    break;
+                }
+                let trimmed = line.trim();
+                if trimmed.is_empty() || trimmed.starts_with('_') {
+                    continue;
+                }
+                lines.push(trimmed);
+                if lines.len() >= 6 {
+                    break;
+                }
             }
-            let trimmed = line.trim();
-            if trimmed.is_empty() || trimmed.starts_with('_') {
-                continue;
-            }
-            lines.push(trimmed);
-            if lines.len() >= 6 {
-                break;
-            }
-        }
-        (!lines.is_empty()).then(|| lines.join(" "))
-    })
+            (!lines.is_empty()).then(|| lines.join(" "))
+        })
 }
 
 /// The dated lines of a handoff's log.
@@ -925,7 +971,11 @@ fn resolved_target(root: &Path, target: &str) -> PathBuf {
         if let Ok(link) = fs::read_link(probe) {
             let parent = probe.parent().unwrap_or_else(|| Path::new("/"));
             let base = fs::canonicalize(parent).unwrap_or_else(|_| parent.to_path_buf());
-            let mut out = if link.is_absolute() { link } else { base.join(link) };
+            let mut out = if link.is_absolute() {
+                link
+            } else {
+                base.join(link)
+            };
             for part in tail.iter().rev() {
                 out.push(part);
             }
@@ -1010,7 +1060,11 @@ pub fn check(root: &Path, task: &Task) -> Vec<String> {
         let links: Vec<(&str, std::ops::Range<usize>)> = link_pattern()
             .captures_iter(line)
             .flatten()
-            .filter_map(|found| found.get(1).map(|captured| (captured.as_str(), captured.range())))
+            .filter_map(|found| {
+                found
+                    .get(1)
+                    .map(|captured| (captured.as_str(), captured.range()))
+            })
             .collect();
         let mut prose = line.as_bytes().to_vec();
         for (_, range) in &links {
@@ -1348,11 +1402,7 @@ mod tests {
                 .next()
                 .map(|(at, _)| rest[at..].to_string())
                 .unwrap_or_default();
-            fs::write(
-                self.path(),
-                format!("{head}{heading}\n{body}\n{tail}"),
-            )
-            .unwrap();
+            fs::write(self.path(), format!("{head}{heading}\n{body}\n{tail}")).unwrap();
         }
 
         /// What the handoff still owes when the work is put down.
@@ -1403,9 +1453,16 @@ mod tests {
 
     #[test]
     fn a_section_added_below_the_empty_one_of_the_template_is_read() {
-        let text = "## Decisions\n_none yet_\n\n## Next\ngo\n## Decisions\nPer line, not per order\n";
-        assert_eq!(section_excerpt_text(text, "## Decisions").as_deref(), Some("Per line, not per order"));
-        assert_eq!(section_excerpt_text("## Decisions\n_none yet_\n## Next\ngo\n", "## Decisions"), None);
+        let text =
+            "## Decisions\n_none yet_\n\n## Next\ngo\n## Decisions\nPer line, not per order\n";
+        assert_eq!(
+            section_excerpt_text(text, "## Decisions").as_deref(),
+            Some("Per line, not per order")
+        );
+        assert_eq!(
+            section_excerpt_text("## Decisions\n_none yet_\n## Next\ngo\n", "## Decisions"),
+            None
+        );
     }
 
     #[test]
@@ -1495,18 +1552,24 @@ mod tests {
             text.insert_str(at, &format!("\n{OWNER_MAP}\n\n{body}\n"));
             fs::write(world.path(), text).unwrap();
         };
-        map(
-            "| behavior | owner | consumers | decider | evidence |\n\
+        map("| behavior | owner | consumers | decider | evidence |\n\
              |---|---|---|---|---|\n\
              | charge | payments | platform | lead | E-1 |\n\
              | queue | platform | unknown | | E-2 |\n\
-             |  |  | payments | lead | E-3 |",
-        );
+             |  |  | payments | lead | E-3 |");
         assert_eq!(
             owner_map_gaps(&world.task),
             vec![
-                OwnerMapGap { row: 2, owner: "platform".into(), cells: vec!["consumers", "decider"] },
-                OwnerMapGap { row: 3, owner: String::new(), cells: vec!["behavior", "owner"] },
+                OwnerMapGap {
+                    row: 2,
+                    owner: "platform".into(),
+                    cells: vec!["consumers", "decider"]
+                },
+                OwnerMapGap {
+                    row: 3,
+                    owner: String::new(),
+                    cells: vec!["behavior", "owner"]
+                },
             ]
         );
         // Explained, an unknown fills the cell; a placeholder followed by nothing does not.
@@ -1570,7 +1633,10 @@ mod tests {
     fn the_managed_block_carries_the_task_record() {
         let world = World::new();
         let block = split_block(&fs::read_to_string(world.path()).unwrap()).1;
-        assert!(block.contains(&format!("| Task | {} (`{}`) |", world.task.title, world.task.id)));
+        assert!(block.contains(&format!(
+            "| Task | {} (`{}`) |",
+            world.task.title, world.task.id
+        )));
         assert!(block.contains("| State | active · P2 |"));
         assert!(block.contains("**Goal** — Payments survive a flaky gateway"));
         assert!(block.contains("**Definition of Done**"));
@@ -1640,7 +1706,10 @@ mod tests {
             block.contains("**Blocked** — gateway sandbox down · needs: a working sandbox\n"),
             "{block}"
         );
-        assert!(!block.contains("tried:") && !block.contains("why-human:"), "{block}");
+        assert!(
+            !block.contains("tried:") && !block.contains("why-human:"),
+            "{block}"
+        );
     }
 
     #[test]
@@ -1852,8 +1921,12 @@ mod tests {
         // nothing of theirs is overwritten.
         let world = World::new();
         world.write_section(NEXT_STEPS, "1. Wire refunds\n2. Load test");
-        checkpoint_with_next(&world.task, "refunds wired", Some("load test the refund path"))
-            .unwrap();
+        checkpoint_with_next(
+            &world.task,
+            "refunds wired",
+            Some("load test the refund path"),
+        )
+        .unwrap();
         let text = world.text();
         assert!(
             text.contains(
@@ -1975,9 +2048,7 @@ mod tests {
         fs::write(world.path(), format!("{head}## References{tail}")).unwrap();
         checkpoint_with_next(&world.task, "noted", Some("ship the retry helper")).unwrap();
         assert!(
-            world
-                .text()
-                .contains("- ship the retry helper\n\n## Log"),
+            world.text().contains("- ship the retry helper\n\n## Log"),
             "a section put back must not sit flush against the log: {}",
             world.text()
         );
@@ -2217,7 +2288,11 @@ mod tests {
     #[test]
     fn check_refuses_a_link_that_resolves_outside_the_workspace() {
         let world = World::new();
-        fs::write(world.root.parent().unwrap().join("outside.md"), "# Outside\n").unwrap();
+        fs::write(
+            world.root.parent().unwrap().join("outside.md"),
+            "# Outside\n",
+        )
+        .unwrap();
         world.write_section(
             "## References",
             "- [outside](../outside.md)\n- [ghost](../missing.md)",
@@ -2229,7 +2304,11 @@ mod tests {
             .collect();
         assert_eq!(problems.len(), 2, "{:?}", world.problems());
         for problem in &problems {
-            assert!(problem.contains("resolves outside the workspace"), "{}", problem);
+            assert!(
+                problem.contains("resolves outside the workspace"),
+                "{}",
+                problem
+            );
         }
     }
 
@@ -2260,7 +2339,8 @@ mod tests {
         let outside = world.root.parent().unwrap().join("outside.md");
         fs::write(&outside, "# Outside\n").unwrap();
         std::os::unix::fs::symlink(&outside, world.root.join("docs/escape.md")).unwrap();
-        std::os::unix::fs::symlink("../../elsewhere.md", world.root.join("docs/dangling.md")).unwrap();
+        std::os::unix::fs::symlink("../../elsewhere.md", world.root.join("docs/dangling.md"))
+            .unwrap();
         world.write_section(
             "## References",
             "- [escape](docs/escape.md)\n- [dangling](docs/dangling.md)",
@@ -2272,7 +2352,11 @@ mod tests {
             .collect();
         assert_eq!(problems.len(), 2, "{:?}", world.problems());
         for problem in &problems {
-            assert!(problem.contains("resolves outside the workspace"), "{}", problem);
+            assert!(
+                problem.contains("resolves outside the workspace"),
+                "{}",
+                problem
+            );
         }
     }
 
@@ -2388,7 +2472,10 @@ mod tests {
         // Only the digest: no file names, no paths.
         let kept = fs::read_to_string(tasks::task_dir(&world.task.id).join(CONTENT_FILE)).unwrap();
         assert!(!kept.contains("app.txt"), "{kept}");
-        assert!(!kept.contains(&world.root.to_string_lossy().into_owned()), "{kept}");
+        assert!(
+            !kept.contains(&world.root.to_string_lossy().into_owned()),
+            "{kept}"
+        );
     }
 
     #[test]
@@ -2437,10 +2524,7 @@ mod tests {
         let world = World::in_repository();
         noted(&world);
         fs::write(world.root.join("retry.rs"), "fn retry() {}\n").unwrap();
-        assert!(
-            !world.put_down().is_empty(),
-            "the put-down sees it"
-        );
+        assert!(!world.put_down().is_empty(), "the put-down sees it");
         assert!(
             world.problems().is_empty(),
             "an ordinary check does not: {:?}",
@@ -2453,7 +2537,11 @@ mod tests {
         // `brief::next_step` reads the section through this, so the brief and anything that comes
         // to ask about a next step agree on what is written there.
         let world = World::in_repository();
-        assert_eq!(next_step_text(&world.text()), "", "the template's italic line is not a step");
+        assert_eq!(
+            next_step_text(&world.text()),
+            "",
+            "the template's italic line is not a step"
+        );
         world.set_section("## Next steps", "- ship the retry helper");
         assert_eq!(next_step_text(&world.text()), "ship the retry helper");
         assert_eq!(next_step_text("no such heading"), "");
@@ -2470,11 +2558,7 @@ mod tests {
         noted(&world);
         fs::remove_file(tasks::task_dir(&world.task.id).join(CONTENT_FILE)).unwrap();
         fs::write(world.root.join("retry.rs"), "fn retry() {}\n").unwrap();
-        assert!(
-            world.put_down().is_empty(),
-            "{:?}",
-            world.put_down()
-        );
+        assert!(world.put_down().is_empty(), "{:?}", world.put_down());
     }
 
     #[test]

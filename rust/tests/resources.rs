@@ -25,9 +25,17 @@ fn cli(home: &Path) -> Command {
 /// A task of this home; its id.
 fn new_task(home: &Path, title: &str) -> String {
     let mut create = Command::new(env!("CARGO_BIN_EXE_harness"));
-    create.current_dir(home).env("HOME", home).env("HARNESS_HOME", home);
-    create.env("GIT_CONFIG_GLOBAL", "/dev/null").env("GIT_CONFIG_NOSYSTEM", "1");
-    let made = create.args(["task", "new", title, "--dod", "x"]).output().unwrap();
+    create
+        .current_dir(home)
+        .env("HOME", home)
+        .env("HARNESS_HOME", home);
+    create
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1");
+    let made = create
+        .args(["task", "new", title, "--dod", "x"])
+        .output()
+        .unwrap();
     assert!(made.status.success(), "{made:?}");
     let said = String::from_utf8(made.stdout).unwrap();
     let first = said.lines().next().unwrap();
@@ -116,15 +124,30 @@ fn a_job_is_charged_to_the_whole_id_of_its_task_or_does_not_run() {
     let checkout = new_task(home, "Load-test the checkout");
     new_task(home, "Load-test the search");
     let keep = r#"cp "$HARNESS_RESOURCE_SCRATCH/.owner.json" owner.json"#;
-    let ran = cli(home).args(["run", "--task", "checkout", "--", "sh", "-c", keep]).status().unwrap();
+    let ran = cli(home)
+        .args(["run", "--task", "checkout", "--", "sh", "-c", keep])
+        .status()
+        .unwrap();
     assert!(ran.success());
     let owner = parse_json(fs::read(home.join("owner.json")).unwrap()).unwrap();
     // Jobs of one task share its slot budget: under a part of the id this would be another one's.
-    assert_eq!((&owner["task"], &owner["parent"]), (&checkout.as_str().into(), &checkout.as_str().into()));
-    for (name, why) in [("no-such-task", "no task matches"), ("load-test", "matches 2 tasks")] {
-        let refused = cli(home).args(["run", "--task", name, "--", "touch", "ran"]).output().unwrap();
+    assert_eq!(
+        (&owner["task"], &owner["parent"]),
+        (&checkout.as_str().into(), &checkout.as_str().into())
+    );
+    for (name, why) in [
+        ("no-such-task", "no task matches"),
+        ("load-test", "matches 2 tasks"),
+    ] {
+        let refused = cli(home)
+            .args(["run", "--task", name, "--", "touch", "ran"])
+            .output()
+            .unwrap();
         let said = String::from_utf8_lossy(&refused.stderr);
-        assert!(!refused.status.success() && said.contains(why), "{name}: {said}");
+        assert!(
+            !refused.status.success() && said.contains(why),
+            "{name}: {said}"
+        );
     }
     assert!(!home.join("ran").exists(), "nothing ran");
 }
@@ -164,13 +187,7 @@ fn a_foreground_child_keeps_its_slot_after_supervisor_exit() {
     let tmp = TempDir::new("resource-owner-").unwrap();
     let home = tmp.path();
     let mut supervisor = cli(home)
-        .args([
-            "run",
-            "--",
-            "sh",
-            "-c",
-            &format!("touch ready; {HOLD}"),
-        ])
+        .args(["run", "--", "sh", "-c", &format!("touch ready; {HOLD}")])
         .spawn()
         .unwrap();
     until("the job", || home.join("ready").exists());
@@ -180,7 +197,12 @@ fn a_foreground_child_keeps_its_slot_after_supervisor_exit() {
     fs::write(home.join("release"), "").unwrap();
     assert_eq!(live["entries"][0]["busy"], true);
     assert_eq!(live["entries"][0]["removed"], false);
-    until("the slot", || report(home, &["status"])["entries"].as_array().unwrap().is_empty());
+    until("the slot", || {
+        report(home, &["status"])["entries"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    });
     assert_eq!(
         report(home, &["disk", "--apply"])["entries"][0]["removed"],
         true
@@ -215,8 +237,10 @@ fn inventory_existing_outputs_without_adopting_them() {
 fn adaptive_uses_existing_locks_and_respects_ceilings() {
     let tmp = TempDir::new("adaptive-").unwrap();
     let home = tmp.path();
-    let mut fixed = cli(home).args(["run", "--", "sh", "-c", &format!("touch ready; {HOLD}")])
-        .spawn().unwrap();
+    let mut fixed = cli(home)
+        .args(["run", "--", "sh", "-c", &format!("touch ready; {HOLD}")])
+        .spawn()
+        .unwrap();
     until("the job", || home.join("ready").exists());
     let mut child = cli(home)
         .env("HARNESS_RESOURCE_JOBS", "1")
@@ -251,8 +275,14 @@ fn scratch(name: &str) -> (harness::util::TempDir, std::path::PathBuf) {
 
 /// How many jobs are in line.
 fn in_line(home: &Path, pressure: &Path) -> usize {
-    let status = cli(home).env("HARNESS_RESOURCE_PRESSURE_FILE", pressure).args(["status"]).output().unwrap();
-    parse_json(status.stdout).unwrap()["waiters"].as_array().map_or(0, Vec::len)
+    let status = cli(home)
+        .env("HARNESS_RESOURCE_PRESSURE_FILE", pressure)
+        .args(["status"])
+        .output()
+        .unwrap();
+    parse_json(status.stdout).unwrap()["waiters"]
+        .as_array()
+        .map_or(0, Vec::len)
 }
 
 /// How many slots the test suite asks for by default.
@@ -384,13 +414,7 @@ fn elevated_and_critical_pressure_reduce_heavy_admission_only_and_never_kill() {
         c
     };
     let mut first = base()
-        .args([
-            "run",
-            "--",
-            "sh",
-            "-c",
-            &format!("touch holder; {HOLD}"),
-        ])
+        .args(["run", "--", "sh", "-c", &format!("touch holder; {HOLD}")])
         .spawn()
         .unwrap();
     until("holder", || home.join("holder").exists());
@@ -479,7 +503,9 @@ fn pressure_hold_is_bounded_so_a_heavy_job_still_runs_under_sustained_critical_p
         .spawn()
         .unwrap();
     // The pressure stays critical, so a hold without a bound never ends.
-    until("the job that pressure held", || held.try_wait().unwrap().is_some());
+    until("the job that pressure held", || {
+        held.try_wait().unwrap().is_some()
+    });
     assert!(held.wait().unwrap().success());
     assert!(home.join("survived").exists());
     assert!(
@@ -569,7 +595,9 @@ fn interactive_jobs_do_not_wait_behind_heavy_jobs_and_status_shows_waiters() {
         .args(["run", "--interactive", "--", "touch", "interactive-ran"])
         .spawn()
         .unwrap();
-    until("the interactive job", || interactive.try_wait().unwrap().is_some());
+    until("the interactive job", || {
+        interactive.try_wait().unwrap().is_some()
+    });
     assert!(interactive.wait().unwrap().success());
     assert!(home.join("interactive-ran").exists());
     // The heavy job is still waiting behind the two heavy holders.
@@ -601,13 +629,7 @@ fn priority_orders_waiters_and_aging_lifts_a_low_job_above_a_new_normal_job() {
     // One slot: a named holder blocks the queue while two waiters line up.
     let mut holder = cli(home)
         .env("HARNESS_RESOURCE_PRESSURE_FILE", &fixture)
-        .args([
-            "run",
-            "--",
-            "sh",
-            "-c",
-            &format!("touch held; {HOLD}"),
-        ])
+        .args(["run", "--", "sh", "-c", &format!("touch held; {HOLD}")])
         .spawn()
         .unwrap();
     until("held", || home.join("held").exists());
@@ -677,7 +699,10 @@ fn priority_orders_waiters_and_aging_lifts_a_low_job_above_a_new_normal_job() {
         (normal_score - (normal_base + normal_waited_s * 1000.0)).abs() < 5.0,
         "normal score {normal_score} not base+age"
     );
-    assert!(low_score > normal_score, "aging should have won by then: {status}");
+    assert!(
+        low_score > normal_score,
+        "aging should have won by then: {status}"
+    );
     assert_eq!(waiters[0]["priority"], "low");
     // Kill the normal waiter while it still waits: the dead waiter must not block the queue.
     normal.kill().unwrap();
@@ -696,13 +721,7 @@ fn without_aging_the_newer_higher_priority_job_goes_first() {
     let home = tmp.path();
     let mut holder = cli(home)
         .env("HARNESS_RESOURCE_PRESSURE_FILE", &fixture)
-        .args([
-            "run",
-            "--",
-            "sh",
-            "-c",
-            &format!("touch held; {HOLD}"),
-        ])
+        .args(["run", "--", "sh", "-c", &format!("touch held; {HOLD}")])
         .spawn()
         .unwrap();
     until("held", || home.join("held").exists());
@@ -835,13 +854,7 @@ fn a_dead_waiter_does_not_block_the_queue() {
     let home = tmp.path();
     let mut holder = cli(home)
         .env("HARNESS_RESOURCE_PRESSURE_FILE", &fixture)
-        .args([
-            "run",
-            "--",
-            "sh",
-            "-c",
-            &format!("touch held; {HOLD}"),
-        ])
+        .args(["run", "--", "sh", "-c", &format!("touch held; {HOLD}")])
         .spawn()
         .unwrap();
     until("held", || home.join("held").exists());
@@ -952,15 +965,18 @@ fn an_adaptive_job_still_queues_under_pressure_and_keeps_its_priority() {
             .unwrap();
         assert!(out.status.success(), "{out:?}");
         let reported: u64 = String::from_utf8_lossy(&out.stdout).trim().parse().unwrap();
-        let queue: Value = parse_json(fs::read(home.join("resources-v1/queue.json")).unwrap()).unwrap();
-        let active: Value = parse_json(fs::read(home.join("resources-v1/0/active.json")).unwrap()).unwrap();
+        let queue: Value =
+            parse_json(fs::read(home.join("resources-v1/queue.json")).unwrap()).unwrap();
+        let active: Value =
+            parse_json(fs::read(home.join("resources-v1/0/active.json")).unwrap()).unwrap();
         assert_eq!(queue["holders"]["0"]["waited_ms"], reported);
         assert_eq!(active["wait_ms"], reported);
         reported
     };
     // However few slots the host's load leaves an adaptive job, critical pressure holds it.
     assert!(run(&["--priority", "low"], 1200) >= 1000);
-    let owner: Value = parse_json(fs::read(home.join("resources-v1/0/active.json")).unwrap()).unwrap();
+    let owner: Value =
+        parse_json(fs::read(home.join("resources-v1/0/active.json")).unwrap()).unwrap();
     assert_eq!(owner["priority"], "low");
     assert_eq!(owner["adaptive"], true);
     // An interactive one is not held, however long the others are.
@@ -1123,110 +1139,181 @@ fn adaptive_ceilings_cap_slots_and_workers_and_keep_fixed_defaults() {
 fn reclaim_only_recognized_idle_sessions_in_the_selected_checkout() {
     use std::os::unix::io::AsRawFd;
     let tmp = TempDir::new("reclaim-").unwrap();
-    let h=tmp.path();
-    assert!(Command::new("git").args(["init","-q"]).current_dir(h).env("GIT_CONFIG_GLOBAL", "/dev/null").env("GIT_CONFIG_NOSYSTEM", "1").status().unwrap().success());
-    fs::write(h.join("Cargo.toml"),"[workspace]").unwrap();
-    let profile=h.join("target/debug");
-    let unit=profile.join("incremental/pkg-0y0pepe56rahy");
-    let cache=unit.join("s-hpcvftagcs-1tfe39u-b6xuwf0kyaiu2ivb7d3z55isy");
+    let h = tmp.path();
+    assert!(Command::new("git")
+        .args(["init", "-q"])
+        .current_dir(h)
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .status()
+        .unwrap()
+        .success());
+    fs::write(h.join("Cargo.toml"), "[workspace]").unwrap();
+    let profile = h.join("target/debug");
+    let unit = profile.join("incremental/pkg-0y0pepe56rahy");
+    let cache = unit.join("s-hpcvftagcs-1tfe39u-b6xuwf0kyaiu2ivb7d3z55isy");
     fs::create_dir_all(&cache).unwrap();
-    fs::write(h.join("target/.rustc_info.json"),"{}").unwrap();
-    fs::write(unit.join("s-hpcvftagcs-1tfe39u.lock"),"").unwrap();
-    fs::write(cache.join("dep-graph.bin"),"old").unwrap();
-    let lock=fs::File::create(profile.join(".cargo-lock")).unwrap();
-    let apply=["reclaim","--apply","--path","target"];
+    fs::write(h.join("target/.rustc_info.json"), "{}").unwrap();
+    fs::write(unit.join("s-hpcvftagcs-1tfe39u.lock"), "").unwrap();
+    fs::write(cache.join("dep-graph.bin"), "old").unwrap();
+    let lock = fs::File::create(profile.join(".cargo-lock")).unwrap();
+    let apply = ["reclaim", "--apply", "--path", "target"];
     // SAFETY: the lock file stays open until drop below.
-    assert_eq!(unsafe{libc::flock(lock.as_raw_fd(),libc::LOCK_EX)},0);
-    assert_eq!(report(h,&apply)["entries"][0]["action"],"busy");
+    assert_eq!(unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX) }, 0);
+    assert_eq!(report(h, &apply)["entries"][0]["action"], "busy");
     drop(lock);
-    symlink(h,cache.join("other")).unwrap();
-    assert_eq!(report(h,&apply)["entries"][0]["action"],"unknown_contents");
+    symlink(h, cache.join("other")).unwrap();
+    assert_eq!(
+        report(h, &apply)["entries"][0]["action"],
+        "unknown_contents"
+    );
     fs::remove_file(cache.join("other")).unwrap();
-    assert_eq!(report(h,&["reclaim","--path","target"])["entries"][0]["action"],"preview");
+    assert_eq!(
+        report(h, &["reclaim", "--path", "target"])["entries"][0]["action"],
+        "preview"
+    );
     assert!(cache.exists());
-    assert_eq!(report(h,&apply)["entries"][0]["action"],"removed");
+    assert_eq!(report(h, &apply)["entries"][0]["action"], "removed");
     assert!(!cache.exists());
     assert!(profile.join(".cargo-lock").exists());
-    assert_eq!(report(h,&apply)["entries"],serde_json::json!([]));
-    assert!(!cli(h).args(["reclaim","--path","../target","--apply"]).output().unwrap().status.success());
+    assert_eq!(report(h, &apply)["entries"], serde_json::json!([]));
+    assert!(!cli(h)
+        .args(["reclaim", "--path", "../target", "--apply"])
+        .output()
+        .unwrap()
+        .status
+        .success());
 }
 
 fn age_stock(path: &Path) {
-    let old=std::time::UNIX_EPOCH+Duration::from_secs(1_000_000_000);
+    let old = std::time::UNIX_EPOCH + Duration::from_secs(1_000_000_000);
     fs::File::open(path).unwrap().set_modified(old).unwrap();
 }
 
 #[test]
 fn cold_go_entries_must_match_their_ids_and_can_only_be_removed_while_idle() {
-    use sha2::{Sha256,Digest};
-    let tmp=TempDir::new("go-stock-").unwrap();
-    let h=tmp.path();
-    let cache=h.join("go-build");
-    let bytes=b"compiler data";
-    let id=format!("{:x}",Sha256::digest(bytes));
-    let shard=cache.join(&id[..2]);
+    use sha2::{Digest, Sha256};
+    let tmp = TempDir::new("go-stock-").unwrap();
+    let h = tmp.path();
+    let cache = h.join("go-build");
+    let bytes = b"compiler data";
+    let id = format!("{:x}", Sha256::digest(bytes));
+    let shard = cache.join(&id[..2]);
     fs::create_dir_all(&shard).unwrap();
-    let valid=shard.join(format!("{id}-d"));
-    let fake=shard.join(format!("{}{}-d",&id[..2],"0".repeat(62)));
-    let other=shard.join(format!("{id}-a"));
-    for path in [&valid,&fake,&other] {
-        fs::write(path,bytes).unwrap();
+    let valid = shard.join(format!("{id}-d"));
+    let fake = shard.join(format!("{}{}-d", &id[..2], "0".repeat(62)));
+    let other = shard.join(format!("{id}-a"));
+    for path in [&valid, &fake, &other] {
+        fs::write(path, bytes).unwrap();
         age_stock(path);
     }
-    let make_cmd=||{
-        let mut cmd=cli(h);
-        cmd.env("GOCACHE",&cache).env_remove("GOCACHEPROG").env("HARNESS_RESOURCE_AUTOCLEAN","go");
+    let make_cmd = || {
+        let mut cmd = cli(h);
+        cmd.env("GOCACHE", &cache)
+            .env_remove("GOCACHEPROG")
+            .env("HARNESS_RESOURCE_AUTOCLEAN", "go");
         cmd
     };
-    let apply=["prune","--go","--apply"];
+    let apply = ["prune", "--go", "--apply"];
     assert!(!make_cmd().args(apply).output().unwrap().status.success());
-    fs::write(cache.join("README"),"This directory holds cached build artifacts from the Go build system.\n").unwrap();
-    let mut live=make_cmd().args(["run","--","sh","-c","touch started; while ! test -f stop; do sleep 0.1; done; exit 17"]).spawn().unwrap();
-    until("build started", ||h.join("started").exists());
-    let result=make_cmd().args(apply).output().unwrap();
-    fs::write(h.join("stop"),"").unwrap();
-    assert_eq!(live.wait().unwrap().code(),Some(17));
-    assert_eq!(serde_json::from_slice::<Value>(&result.stdout).unwrap()["state"],"busy");
+    fs::write(
+        cache.join("README"),
+        "This directory holds cached build artifacts from the Go build system.\n",
+    )
+    .unwrap();
+    let mut live = make_cmd()
+        .args([
+            "run",
+            "--",
+            "sh",
+            "-c",
+            "touch started; while ! test -f stop; do sleep 0.1; done; exit 17",
+        ])
+        .spawn()
+        .unwrap();
+    until("build started", || h.join("started").exists());
+    let result = make_cmd().args(apply).output().unwrap();
+    fs::write(h.join("stop"), "").unwrap();
+    assert_eq!(live.wait().unwrap().code(), Some(17));
+    assert_eq!(
+        serde_json::from_slice::<Value>(&result.stdout).unwrap()["state"],
+        "busy"
+    );
     assert!(valid.exists());
-    assert!(make_cmd().args(["run","--","true"]).status().unwrap().success());
-    assert!(!valid.exists()&&fake.exists()&&other.exists());
-    fs::write(&valid,bytes).unwrap();
+    assert!(make_cmd()
+        .args(["run", "--", "true"])
+        .status()
+        .unwrap()
+        .success());
+    assert!(!valid.exists() && fake.exists() && other.exists());
+    fs::write(&valid, bytes).unwrap();
     age_stock(&valid);
-    assert!(make_cmd().args(["run","--","true"]).status().unwrap().success());
-    assert!(valid.exists(),"automatic daily throttle");
+    assert!(make_cmd()
+        .args(["run", "--", "true"])
+        .status()
+        .unwrap()
+        .success());
+    assert!(valid.exists(), "automatic daily throttle");
     assert!(make_cmd().args(apply).status().unwrap().success());
     assert!(!valid.exists());
 }
 
 #[test]
 fn ts_prune_preserves_tracked_recent_unknown_and_dependency_files() {
-    let tmp=TempDir::new("ts-stock-").unwrap();
-    let h=tmp.path();
-    let git=|args:&[&str]|assert!(Command::new("git").current_dir(h).args(args).env("GIT_CONFIG_GLOBAL", "/dev/null").env("GIT_CONFIG_NOSYSTEM", "1").status().unwrap().success());
-    git(&["init","-q"]);
-    fs::write(h.join(".gitignore"),"*.tsbuildinfo\n!owned.tsbuildinfo\n").unwrap();
-    let body=br#"{"version":"5.9.3","root":[1],"fileNames":["a.ts"]}"#;
-    let keep=["tracked","owned","invalid","recent","node_modules/pkg/tsconfig","dist/project","linked","second","outside"];
+    let tmp = TempDir::new("ts-stock-").unwrap();
+    let h = tmp.path();
+    let git = |args: &[&str]| {
+        assert!(Command::new("git")
+            .current_dir(h)
+            .args(args)
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .status()
+            .unwrap()
+            .success())
+    };
+    git(&["init", "-q"]);
+    fs::write(h.join(".gitignore"), "*.tsbuildinfo\n!owned.tsbuildinfo\n").unwrap();
+    let body = br#"{"version":"5.9.3","root":[1],"fileNames":["a.ts"]}"#;
+    let keep = [
+        "tracked",
+        "owned",
+        "invalid",
+        "recent",
+        "node_modules/pkg/tsconfig",
+        "dist/project",
+        "linked",
+        "second",
+        "outside",
+    ];
     for name in keep.iter().chain(["app/tsconfig"].iter()) {
-        let p=h.join(format!("{name}.tsbuildinfo"));
+        let p = h.join(format!("{name}.tsbuildinfo"));
         fs::create_dir_all(p.parent().unwrap()).unwrap();
-        fs::write(&p,body).unwrap();
-        if *name!="recent"{age_stock(&p)}
+        fs::write(&p, body).unwrap();
+        if *name != "recent" {
+            age_stock(&p)
+        }
     }
-    fs::write(h.join("invalid.tsbuildinfo"),"{}").unwrap();
+    fs::write(h.join("invalid.tsbuildinfo"), "{}").unwrap();
     age_stock(&h.join("invalid.tsbuildinfo"));
-    git(&["add","-f","tracked.tsbuildinfo"]);
-    fs::hard_link(h.join("linked.tsbuildinfo"),h.join("second.link")).unwrap();
-    fs::hard_link(h.join("second.tsbuildinfo"),h.join("outside.tsbuildinfo.link")).unwrap();
-    symlink(h.join("linked.tsbuildinfo"),h.join("pointer.tsbuildinfo")).unwrap();
-    fs::rename(h.join("outside.tsbuildinfo"),h.join("secret")).unwrap();
-    symlink(h.join("secret"),h.join("outside.tsbuildinfo")).unwrap();
-    let preview=report(h,&["prune","--ts"]);
-    assert_eq!(preview["entries"].as_array().unwrap().len(),1);
+    git(&["add", "-f", "tracked.tsbuildinfo"]);
+    fs::hard_link(h.join("linked.tsbuildinfo"), h.join("second.link")).unwrap();
+    fs::hard_link(
+        h.join("second.tsbuildinfo"),
+        h.join("outside.tsbuildinfo.link"),
+    )
+    .unwrap();
+    symlink(h.join("linked.tsbuildinfo"), h.join("pointer.tsbuildinfo")).unwrap();
+    fs::rename(h.join("outside.tsbuildinfo"), h.join("secret")).unwrap();
+    symlink(h.join("secret"), h.join("outside.tsbuildinfo")).unwrap();
+    let preview = report(h, &["prune", "--ts"]);
+    assert_eq!(preview["entries"].as_array().unwrap().len(), 1);
     assert!(h.join("app/tsconfig.tsbuildinfo").exists());
-    assert_eq!(report(h,&["prune","--ts","--apply"])["removed"],1);
-    assert_eq!(report(h,&["prune","--ts","--apply"])["removed"],0);
-    for name in keep {assert!(h.join(format!("{name}.tsbuildinfo")).exists(),"{name}")}
+    assert_eq!(report(h, &["prune", "--ts", "--apply"])["removed"], 1);
+    assert_eq!(report(h, &["prune", "--ts", "--apply"])["removed"], 0);
+    for name in keep {
+        assert!(h.join(format!("{name}.tsbuildinfo")).exists(), "{name}")
+    }
     assert!(h.join("pointer.tsbuildinfo").is_symlink());
 }
 
@@ -1236,7 +1323,14 @@ fn cold_registry_libraries_require_an_idle_checkout_and_all_locks() {
     use std::os::unix::io::AsRawFd;
     let tmp = TempDir::new("cold-deps-").unwrap();
     let h = tmp.path().canonicalize().unwrap();
-    assert!(Command::new("git").args(["init", "-q"]).current_dir(&h).env("GIT_CONFIG_GLOBAL", "/dev/null").env("GIT_CONFIG_NOSYSTEM", "1").status().unwrap().success());
+    assert!(Command::new("git")
+        .args(["init", "-q"])
+        .current_dir(&h)
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .status()
+        .unwrap()
+        .success());
     fs::write(h.join("Cargo.toml"), "[workspace]").unwrap();
     fs::write(h.join(".gitignore"), "/target/\n").unwrap();
     let base = h.join("target/debug");
@@ -1246,39 +1340,58 @@ fn cold_registry_libraries_require_an_idle_checkout_and_all_locks() {
     let fake = h.join("lsof");
     let run = |apply: bool| {
         let mut c = cli(&h);
-        c.env("PATH", format!("{}:{}", h.display(), std::env::var("PATH").unwrap()))
-            .args(["reclaim","--cold-deps","--path","target"]);
-        if apply { c.arg("--apply"); }
+        c.env(
+            "PATH",
+            format!("{}:{}", h.display(), std::env::var("PATH").unwrap()),
+        )
+        .args(["reclaim", "--cold-deps", "--path", "target"]);
+        if apply {
+            c.arg("--apply");
+        }
         let out = c.output().unwrap();
         assert!(out.status.success(), "{:?}", out.stderr);
         serde_json::from_slice::<Value>(&out.stdout).unwrap()["entries"][0]["action"].clone()
     };
-    for name in [".cargo-lock",".cargo-build-lock",".cargo-artifact-lock"] {
-        fs::write(base.join(name),"").unwrap();
+    for name in [".cargo-lock", ".cargo-build-lock", ".cargo-artifact-lock"] {
+        fs::write(base.join(name), "").unwrap();
     }
     let lib = deps.join("libdemo-0123456789abcdef.rlib");
     let info = deps.join("demo-0123456789abcdef.d");
     let other = deps.join("libuser-0123456789abcdef.rlib");
     fs::write(&lib, b"!<arch>\n").unwrap();
     fs::write(&other, b"!<arch>\n").unwrap();
-    fs::write(&info, format!("{}: /home/test/.cargo/registry/src/index/demo/lib.rs",lib.display())).unwrap();
-    assert_eq!(run(true),"recent_or_unknown");
-    for path in [&lib,&info,&other,&deps] {
-        fs::File::open(path).unwrap().set_modified(std::time::SystemTime::UNIX_EPOCH + Duration::from_secs(1000000000)).unwrap();
+    fs::write(
+        &info,
+        format!(
+            "{}: /home/test/.cargo/registry/src/index/demo/lib.rs",
+            lib.display()
+        ),
+    )
+    .unwrap();
+    assert_eq!(run(true), "recent_or_unknown");
+    for path in [&lib, &info, &other, &deps] {
+        fs::File::open(path)
+            .unwrap()
+            .set_modified(std::time::SystemTime::UNIX_EPOCH + Duration::from_secs(1000000000))
+            .unwrap();
     }
-    fs::write(&fake,"#!/bin/sh\nexit 1\n").unwrap();
-    fs::set_permissions(&fake,fs::Permissions::from_mode(0o700)).unwrap();
-    assert_eq!(run(true),"busy_or_unknown");
-    fs::write(&fake,"#!/bin/sh\necho p$PPID; echo fcwd; echo n/; echo p1; echo n$HOME\n").unwrap();
-    assert_eq!(run(true),"busy_or_unknown");
-    fs::write(&fake,"#!/bin/sh\necho p$PPID; echo fcwd; echo n/\n").unwrap();
+    fs::write(&fake, "#!/bin/sh\nexit 1\n").unwrap();
+    fs::set_permissions(&fake, fs::Permissions::from_mode(0o700)).unwrap();
+    assert_eq!(run(true), "busy_or_unknown");
+    fs::write(
+        &fake,
+        "#!/bin/sh\necho p$PPID; echo fcwd; echo n/; echo p1; echo n$HOME\n",
+    )
+    .unwrap();
+    assert_eq!(run(true), "busy_or_unknown");
+    fs::write(&fake, "#!/bin/sh\necho p$PPID; echo fcwd; echo n/\n").unwrap();
     let lock = fs::File::open(base.join(".cargo-build-lock")).unwrap();
     // SAFETY: lock stays open through the child invocation.
-    assert_eq!(unsafe { libc::flock(lock.as_raw_fd(),libc::LOCK_EX) },0);
-    assert_eq!(run(true),"busy");
+    assert_eq!(unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX) }, 0);
+    assert_eq!(run(true), "busy");
     drop(lock);
-    assert_eq!(run(false),"preview");
+    assert_eq!(run(false), "preview");
     assert!(lib.exists());
-    assert_eq!(run(true),"removed");
+    assert_eq!(run(true), "removed");
     assert!(!lib.exists() && other.exists() && info.exists());
 }

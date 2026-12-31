@@ -122,10 +122,7 @@ fn the_sell08_replay_holds() {
         output.status.success(),
         "experiments/sell-08/replay_sell08.sh failed:\n{stdout}\n{stderr}"
     );
-    assert!(
-        stdout.contains("sell08-replay-ok"),
-        "no ok line:\n{stdout}"
-    );
+    assert!(stdout.contains("sell08-replay-ok"), "no ok line:\n{stdout}");
     for needle in [
         "decisions=slack:defer_full_build,urgent:schedule_small_trial",
         "message:change_the_explanation_first",
@@ -146,66 +143,133 @@ fn the_sell08_queue_entry_reads_as_an_evolve_entry_and_unknowns_stay_unknown() {
     let root = root();
     let queue_path = root.join("experiments/sell-08/results/queue.jsonl");
     let text = std::fs::read_to_string(&queue_path).expect("queue.jsonl");
-    let lines: Vec<&str> = text.lines().filter(|line| !line.trim().is_empty()).collect();
-    assert_eq!(lines.len(), 1, "the same opportunity must stay one queue entry");
+    let lines: Vec<&str> = text
+        .lines()
+        .filter(|line| !line.trim().is_empty())
+        .collect();
+    assert_eq!(
+        lines.len(),
+        1,
+        "the same opportunity must stay one queue entry"
+    );
     let value: serde_json::Value = serde_json::from_str(lines[0]).expect("queue.jsonl is JSON");
-    let entry: harness::evolve::queue::Entry =
-        serde_json::from_value(value).expect("the trial-window entry reads as a #25 research-queue Entry");
+    let entry: harness::evolve::queue::Entry = serde_json::from_value(value)
+        .expect("the trial-window entry reads as a #25 research-queue Entry");
     assert_eq!(entry.id, "Q-aefc97d3");
     assert_eq!(entry.plan.source_kind, "trial-window");
-    assert_eq!(entry.observations, 5, "all five samples merged into one entry");
-    assert!(entry.plan.impact.is_unknown(), "impact stays unknown, never 0");
-    assert!(entry.plan.repeat.is_unknown(), "repeat stays unknown, never 0");
-    assert!(entry.plan.budget_seconds.is_unknown(), "verify time stays unknown, never 0");
+    assert_eq!(
+        entry.observations, 5,
+        "all five samples merged into one entry"
+    );
+    assert!(
+        entry.plan.impact.is_unknown(),
+        "impact stays unknown, never 0"
+    );
+    assert!(
+        entry.plan.repeat.is_unknown(),
+        "repeat stays unknown, never 0"
+    );
+    assert!(
+        entry.plan.budget_seconds.is_unknown(),
+        "verify time stays unknown, never 0"
+    );
     assert!(entry.plan.budget_tokens.is_unknown());
     assert!(entry.plan.budget_cost_micro.is_unknown());
-    assert_eq!(entry.score, None, "an unknown factor makes the score unknown");
-    assert!(entry.plan.source.iter().any(|s| s == "sell08:opportunity:opp-parallel-verify-wait"));
-    assert!(entry.plan.source.iter().any(|s| s == "sell07:opportunity:opp-parallel-verify-wait"));
-    assert!(entry.plan.source.iter().any(|s| s == "evidence:Danceiny/harness#9"));
-    assert_eq!(entry.plan.marks, vec!["opportunity:opp-parallel-verify-wait".to_string(), "sell08:trial-window".to_string()]);
+    assert_eq!(
+        entry.score, None,
+        "an unknown factor makes the score unknown"
+    );
+    assert!(entry
+        .plan
+        .source
+        .iter()
+        .any(|s| s == "sell08:opportunity:opp-parallel-verify-wait"));
+    assert!(entry
+        .plan
+        .source
+        .iter()
+        .any(|s| s == "sell07:opportunity:opp-parallel-verify-wait"));
+    assert!(entry
+        .plan
+        .source
+        .iter()
+        .any(|s| s == "evidence:Danceiny/harness#9"));
+    assert_eq!(
+        entry.plan.marks,
+        vec![
+            "opportunity:opp-parallel-verify-wait".to_string(),
+            "sell08:trial-window".to_string()
+        ]
+    );
 
     let overview: serde_json::Value = serde_json::from_str(
-        &std::fs::read_to_string(root.join("experiments/sell-08/results/overview.json")).expect("overview.json"),
+        &std::fs::read_to_string(root.join("experiments/sell-08/results/overview.json"))
+            .expect("overview.json"),
     )
     .expect("overview.json is JSON");
     assert_eq!(overview["schema"], "harness.sell.trial-window.overview/v1");
     assert_eq!(overview["provenance"], "synthetic");
     assert_eq!(overview["ok"], true);
     assert_eq!(overview["decisions"]["same-need-slack"], "defer_full_build");
-    assert_eq!(overview["decisions"]["same-need-urgent"], "schedule_small_trial");
+    assert_eq!(
+        overview["decisions"]["same-need-urgent"],
+        "schedule_small_trial"
+    );
     assert_eq!(overview["queue"]["entry_count"], 1);
-    assert_eq!(overview["timing_decisions"]["external:trial-window:opp-parallel-verify-wait:slack"], "wait");
-    assert_eq!(overview["timing_decisions"]["external:trial-window:opp-parallel-verify-wait:urgent"], "now");
-    assert_eq!(overview["timing_decisions"]["external:trial-window:opp-parallel-verify-wait:no-demand"], "stop");
+    assert_eq!(
+        overview["timing_decisions"]["external:trial-window:opp-parallel-verify-wait:slack"],
+        "wait"
+    );
+    assert_eq!(
+        overview["timing_decisions"]["external:trial-window:opp-parallel-verify-wait:urgent"],
+        "now"
+    );
+    assert_eq!(
+        overview["timing_decisions"]["external:trial-window:opp-parallel-verify-wait:no-demand"],
+        "stop"
+    );
 
     let missed: serde_json::Value = serde_json::from_str(
-        &std::fs::read_to_string(root.join("experiments/sell-08/results/outcome-same-need-urgent-missed.json"))
-            .expect("outcome-same-need-urgent-missed.json"),
+        &std::fs::read_to_string(
+            root.join("experiments/sell-08/results/outcome-same-need-urgent-missed.json"),
+        )
+        .expect("outcome-same-need-urgent-missed.json"),
     )
     .expect("outcome record is JSON");
     assert_eq!(missed["result"], "missed");
     assert_eq!(missed["expected_wait_loss"]["value"], 13860);
     assert_eq!(missed["observed_wait_loss"]["value"], 13860);
     assert_eq!(missed["next_round_check"]["verdict"], "confirmed");
-    assert_eq!(missed["schedule_before"]["decision"], "schedule_small_trial");
+    assert_eq!(
+        missed["schedule_before"]["decision"],
+        "schedule_small_trial"
+    );
     assert_eq!(missed["schedule_after"]["decision"], "hand_to_owner");
     assert_eq!(missed["changed_next_schedule"], true);
 
     let unknown: serde_json::Value = serde_json::from_str(
-        &std::fs::read_to_string(root.join("experiments/sell-08/results/outcome-same-need-slack-unknown.json"))
-            .expect("outcome-same-need-slack-unknown.json"),
+        &std::fs::read_to_string(
+            root.join("experiments/sell-08/results/outcome-same-need-slack-unknown.json"),
+        )
+        .expect("outcome-same-need-slack-unknown.json"),
     )
     .expect("outcome record is JSON");
     assert_eq!(unknown["result"], "unknown");
-    assert!(unknown["observed_wait_loss"]["value"].get("unknown").is_some(), "unknown loss stays unknown, never 0");
+    assert!(
+        unknown["observed_wait_loss"]["value"]
+            .get("unknown")
+            .is_some(),
+        "unknown loss stays unknown, never 0"
+    );
     assert_eq!(unknown["changed_next_schedule"], false);
 
     // The deferring decision's #88 clock as an RSI-014 record: the review count is known, the money
     // budget SELL-08 never recorded stays unknown (RSI-014 names those three fields as gaps).
     let deferral: serde_json::Value = serde_json::from_str(
-        &std::fs::read_to_string(root.join("experiments/sell-08/results/rsi014-deferral-same-need-slack.json"))
-            .expect("rsi014-deferral-same-need-slack.json"),
+        &std::fs::read_to_string(
+            root.join("experiments/sell-08/results/rsi014-deferral-same-need-slack.json"),
+        )
+        .expect("rsi014-deferral-same-need-slack.json"),
     )
     .expect("the RSI-014 record is JSON");
     assert_eq!(deferral["schema"], "harness.rsi014.deferral/v1");
@@ -213,6 +277,9 @@ fn the_sell08_queue_entry_reads_as_an_evolve_entry_and_unknowns_stay_unknown() {
     assert_eq!(deferral["wait_cap_at"], "2027-01-08T17:10:00+08:00");
     assert_eq!(deferral["review_budget"]["max_reviews"], 4);
     for key in ["max_cost_micro", "per_review_micro", "wait_per_hour_micro"] {
-        assert!(deferral["review_budget"][key].get("unknown").is_some(), "{key} stays unknown, never 0");
+        assert!(
+            deferral["review_budget"][key].get("unknown").is_some(),
+            "{key} stays unknown, never 0"
+        );
     }
 }

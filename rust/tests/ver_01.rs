@@ -40,7 +40,9 @@ fn python() -> Option<String> {
 
 #[test]
 fn the_ver01_attribution_tests_hold() {
-    let _serial = SERIAL.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let _serial = SERIAL
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     let Some(python) = python() else {
         eprintln!("python3 not found on PATH: skipping the VER-01 attribution tests");
         return;
@@ -101,13 +103,18 @@ fn the_ver01_attribution_tests_hold() {
         "test_idv_agreement_is_twelve_of_twelve",
         "test_idv_cost_and_escalation_stay_unknown",
     ] {
-        assert!(stdout.contains(name), "missing VER-01 test {name} in:\n{stdout}");
+        assert!(
+            stdout.contains(name),
+            "missing VER-01 test {name} in:\n{stdout}"
+        );
     }
 }
 
 #[test]
 fn the_ver01_replay_runs_end_to_end() {
-    let _serial = SERIAL.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let _serial = SERIAL
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     let Some(python) = python() else {
         eprintln!("python3 not found on PATH: skipping the VER-01 replay");
         return;
@@ -146,11 +153,17 @@ fn the_ver01_replay_runs_end_to_end() {
         "requirement_change=3",
         "unknown=3",
     ] {
-        assert!(last.contains(expected), "expected {expected} in replay line: {last}");
+        assert!(
+            last.contains(expected),
+            "expected {expected} in replay line: {last}"
+        );
     }
     assert!(
         stdout.contains("ok - repro false_accept=True false_reject=True missing_evidence=True requirement_change=True"),
         "{stdout}"
     );
-    assert!(stdout.contains("ok - idv agreement=12/12 error_rate=null feedback=0"), "{stdout}");
+    assert!(
+        stdout.contains("ok - idv agreement=12/12 error_rate=null feedback=0"),
+        "{stdout}"
+    );
 }

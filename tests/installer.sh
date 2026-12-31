@@ -98,6 +98,22 @@ ok "install.sh parses"
 
 # --- a release -----------------------------------------------------------------------------------------
 
+# Emulate an Intel shell on both physical Intel and translated Apple Silicon.
+D="$(fresh mac-arch)"
+mkdir -p "$D/tools"
+printf '%s\n' '#!/bin/sh' 'case "$1" in -s) echo Darwin ;; -m) echo x86_64 ;; esac' > "$D/tools/uname"
+printf '%s\n' '#!/bin/sh' 'echo 0' > "$D/tools/sysctl"
+chmod +x "$D/tools/"*
+mac_release() {
+  PATH="$D/tools:$PATH" install "$D" -- --release --version v9.9.9 --url "file://$D/rel" --dir "$D/inst" --bin "$D/bin" --no-setup --no-integrate
+}
+if mac_release; then fail "Intel Mac accepted a prebuilt release"; fi
+grep -q 'Intel Mac.*--source' "$D/install.out" || { cat "$D/install.out"; fail "Intel source fallback"; }
+printf '%s\n' '#!/bin/sh' 'echo 1' > "$D/tools/sysctl"
+( ASSET=harness-v9.9.9-aarch64-apple-darwin.tar.gz; release "$D/rel" )
+mac_release || { cat "$D/install.out"; fail "Rosetta did not select Apple Silicon"; }
+ok "Intel Macs get source instructions and Rosetta selects the native archive"
+
 D="$(fresh release)"; release "$D/rel"
 install "$D" -- --release --version v9.9.9 --url "file://$D/rel" --dir "$D/inst" --bin "$D/bin" --no-setup --no-integrate || { cat "$D/install.out"; fail "a release installs"; }
 [ -L "$D/bin/harness" ] && [ -x "$D/inst/bin/harness" ] || fail "the command is not linked to the binary"

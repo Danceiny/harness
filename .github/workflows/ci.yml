@@ -27,6 +27,10 @@ jobs:
       # rather than compare the file with itself.
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22.x }
+      - name: Verify aggregate telemetry and disclosure controls
+        run: node --test telemetry/worker.test.mjs
       - name: Check team setup with a fake CLI and isolated terminal
         run: |
           python3 -B tests/team-skill.py
@@ -220,10 +224,7 @@ jobs:
     concurrency:
       group: macos-${{ github.event_name == 'pull_request' && github.ref || 'main' }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-    # Exercise both macOS architectures. Keep PRs runnable when the ARM pool
-    # is saturated, and verify the merged commit on Apple Silicon.
-    runs-on: ${{ github.event_name == 'pull_request' && 'macos-15-intel' || 'macos-latest' }}
-    # An Intel runner needs 32 to 44 minutes; at a limit of 45, 12 of 60 runs were cut off with no answer.
+    runs-on: macos-15
     timeout-minutes: 60
     steps:
       # The whole history, not a single commit: rust/tests/changelog.rs reads the release commit's

@@ -16,3 +16,4 @@ __pycache__/
 # what Claude Code writes beside a plugin loaded with --plugin-dir
 /tsconfig.json
 /.claude-plugin/types/
+/.wrangler/

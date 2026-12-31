@@ -45,6 +45,32 @@ export HARNESS_HOME="$(mktemp -d)" && ./install.sh --in-place --no-integrate
 9. **No new entity without a proven need.** A new file, key, command or state has to answer: which real
    problem does it solve, and why can what exists not do it?
 
+## Verifying a docs-only change
+
+The repository declares its gate in parts (`.harness/project.toml`): `docs` runs `make docs-check` and
+reads `**`; `code` runs `make verify` and reads everything else; Rust tests, the golden corpus and the
+build inputs are covered by the other parts and by `code`. A change that only touches Markdown and docs
+files does not need the full Rust build pre-compiled first — do not warm `cargo test --all-targets` for
+it.
+
+- **Run `harness verify`.** It reads which files changed and runs only the parts that read them: a
+  docs-only change runs `docs` (`make docs-check`) on a tree where a whole pass or that part already
+  passed. The output says which parts ran, which stood on their earlier pass, and why. After a pass,
+  the next `harness verify` with nothing changed prints the standing receipt.
+- **The first run in a fresh checkout or worktree is the whole gate.** Receipts belong to one checkout
+  and are never inherited by a linked worktree; a changed declared input, a contract change the human
+  has not accepted yet, or `--whole` also run the whole command. The output names that reason. Commit
+  or accept the contract first, then verify; never lower the contract or skip verification to avoid it.
+- **`harness verify --part docs` and `make docs-check` are development checks.** They run the docs
+  tests alone so a docs edit can be checked while iterating. They print as a `check`, not a `verify`,
+  and what they record never satisfies `harness verify`, `harness dod check` or `harness done`.
+- **The whole gate is still required when the change is not docs-only.** One Rust file, an unknown
+  path no part reads, a pending contract change or an explicit `harness verify --whole` runs all of
+  `make verify`. Mixed Rust and docs changes run every part that reads them.
+- **The docs tests are Rust tests.** `make docs-check` compiles only the docs, distribution, changelog
+  and eco_01 test targets and the one work test it runs; a cold build of those is expected. It does
+  not compile the golden corpus or the other integration targets — only the full gate does.
+
 ## Documentation is tested
 
 `cargo test --test docs` checks that every `harness …` command written in the documentation is on the binary's
@@ -59,17 +85,12 @@ three together, wants an issue on every row that is not built, and checks that t
 ## Formatting
 
 The crate is formatted with **rustfmt's defaults**, and `rust/rustfmt.toml` is where that is written down.
-Most of the tree does not meet them yet: `cargo fmt --all --check` rewrites 206 of 249 files, 41,095 lines.
-`scripts/fmt-debt.txt` lists those files, and the `fmt` part of `make verify` (`make fmt-check` on its own,
-about 6 s) is red for any unformatted file that is *not* on the list — a file just added, or one that was
-clean and drifted.
+The tree meets them: `scripts/fmt-debt.txt` is empty, and the `fmt` part of `make verify` (`make fmt-check`
+on its own, about 6 s) is red for any unformatted file — a file just added, or one that was clean and drifted.
 
-- **Do not run `cargo fmt --all`.** It is the whole-tree rewrite. It conflicts with every open branch at
-  once and with nothing to resolve, because reformatting changes no behaviour and breaks no test.
 - Format the files you touched, one at a time: `rustfmt rust/src/foo.rs`.
-- If that takes a file off the list, delete its line from `scripts/fmt-debt.txt`. The list may only shrink;
-  the part says which files are ready to come off it.
-- Paying the rest down is a coordinated whole-tree change, not a side effect of another pull request.
+- `cargo fmt --all` is the same rewrite of every file; use it only when you mean to format the tree.
+- Do not add a file to `scripts/fmt-debt.txt`. The list may only shrink, and it is empty.
 
 ## Making a change
 

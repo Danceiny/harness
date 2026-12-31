@@ -393,17 +393,40 @@ fn task_tag(task: &Task, moment: Moment) -> String {
 /// What the human said holds for the whole task, in one line: a constraint given fifty messages ago is
 /// still in force, and a new session would not know it (A8).
 fn holds_line(messages: &[Message], task: &str) -> Option<String> {
-    let holds: Vec<&Message> = messages.iter().filter(|m| m.task == task && inbox::lasting(m) && !crate::correction::confirmed(m, task)).collect();
+    let holds: Vec<&Message> = messages
+        .iter()
+        .filter(|m| m.task == task && inbox::lasting(m) && !crate::correction::confirmed(m, task))
+        .collect();
     if holds.is_empty() {
         return None;
     }
     let shown: Vec<String> = holds
         .iter()
         .take(3)
-        .map(|m| format!("{} {}", m.id, util::one_line(if m.note.trim().is_empty() { &m.text } else { &m.note }, 90)))
+        .map(|m| {
+            format!(
+                "{} {}",
+                m.id,
+                util::one_line(
+                    if m.note.trim().is_empty() {
+                        &m.text
+                    } else {
+                        &m.note
+                    },
+                    90
+                )
+            )
+        })
         .collect();
-    let more = if holds.len() > 3 { format!("; {} more: `harness task focus {task}`", holds.len() - 3) } else { String::new() };
-    Some(format!("Holds for this task, said by the human: {}{more}", shown.join("; ")))
+    let more = if holds.len() > 3 {
+        format!("; {} more: `harness task focus {task}`", holds.len() - 3)
+    } else {
+        String::new()
+    };
+    Some(format!(
+        "Holds for this task, said by the human: {}{more}",
+        shown.join("; ")
+    ))
 }
 
 pub fn times_of(task: &Task) -> clock::Times<'_> {
@@ -542,8 +565,12 @@ fn pending_approvals(project: &Project, limit: usize) -> Result<Option<String>> 
     // carry, but never remove the action that tells the reader what to approve.
     let mut line = prefix.to_string();
     let mut used = prefix.len();
-    let total = pending.iter().map(|(r, _)| r["id"].as_str().unwrap_or_default().len()).sum::<usize>()
-        + pending.len().saturating_sub(1) + prefix.len();
+    let total = pending
+        .iter()
+        .map(|(r, _)| r["id"].as_str().unwrap_or_default().len())
+        .sum::<usize>()
+        + pending.len().saturating_sub(1)
+        + prefix.len();
     for (i, (request, _)) in pending.iter().enumerate() {
         let id = request["id"].as_str().unwrap_or_default();
         let separator = if i == 0 { "" } else { ", " };
@@ -555,8 +582,11 @@ fn pending_approvals(project: &Project, limit: usize) -> Result<Option<String>> 
                 break;
             }
         }
-        let what = request["what"].as_str().filter(|s| !s.is_empty())
-            .or_else(|| request["scenario"].as_str()).unwrap_or("Unknown action");
+        let what = request["what"]
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .or_else(|| request["scenario"].as_str())
+            .unwrap_or("Unknown action");
         line.push_str(separator);
         line.push_str(&format!("{} ({id})", util::one_line(what, 32)));
     }
@@ -658,7 +688,8 @@ pub fn session_brief_for_mode(
 pub const DEFAULT_MAX_CHARS: usize = 2400;
 
 /// The last line of the default brief.
-const DEFAULT_CLOSING_LINE: &str = "Method: `harness playbook` lists craft playbooks; stack/domain packs load by project. \
+const DEFAULT_CLOSING_LINE: &str =
+    "Method: `harness playbook` lists craft playbooks; stack/domain packs load by project. \
      Levels run through P10 (company). See docs/skills-and-levels.md. \
      Done is `harness done`, never a sentence.";
 
@@ -726,9 +757,15 @@ fn render_default_brief(
         if !task.severity.is_empty() {
             body.push(format!("  Severity: {}", tasks::severity_text(task)));
         }
-        let contextual = !crate::priority::legacy_mode() && (task.priority_support.is_some()
-            || !task.critical_at.is_empty() || task.urgent == Some(true));
-        if contextual || !task.why_urgent.is_empty() || !task.why_important.is_empty() || !task.harm.is_empty() {
+        let contextual = !crate::priority::legacy_mode()
+            && (task.priority_support.is_some()
+                || !task.critical_at.is_empty()
+                || task.urgent == Some(true));
+        if contextual
+            || !task.why_urgent.is_empty()
+            || !task.why_important.is_empty()
+            || !task.harm.is_empty()
+        {
             body.push(format!("  Why: {}", tasks::why_text(task, Some(moment))));
         }
         if tasks::own_reason(task).is_empty() {
@@ -821,7 +858,10 @@ fn render_default_brief(
             capitalize(state.mode.as_str()),
             guidance[..guidance.len().min(3)].join(" ")
         ));
-        body.push(clock::limits_line(&clock::limits_in(Some(project), state.mode), state.remaining));
+        body.push(clock::limits_line(
+            &clock::limits_in(Some(project), state.mode),
+            state.remaining,
+        ));
     } else {
         body.push(
             "No task in hand. A piece of work starts with \
@@ -877,7 +917,14 @@ fn render_default_brief(
         let shown = peer
             .iter()
             .take(4)
-            .map(|ask| format!("{} from {}: {}", ask.id, util::truncate(&ask.who, 40), util::truncate(&ask.what, 60)))
+            .map(|ask| {
+                format!(
+                    "{} from {}: {}",
+                    ask.id,
+                    util::truncate(&ask.who, 40),
+                    util::truncate(&ask.what, 60)
+                )
+            })
             .collect::<Vec<_>>()
             .join("; ");
         tail.push(format!(
@@ -907,18 +954,25 @@ fn render_default_brief(
         }
     }
     let held = leases::all_leases(Some(project), "")?;
-    let expired = held
-        .iter()
-        .filter(|lease| leases::expired(lease))
-        .count();
+    let expired = held.iter().filter(|lease| leases::expired(lease)).count();
     if expired > 0 {
         tail.push(format!(
             "{} lease(s) expired — give them back: `harness gc`.",
             expired
         ));
     }
-    tail.extend(crate::readers::brief_line(task.as_ref(), &config::load_engineer()?.report));
+    tail.extend(crate::readers::brief_line(
+        task.as_ref(),
+        &config::load_engineer()?.report,
+    ));
     tail.extend(crate::debt::brief_line(project));
+    // A project whose gate runs in parts and has one that reads docs says how a docs-only change
+    // is verified, and that `--part` is a development check rather than what closes a task.
+    if let Ok(gate) = crate::tasks::gate_for(&project.root) {
+        if let Some(hint) = crate::verify_plan::docs_hint(project, &gate) {
+            tail.push(hint);
+        }
+    }
     let upkeep = crate::upkeep::brief_line(project);
     tail.extend(upkeep.as_ref().map(|line| line.text.clone()));
     let bet = crate::bets::brief_line(project);
@@ -968,9 +1022,17 @@ fn render_default_brief(
         }
         lines.push(extra);
     }
-    upkeep.filter(|line| lines.contains(&line.text)).into_iter().for_each(crate::upkeep::Line::shown);
-    bet.filter(|line| lines.contains(&line.text)).into_iter().for_each(crate::bets::Line::shown);
-    budget.filter(|line| lines.contains(&line.text)).into_iter().for_each(crate::judge::calls::Line::shown);
+    upkeep
+        .filter(|line| lines.contains(&line.text))
+        .into_iter()
+        .for_each(crate::upkeep::Line::shown);
+    bet.filter(|line| lines.contains(&line.text))
+        .into_iter()
+        .for_each(crate::bets::Line::shown);
+    budget
+        .filter(|line| lines.contains(&line.text))
+        .into_iter()
+        .for_each(crate::judge::calls::Line::shown);
     if lines.join("\n").chars().count() + 1 + closing.chars().count() <= limit {
         lines.push(closing);
     }
@@ -989,7 +1051,6 @@ fn render_default_brief(
     }
     Ok(lines.join("\n"))
 }
-
 
 /// The RSI-008 candidate layout: the must-have fields (authorization, goal, open items, next
 /// step) are a mandatory block and are never dropped by the budget; the optional lines are
@@ -1187,10 +1248,7 @@ fn render_trimmed_brief(
         } else {
             String::new()
         };
-        optional.push(format!(
-            "Also open: {}{} — `harness board`.",
-            shown, more
-        ));
+        optional.push(format!("Also open: {}{} — `harness board`.", shown, more));
     }
     if let Some(task) = open_task {
         let asks = format!("  {}", crate::asks::line(&task.id, Some(moment))?);
@@ -1255,17 +1313,17 @@ fn render_trimmed_brief(
         }
     }
     let held = leases::all_leases(Some(project), "")?;
-    let expired = held
-        .iter()
-        .filter(|lease| leases::expired(lease))
-        .count();
+    let expired = held.iter().filter(|lease| leases::expired(lease)).count();
     if expired > 0 {
         optional.push(format!(
             "{} lease(s) expired — give them back: `harness gc`.",
             expired
         ));
     }
-    optional.extend(crate::readers::brief_line(open_task, &config::load_engineer()?.report));
+    optional.extend(crate::readers::brief_line(
+        open_task,
+        &config::load_engineer()?.report,
+    ));
     optional.extend(crate::debt::brief_line(project));
     let upkeep = crate::upkeep::brief_line(project);
     optional.extend(upkeep.as_ref().map(|line| line.text.clone()));
@@ -1321,9 +1379,17 @@ fn render_trimmed_brief(
         }
         lines.push(extra);
     }
-    upkeep.filter(|line| lines.contains(&line.text)).into_iter().for_each(crate::upkeep::Line::shown);
-    bet.filter(|line| lines.contains(&line.text)).into_iter().for_each(crate::bets::Line::shown);
-    budget.filter(|line| lines.contains(&line.text)).into_iter().for_each(crate::judge::calls::Line::shown);
+    upkeep
+        .filter(|line| lines.contains(&line.text))
+        .into_iter()
+        .for_each(crate::upkeep::Line::shown);
+    bet.filter(|line| lines.contains(&line.text))
+        .into_iter()
+        .for_each(crate::bets::Line::shown);
+    budget
+        .filter(|line| lines.contains(&line.text))
+        .into_iter()
+        .for_each(crate::judge::calls::Line::shown);
     if resumed {
         lines.insert(
             1,
@@ -1393,7 +1459,10 @@ fn compact_tool_line(full: &str) -> String {
     if full.contains("this repository has none yet") {
         return "Tool: none yet — `harness bootstrap`.".to_string();
     }
-    let head = full.split_once(". ").map(|(first, _)| first).unwrap_or(full);
+    let head = full
+        .split_once(". ")
+        .map(|(first, _)| first)
+        .unwrap_or(full);
     format!("{}.", head)
 }
 
@@ -1421,7 +1490,11 @@ fn trimmed_skills_line(domains: &[String], stacks: &[String]) -> String {
 /// 4. **Next step** — when the handoff has one, `Next: <step>` appears.
 ///
 /// `text` is the brief as the agent sees it (`harness brief` or the session-start hook output).
-pub fn must_have_problems(project: &Project, task: Option<&Task>, text: &str) -> Result<Vec<String>> {
+pub fn must_have_problems(
+    project: &Project,
+    task: Option<&Task>,
+    text: &str,
+) -> Result<Vec<String>> {
     let mut missing: Vec<String> = Vec::new();
     if let Some(task) = task.filter(|task| tasks::OPEN_STATES.contains(&task.state.as_str())) {
         if !task.goal.is_empty() {
@@ -1499,7 +1572,14 @@ pub fn prompt_line(
     session: &str,
 ) -> Result<String> {
     let task = task_in_hand_in(&project.root);
-    prompt_line_for(project, task.as_ref(), message, notes, announce_mode, session)
+    prompt_line_for(
+        project,
+        task.as_ref(),
+        message,
+        notes,
+        announce_mode,
+        session,
+    )
 }
 
 /// [`prompt_line`] scoped to the task this session actually owns (or `None`).
@@ -1537,7 +1617,9 @@ pub fn prompt_line_for(
     lines.extend(task.as_ref().and_then(crate::plan::hint));
     if let Some(task) = task.as_ref() {
         let waiting = crate::relations::dispatch::summary(&crate::paths::home(), &task.id);
-        if !waiting.is_empty() { lines.push(waiting); }
+        if !waiting.is_empty() {
+            lines.push(waiting);
+        }
     }
     for note in notes {
         lines.push(format!("{} {}", MARK, note));
@@ -1554,7 +1636,10 @@ pub fn prompt_line_for(
         },
     );
     let messages = inbox::messages(project);
-    if let Some(active) = task.as_ref().filter(|t| tasks::OPEN_STATES.contains(&t.state.as_str())) {
+    if let Some(active) = task
+        .as_ref()
+        .filter(|t| tasks::OPEN_STATES.contains(&t.state.as_str()))
+    {
         if let Some(hint) = crate::correction::reminder(&messages, &active.id) {
             lines.push(format!("{MARK} {hint}"));
         }
@@ -1670,7 +1755,11 @@ pub fn board(project: &Project) -> Result<String> {
     let _ = tasks::recheck_closed_waivers();
     let everything = crate::priority::inventory(moment)?;
     let in_hand = task_in_hand_in(&project.root).map(|focused| {
-        everything.iter().find(|t| t.id == focused.id).cloned().unwrap_or(focused)
+        everything
+            .iter()
+            .find(|t| t.id == focused.id)
+            .cloned()
+            .unwrap_or(focused)
     });
     let mut lines = vec![
         format!("Engineer: {}", identity_line()?),
@@ -1683,11 +1772,7 @@ pub fn board(project: &Project) -> Result<String> {
         .as_ref()
         .filter(|task| tasks::OPEN_STATES.contains(&task.state.as_str()))
     {
-        lines.push(format!(
-            "  {} {}",
-            in_hand.title,
-            task_tag(in_hand, moment)
-        ));
+        lines.push(format!("  {} {}", in_hand.title, task_tag(in_hand, moment)));
         lines.push(format!(
             "    {} · {}",
             clock::line(Some(times_of(in_hand)), Some(moment))?,
@@ -1729,7 +1814,9 @@ pub fn board(project: &Project) -> Result<String> {
     lines.push(match crate::order::stated() {
         Some(stated) => format!(
             "OPEN (harm under way first, then the human's order of {}, then by priority)",
-            util::parse_iso(&stated.at).map(util::local_stamp).unwrap_or_default()
+            util::parse_iso(&stated.at)
+                .map(util::local_stamp)
+                .unwrap_or_default()
         ),
         None => "OPEN (by priority)".to_string(),
     });
@@ -1840,7 +1927,10 @@ pub fn board(project: &Project) -> Result<String> {
 
     let mut closed: Vec<&Task> = everything
         .iter()
-        .filter(|task| matches!(task.state.as_str(), "done" | "cancelled" | "integrated") && task.closed.is_some())
+        .filter(|task| {
+            matches!(task.state.as_str(), "done" | "cancelled" | "integrated")
+                && task.closed.is_some()
+        })
         .collect();
     closed.sort_by(|a, b| b.closed.cmp(&a.closed));
     if !closed.is_empty() {
@@ -1876,7 +1966,9 @@ pub fn team_board(project: &Project) -> Result<String> {
     ];
     let team = tasks::team()?;
     if team.is_empty() {
-        lines.push("No engineers on this machine yet: `harness setup` makes the first one.".to_string());
+        lines.push(
+            "No engineers on this machine yet: `harness setup` makes the first one.".to_string(),
+        );
         return Ok(lines.join("\n"));
     }
     for member in &team {
@@ -1889,10 +1981,17 @@ pub fn team_board(project: &Project) -> Result<String> {
         lines.push(format!(
             "{marker} {} ({}){org}",
             member.name,
-            if member.id.is_empty() { "?" } else { &member.id }
+            if member.id.is_empty() {
+                "?"
+            } else {
+                &member.id
+            }
         ));
         if !member.visible {
-            lines.push("    another organization — not shown (cross-organization access refused)".to_string());
+            lines.push(
+                "    another organization — not shown (cross-organization access refused)"
+                    .to_string(),
+            );
             continue;
         }
         let mut open: Vec<&Task> = member
@@ -2025,7 +2124,10 @@ mod tests {
         );
         assert!(brief.contains("Now: "), "{}", brief);
         assert!(
-            brief.contains(&format!("Task in hand: {} ({}) [active", task.title, task.id)),
+            brief.contains(&format!(
+                "Task in hand: {} ({}) [active",
+                task.title, task.id
+            )),
             "{}",
             brief
         );
@@ -2075,7 +2177,10 @@ mod tests {
         harness_checkout(&mut world, "0.2.19", Some("0.2.18"));
         for mode in BRIEF_MODES {
             let brief = session_brief_mode(&world.project(), "", mode).unwrap();
-            assert!(brief.contains("Stale harness: `harness` on PATH is 0.2.18"), "{brief}");
+            assert!(
+                brief.contains("Stale harness: `harness` on PATH is 0.2.18"),
+                "{brief}"
+            );
             assert!(brief.contains("this checkout is 0.2.19"), "{brief}");
         }
     }
@@ -2104,7 +2209,15 @@ mod tests {
     fn a_checkout_without_a_manifest_is_silent() {
         let mut world = world();
         harness_checkout(&mut world, "0.2.19", Some("0.2.18"));
-        fs::remove_file(world.dir.path().join("repo").join("rust").join("Cargo.toml")).unwrap();
+        fs::remove_file(
+            world
+                .dir
+                .path()
+                .join("repo")
+                .join("rust")
+                .join("Cargo.toml"),
+        )
+        .unwrap();
         let brief = session_brief(&world.project(), "").unwrap();
         assert!(!brief.contains("Stale harness"), "{brief}");
     }
@@ -2127,7 +2240,10 @@ mod tests {
         )
         .unwrap();
         let brief = session_brief(&world.project(), "").unwrap();
-        assert!(brief.contains("what was merged since: A thing merged since"), "{brief}");
+        assert!(
+            brief.contains("what was merged since: A thing merged since"),
+            "{brief}"
+        );
     }
 
     #[test]
@@ -2137,15 +2253,24 @@ mod tests {
         let mut task = world.make_task("Add retry", "3h");
         let briefs = || BRIEF_MODES.map(|mode| session_brief_mode(&project, "", mode).unwrap());
         for brief in briefs() {
-            assert!(brief.contains("  Why: nothing beyond the title. "), "{brief}");
-            assert!(brief.contains("`harness task edit --goal"), "it says how to put that right: {brief}");
+            assert!(
+                brief.contains("  Why: nothing beyond the title. "),
+                "{brief}"
+            );
+            assert!(
+                brief.contains("`harness task edit --goal"),
+                "it says how to put that right: {brief}"
+            );
         }
         // A reason given anywhere is the reason; nothing is asked for twice.
         task.why_important = "two customers were charged twice".to_string();
         tasks::save(&mut task).unwrap();
         for brief in briefs() {
             assert!(!brief.contains("beyond the title"), "{brief}");
-            assert!(brief.contains("two customers were charged twice"), "{brief}");
+            assert!(
+                brief.contains("two customers were charged twice"),
+                "{brief}"
+            );
         }
         task.why_important = String::new();
         task.goal = "Stop the double charge".to_string();
@@ -2159,12 +2284,18 @@ mod tests {
         task.severity = "gate".to_string();
         tasks::save(&mut task).unwrap();
         for brief in briefs() {
-            assert!(brief.contains("  Why: nothing beyond the title. "), "{brief}");
+            assert!(
+                brief.contains("  Why: nothing beyond the title. "),
+                "{brief}"
+            );
         }
         task.severity_evidence = "no release can go out".to_string();
         tasks::save(&mut task).unwrap();
         for brief in briefs() {
-            assert!(brief.contains("no release can go out") && !brief.contains("beyond the title"), "{brief}");
+            assert!(
+                brief.contains("no release can go out") && !brief.contains("beyond the title"),
+                "{brief}"
+            );
         }
         // Harm that may come is what the task is ranked by, not what it is for.
         task.severity = String::new();
@@ -2172,9 +2303,14 @@ mod tests {
         task.harm = "possible".to_string();
         tasks::save(&mut task).unwrap();
         for brief in briefs() {
-            assert!(brief.contains("  Why: nothing beyond the title. "), "{brief}");
+            assert!(
+                brief.contains("  Why: nothing beyond the title. "),
+                "{brief}"
+            );
         }
-        assert!(session_brief_mode(&project, "", "default").unwrap().contains("  Why: harm possible"));
+        assert!(session_brief_mode(&project, "", "default")
+            .unwrap()
+            .contains("  Why: harm possible"));
         // Somebody said it does not matter: that is an answer too.
         task.goal = String::new();
         task.harm = String::new();
@@ -2215,12 +2351,21 @@ mod tests {
         let shortest = optional.iter().map(|line| line.chars().count()).min();
         assert!(shortest.is_some(), "the tail has optional lines: {full}");
         // Room for the closing line and a little more, but not for both it and an optional line.
-        let limit = mandatory.chars().count() + 1 + DEFAULT_CLOSING_LINE.chars().count()
+        let limit = mandatory.chars().count()
+            + 1
+            + DEFAULT_CLOSING_LINE.chars().count()
             + shortest.unwrap();
         let brief = budget(limit);
         assert!(brief.ends_with(DEFAULT_CLOSING_LINE), "{brief}");
-        assert!(brief.chars().count() <= limit, "{} > {limit}\n{brief}", brief.chars().count());
-        assert!(brief.contains("Done is `harness done`, never a sentence."), "{brief}");
+        assert!(
+            brief.chars().count() <= limit,
+            "{} > {limit}\n{brief}",
+            brief.chars().count()
+        );
+        assert!(
+            brief.contains("Done is `harness done`, never a sentence."),
+            "{brief}"
+        );
     }
 
     #[test]
@@ -2238,7 +2383,10 @@ mod tests {
             brief
         );
         assert!(
-            brief.contains(&format!("Task in hand: {} ({}) [active P2 · exposure]", task.title, task.id)),
+            brief.contains(&format!(
+                "Task in hand: {} ({}) [active P2 · exposure]",
+                task.title, task.id
+            )),
             "{}",
             brief
         );
@@ -2281,7 +2429,8 @@ mod tests {
         config::forget();
         let custom = session_brief(&Project::new(&repo), "").unwrap();
         assert!(
-            custom.contains("Priority ladder: blocker > nitty — a higher class outranks a lower one"),
+            custom
+                .contains("Priority ladder: blocker > nitty — a higher class outranks a lower one"),
             "{}",
             custom
         );
@@ -2370,7 +2519,10 @@ mod tests {
         tasks::save(&mut incident).unwrap();
         let view = board(&project).unwrap();
         let incident_at = view
-            .find(&format!("Prod down ({}) [queued P0 · incident]", incident.id))
+            .find(&format!(
+                "Prod down ({}) [queued P0 · incident]",
+                incident.id
+            ))
             .unwrap_or_else(|| panic!("{}", view));
         let hygiene_at = view
             .find(&format!("Tidy docs ({}) [queued P2 · hygiene]", lift.id))
@@ -2395,7 +2547,9 @@ mod tests {
         );
         // Both are ordinary tasks. The bare urgent flag cannot jump the queue.
         let plain_at = plain.find(&format!("({}) [queued P2]", lift.id)).unwrap();
-        let incident_plain_at = plain.find(&format!("({}) [queued P2]", incident.id)).unwrap();
+        let incident_plain_at = plain
+            .find(&format!("({}) [queued P2]", incident.id))
+            .unwrap();
         assert!(incident_plain_at < plain_at, "{}", plain);
     }
 
@@ -2427,16 +2581,8 @@ mod tests {
             "{}",
             brief
         );
-        assert!(
-            brief.contains("ladder tops at P10 (company)"),
-            "{}",
-            brief
-        );
-        assert!(
-            brief.contains("escalate before more code"),
-            "{}",
-            brief
-        );
+        assert!(brief.contains("ladder tops at P10 (company)"), "{}", brief);
+        assert!(brief.contains("escalate before more code"), "{}", brief);
         assert!(brief.contains("domain packs: payments"), "{}", brief);
         assert!(brief.contains("stack packs: go"), "{}", brief);
     }
@@ -2461,11 +2607,7 @@ mod tests {
             "{}",
             brief
         );
-        assert!(
-            brief.contains("Layer: P7 system"),
-            "{}",
-            brief
-        );
+        assert!(brief.contains("Layer: P7 system"), "{}", brief);
     }
 
     #[test]
@@ -2749,7 +2891,10 @@ mod tests {
                 ("id", Value::String("Q-20261218-abc123".to_string())),
                 ("task", Value::String(task.id.clone())),
                 ("from", Value::String("grace".to_string())),
-                ("what", Value::String("Confirm the supplier flag".to_string())),
+                (
+                    "what",
+                    Value::String("Confirm the supplier flag".to_string()),
+                ),
                 ("at", Value::String("2026-12-18T10:00:00Z".to_string())),
             ]),
         )
@@ -2761,15 +2906,8 @@ mod tests {
             brief
         );
         // A reply to this engineer's own open ask shows with the command that records it.
-        let ask = crate::asks::add(
-            &task.id,
-            "Read the payments table",
-            "grace",
-            "D1",
-            "",
-            None,
-        )
-        .unwrap();
+        let ask =
+            crate::asks::add(&task.id, "Read the payments table", "grace", "D1", "", None).unwrap();
         crate::asks::send(&task.id, &ask.id, "engineer", "grace", "").unwrap();
         util::append_jsonl(
             &peer,
@@ -2797,13 +2935,26 @@ mod tests {
         let task = world.make_task("Ship the benefits filter", "3h");
         let grace = crate::machine::engineer_home("grace");
         fs::create_dir_all(&grace).unwrap();
-        fs::write(grace.join("engineer.toml"), "[engineer]\nid = \"grace-desk\"\nname = \"Grace\"\n").unwrap();
-        util::atomic_write(&crate::machine::roster_path(), "default = \"default\"\n", 0o644).unwrap();
-        for (home, org) in [(crate::paths::home(), "harness-rd"), (grace.clone(), "pinecone-desk")] {
+        fs::write(
+            grace.join("engineer.toml"),
+            "[engineer]\nid = \"grace-desk\"\nname = \"Grace\"\n",
+        )
+        .unwrap();
+        util::atomic_write(
+            &crate::machine::roster_path(),
+            "default = \"default\"\n",
+            0o644,
+        )
+        .unwrap();
+        for (home, org) in [
+            (crate::paths::home(), "harness-rd"),
+            (grace.clone(), "pinecone-desk"),
+        ] {
             let record = crate::worker::create_in(&home, org, "", "", "").unwrap();
             crate::worker::save_in(&home, &record).unwrap();
         }
-        let ask = crate::asks::add(&task.id, "Read the payments table", "grace", "D1", "", None).unwrap();
+        let ask =
+            crate::asks::add(&task.id, "Read the payments table", "grace", "D1", "", None).unwrap();
         let peer = crate::asks::peer_file(&crate::paths::home());
         for (ev, id, what) in [
             ("ask", "Q-20261218-abc123", "Paste the refund thresholds"),
@@ -2858,7 +3009,11 @@ mod tests {
         world.advance("2026-12-18T13:00:00Z");
         // Past the date: the brief names the date and the acts, and records the reminder.
         let due = session_brief(&project, "").unwrap();
-        assert!(due.contains("was needed by 2026-12-18T12:00:00Z"), "{}", due);
+        assert!(
+            due.contains("was needed by 2026-12-18T12:00:00Z"),
+            "{}",
+            due
+        );
         assert!(due.contains("harness ask followup"), "{}", due);
         assert!(due.contains("harness ask reschedule"), "{}", due);
         assert!(due.contains("harness ask withdraw"), "{}", due);
@@ -2879,14 +3034,22 @@ mod tests {
         assert!(!not_yet.contains("was needed by"), "{}", not_yet);
         world.advance("2026-12-20T14:00:00Z");
         let next = session_brief(&project, "").unwrap();
-        assert!(next.contains("was needed by 2026-12-20T13:00:00Z"), "{}", next);
+        assert!(
+            next.contains("was needed by 2026-12-20T13:00:00Z"),
+            "{}",
+            next
+        );
         let quiet = session_brief(&project, "").unwrap();
         assert!(!quiet.contains("was needed by"), "{}", quiet);
         // Answered: nothing to ask.
         crate::asks::answer(&task.id, &ask.id, "route added").unwrap();
         let done = session_brief(&project, "").unwrap();
         assert!(!done.contains("harness ask followup"), "{}", done);
-        assert!(done.contains("none waiting on others (1 answered)"), "{}", done);
+        assert!(
+            done.contains("none waiting on others (1 answered)"),
+            "{}",
+            done
+        );
     }
 
     #[test]
@@ -3086,11 +3249,26 @@ mod tests {
             default.chars().count()
         );
         let problems = must_have_problems(&project, task, &trimmed).unwrap();
-        assert!(problems.is_empty(), "trimmed misses must-haves {problems:?}:\n{trimmed}");
-        assert!(trimmed.contains("Auth: approvals pending: Publish the release notes (R-"), "{trimmed}");
-        assert!(trimmed.contains("Goal: Stop the double charge"), "{trimmed}");
-        assert!(trimmed.contains("Still to prove: D1 Retries proven"), "{trimmed}");
-        assert!(trimmed.contains("Next: Add the idempotency key check to retry.py"), "{trimmed}");
+        assert!(
+            problems.is_empty(),
+            "trimmed misses must-haves {problems:?}:\n{trimmed}"
+        );
+        assert!(
+            trimmed.contains("Auth: approvals pending: Publish the release notes (R-"),
+            "{trimmed}"
+        );
+        assert!(
+            trimmed.contains("Goal: Stop the double charge"),
+            "{trimmed}"
+        );
+        assert!(
+            trimmed.contains("Still to prove: D1 Retries proven"),
+            "{trimmed}"
+        );
+        assert!(
+            trimmed.contains("Next: Add the idempotency key check to retry.py"),
+            "{trimmed}"
+        );
         assert!(
             default.contains("Waiting: approvals pending: Publish the release notes (R-"),
             "{default}"
@@ -3158,7 +3336,10 @@ mod tests {
         }
         for mode in ["default", "trimmed"] {
             let brief = session_brief_mode(&project, "resume", mode).unwrap();
-            assert!(brief.contains("approvals pending: Publish the release notes (R-"), "{brief}");
+            assert!(
+                brief.contains("approvals pending: Publish the release notes (R-"),
+                "{brief}"
+            );
             assert!(
                 brief.contains("3 more") && brief.contains("harness auth list"),
                 "{brief}"
@@ -3167,7 +3348,9 @@ mod tests {
             let task = task_in_hand_in(&project.root);
             let missing = must_have_problems(&project, task.as_ref(), &brief).unwrap();
             assert_eq!(missing.len(), 3);
-            assert!(missing.iter().all(|field| field.contains("pending approval")));
+            assert!(missing
+                .iter()
+                .all(|field| field.contains("pending approval")));
         }
     }
 
@@ -3184,8 +3367,14 @@ mod tests {
             "the must-have block is not dropped by the budget:\n{tight_trimmed}"
         );
         assert!(!tight_trimmed.contains("Method:"), "{tight_trimmed}");
-        assert!(!tight_trimmed.contains("Auth: no approvals"), "{tight_trimmed}");
-        assert!(tight_trimmed.contains("Auth: approvals pending: Publish the release notes (R-"), "{tight_trimmed}");
+        assert!(
+            !tight_trimmed.contains("Auth: no approvals"),
+            "{tight_trimmed}"
+        );
+        assert!(
+            tight_trimmed.contains("Auth: approvals pending: Publish the release notes (R-"),
+            "{tight_trimmed}"
+        );
     }
 
     #[test]
@@ -3195,8 +3384,13 @@ mod tests {
         let mut task = world.make_task("Route the gift endpoint", "3h");
         task.layer = "module".to_string();
         tasks::save(&mut task).unwrap();
-        tasks::escalate(&mut task, "system", "the retry loop lives in the shared gateway client", "")
-            .unwrap();
+        tasks::escalate(
+            &mut task,
+            "system",
+            "the retry loop lives in the shared gateway client",
+            "",
+        )
+        .unwrap();
         let default = session_brief_mode(&project, "", "default").unwrap();
         let trimmed = session_brief_mode(&project, "", "trimmed").unwrap();
         for brief in [&default, &trimmed] {
@@ -3223,8 +3417,14 @@ mod tests {
         assert!(!resumed.contains("Method:"), "{resumed}");
         assert!(!resumed.contains("Tool:"), "{resumed}");
         assert!(!resumed.contains("Skills:"), "{resumed}");
-        assert!(compacted.contains("This session was compacted:"), "{compacted}");
-        assert!(resumed.chars().count() < startup.chars().count(), "{resumed}");
+        assert!(
+            compacted.contains("This session was compacted:"),
+            "{compacted}"
+        );
+        assert!(
+            resumed.chars().count() < startup.chars().count(),
+            "{resumed}"
+        );
         let task = task_in_hand_in(&project.root);
         assert!(
             must_have_problems(&project, task.as_ref(), &resumed)
@@ -3256,7 +3456,11 @@ mod tests {
             let brief = session_brief_mode(&project, "", mode).unwrap();
             assert!(brief.contains("1 lease(s) expired"), "{mode}: {brief}");
         }
-        assert_eq!(util::SIZED.get(), sized, "every session starts with a brief: it must not read every leased file");
+        assert_eq!(
+            util::SIZED.get(),
+            sized,
+            "every session starts with a brief: it must not read every leased file"
+        );
     }
 
     #[test]
@@ -3277,7 +3481,10 @@ mod tests {
         );
         assert!(!explicit.contains("Auth: "), "{explicit}");
         assert_ne!(configured, given_default);
-        assert_eq!(explicit, given_default, "an explicit --mode default wins over the config file");
+        assert_eq!(
+            explicit, given_default,
+            "an explicit --mode default wins over the config file"
+        );
         // An unknown configured mode falls back to the default layout (lenient config); an unknown
         // explicit choice is refused.
         drop(project);
@@ -3294,7 +3501,10 @@ mod tests {
         assert!(!fallback.contains("Auth: "), "{fallback}");
         assert!(session_brief_mode(&unknown_project, "", "wat").is_err());
         assert_eq!(parse_brief_mode("").unwrap(), None);
-        assert_eq!(parse_brief_mode("TRimmed").unwrap(), Some(BriefMode::Trimmed));
+        assert_eq!(
+            parse_brief_mode("TRimmed").unwrap(),
+            Some(BriefMode::Trimmed)
+        );
     }
 
     #[test]
@@ -3304,7 +3514,9 @@ mod tests {
         let task = task_in_hand_in(&project.root);
         let task = task.as_ref();
         let full = session_brief_mode(&project, "", "trimmed").unwrap();
-        assert!(must_have_problems(&project, task, &full).unwrap().is_empty());
+        assert!(must_have_problems(&project, task, &full)
+            .unwrap()
+            .is_empty());
         // Drop the goal line.
         let no_goal: String = full
             .lines()
@@ -3343,11 +3555,18 @@ mod tests {
             .join("\n");
         let problems = must_have_problems(&project, task, &no_auth).unwrap();
         assert_eq!(problems.len(), 1, "{problems:?}");
-        assert!(problems[0].starts_with("authorization (pending approval R-"), "{problems:?}");
+        assert!(
+            problems[0].starts_with("authorization (pending approval R-"),
+            "{problems:?}"
+        );
         // A blocked task must show its reason and need.
         let mut blocked = task.cloned().unwrap();
-        tasks::block(&mut blocked, "The vendor console needs a login", "the vendor login")
-            .unwrap();
+        tasks::block(
+            &mut blocked,
+            "The vendor console needs a login",
+            "the vendor login",
+        )
+        .unwrap();
         let blocked_brief = session_brief_mode(&project, "", "trimmed").unwrap();
         assert!(must_have_problems(&project, Some(&blocked), &blocked_brief)
             .unwrap()
@@ -3377,7 +3596,10 @@ mod tests {
         let empty_world = world();
         let empty = session_brief_mode(&empty_world.project(), "", "trimmed").unwrap();
         assert!(empty.contains("No task in hand"), "{empty}");
-        assert!(empty.contains("Auth: no approvals pending; contract in force."), "{empty}");
+        assert!(
+            empty.contains("Auth: no approvals pending; contract in force."),
+            "{empty}"
+        );
     }
 
     #[test]
@@ -3404,7 +3626,15 @@ mod tests {
         let wt = world.dir.path().join("sibling");
         crate::testutil::git(
             &repo,
-            &["git", "worktree", "add", "-q", wt.to_str().unwrap(), "-b", "sibling"],
+            &[
+                "git",
+                "worktree",
+                "add",
+                "-q",
+                wt.to_str().unwrap(),
+                "-b",
+                "sibling",
+            ],
         );
         let sibling = Project::new(&wt);
         let sibling_brief = session_brief(&sibling, "").unwrap();
@@ -3563,14 +3793,24 @@ mod tests {
         )
         .unwrap();
         world.make_task("Add retry to the payment client", "");
-        server.hang_forever();
+        // Same brief while the server still answers: a busy machine's local work
+        // then sits in both timings, and the hang detector sees only the wait.
+        let mut answering = Vec::new();
         for mode in BRIEF_MODES {
             let began = std::time::Instant::now();
             let brief = session_brief_mode(&project, "", mode).unwrap();
+            answering.push(began.elapsed());
+            assert!(brief.contains("Recall: "), "{mode}: {brief}");
+        }
+        server.hang_forever();
+        for (mode, answered) in BRIEF_MODES.into_iter().zip(answering) {
+            let began = std::time::Instant::now();
+            let brief = session_brief_mode(&project, "", mode).unwrap();
             let took = began.elapsed();
+            let extra = took.saturating_sub(answered);
             assert!(
-                took < std::time::Duration::from_secs(3),
-                "{mode}: the brief waited {took:?} for a hanging server"
+                extra < std::time::Duration::from_secs(3),
+                "{mode}: the hanging brief took {took:?} against {answered:?} while the server answered"
             );
             assert!(
                 brief.contains("Task in hand: Add retry to the payment client"),

@@ -30,6 +30,29 @@ export HARNESS_HOME="$(mktemp -d)" && ./install.sh --in-place --no-integrate
 8. **常驻加载的文本有预算。** 约定和 skill 都受大小测试约束；方法论放进手册。
 9. **没有经过证明的需求，不新增实体。** 新文件、新键、新命令或新状态都必须回答：它解决哪个真实问题，现有机制为什么做不到？
 
+## 验证纯文档变更
+
+本仓库在 `.harness/project.toml` 里把门禁分成几个部分：`docs` 运行 `make docs-check`、读取 `**`；
+`code` 运行 `make verify`、读取其余文件；Rust 测试、黄金语料和构建输入由其余部分和 `code` 覆盖。
+只改 Markdown 和 docs 文件的变更，不需要先把全部 Rust 目标预编译一遍，也不要为它预热
+`cargo test --all-targets`。
+
+- **直接运行 `harness verify`。** 它会读出改了哪些文件，只运行读取这些文件的部分：在已经通过过整条
+  门禁或该部分的前提下，纯文档变更只运行 `docs`（`make docs-check`）。输出会写明跑了哪些部分、哪些
+  沿用之前的通过记录以及原因。通过之后，没有新改动再运行 `harness verify` 会直接打印仍然有效的记录。
+- **新检出或新工作树里的第一次是整条门禁。** 通过记录属于单个检出，链接工作树不会继承；声明输入
+  变化、人还没有接受的契约变更，或显式 `--whole`，也会运行整条命令，输出会点名这些原因。先提交并
+  接受契约再验证；不要为了绕开它而降低契约或跳过验证。
+- **`harness verify --part docs` 和 `make docs-check` 是开发检查。** 它们只跑文档测试，方便边改边查；
+  输出是 `check` 而不是 `verify`，留下的记录永远不能充当 `harness verify`、`harness dod check` 或
+  `harness done` 的验证结果。
+- **不只是文档的变更仍然要走整条门禁。** 只要混入一个 Rust 文件、一个不属于任何部分的未知路径、
+  一个待确认的契约变更，或显式运行 `harness verify --whole`，就会跑完整的 `make verify`；Rust 与文档
+  混合的改动用会跑读取它们的每个部分。
+- **文档检查本身是 Rust 测试。** `make docs-check` 只编译 docs、distribution、changelog、eco_01 这几个
+  测试目标和它运行的那一个 work 测试；这些的冷编译是正常的。它不会编译黄金语料或其他集成测试目标，
+  只有完整门禁才会。
+
 ## 文档受测试约束
 
 `cargo test --test docs` 会检查文档里写的每条 `harness …` 命令是否存在于二进制命令行（`rust/command-line.txt`，由语法通过 `cargo test --lib write_the_file -- --ignored` 生成）且选项匹配，文档之间的链接能否解析，以及随附文本里有没有机器相关的路径。如果你重命名了命令，测试会告诉你它出现在哪里。
@@ -38,17 +61,13 @@ export HARNESS_HOME="$(mktemp -d)" && ./install.sh --in-place --no-integrate
 
 ## 代码格式
 
-Rust crate 采用 **rustfmt 的默认格式**，这个决定写在 `rust/rustfmt.toml` 里。目前树里大部分文件还不符合：
-`cargo fmt --all --check` 会改写 249 个文件里的 206 个，共 41,095 行。`scripts/fmt-debt.txt` 列出了这些文件，
-而 `make verify` 的 `fmt` part（单独跑是 `make fmt-check`，约 6 秒）只在**不在这份清单上**的文件格式不合规时变红——
-也就是新加的文件，或者本来干净、后来漂移回去的文件。
+Rust crate 采用 **rustfmt 的默认格式**，这个决定写在 `rust/rustfmt.toml` 里。整棵树已经符合：
+`scripts/fmt-debt.txt` 是空的，而 `make verify` 的 `fmt` part（单独跑是 `make fmt-check`，约 6 秒）
+在任何文件格式不合规时变红——新加的文件，或者本来干净、后来漂移回去的文件。
 
-- **不要运行 `cargo fmt --all`。** 那就是整树改写。它会同时和所有打开的分支冲突，而且没有东西可以解——
-  重新格式化不改变行为，也不会让任何测试变红。
 - 只格式化你改过的文件，一个一个来：`rustfmt rust/src/foo.rs`。
-- 如果某个文件因此达标了，就把它那一行从 `scripts/fmt-debt.txt` 里删掉。这份清单只许变短；
-  part 会告诉你哪些文件已经可以移出去了。
-- 剩下的债要还，是一次需要协调的整树改动，不是别的 pull request 的副产品。
+- `cargo fmt --all` 会重写每一个文件；只有当真的要格式化整棵树时才用。
+- 不要往 `scripts/fmt-debt.txt` 里加文件。这份清单只许变短，而且现在是空的。
 
 ## 做一项改动
 

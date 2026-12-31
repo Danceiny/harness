@@ -24,7 +24,15 @@ const COVERAGE: i64 = 90;
 /// Output of the strong tier on editing and running, in one task, before anybody is told.
 const WORTH_A_NOTE: i64 = 20_000;
 /// The tools that carry out what has been decided.
-const EXECUTION: [&str; 7] = ["Edit", "Write", "MultiEdit", "NotebookEdit", "Bash", "apply_patch", "shell"];
+const EXECUTION: [&str; 7] = [
+    "Edit",
+    "Write",
+    "MultiEdit",
+    "NotebookEdit",
+    "Bash",
+    "apply_patch",
+    "shell",
+];
 
 /// One line of the report: a tier's work on a task.
 #[derive(Debug, Clone, Default, Serialize)]
@@ -79,14 +87,18 @@ struct Session {
 
 /// The file the model requests of a Codex session are kept in, one line for each.
 fn calls_file(project: &Project, session: &str) -> PathBuf {
-    paths::home().join("usage").join(project.id()).join(format!("{}.jsonl", tasks::normalize_session(session)))
+    paths::home()
+        .join("usage")
+        .join(project.id())
+        .join(format!("{}.jsonl", tasks::normalize_session(session)))
 }
 
 /// Keep one model request the tool's hook reported.
 pub fn keep_call(project: &Project, session: &str, call: &Observed) -> Result<()> {
     let file = calls_file(project, session);
     if let Some(folder) = file.parent() {
-        std::fs::create_dir_all(folder).map_err(|error| util::HarnessError::new(error.to_string()))?;
+        std::fs::create_dir_all(folder)
+            .map_err(|error| util::HarnessError::new(error.to_string()))?;
     }
     let line = json!({
         "at": util::iso(util::now()), "id": call.id, "model": call.model, "subagent": call.subagent, "usage": call.usage,
@@ -110,7 +122,10 @@ pub fn subagent_files(transcript: &Path) -> Vec<PathBuf> {
 
 fn sessions(project: &Project, since: &str) -> Vec<Session> {
     let mut found = Vec::new();
-    let entries = std::fs::read_dir(paths::home().join("sessions").join(project.id())).into_iter().flatten().flatten();
+    let entries = std::fs::read_dir(paths::home().join("sessions").join(project.id()))
+        .into_iter()
+        .flatten()
+        .flatten();
     let paths: Vec<PathBuf> = entries.map(|entry| entry.path()).collect();
     // Side by side: an import may have put hundreds there.
     let states = crate::sessions::sources::together(&paths, |path| util::read_json(path));
@@ -122,7 +137,12 @@ fn sessions(project: &Project, since: &str) -> Vec<Session> {
         if (!ended.is_empty() && ended.as_str() < since) || crate::sessions::only_imported(&state) {
             continue;
         }
-        let Some(name) = path.file_stem().map(|name| name.to_string_lossy().into_owned()) else { continue };
+        let Some(name) = path
+            .file_stem()
+            .map(|name| name.to_string_lossy().into_owned())
+        else {
+            continue;
+        };
         // The tool's own file has everything; the kept copies are for when it is gone.
         let live = PathBuf::from(text("transcript"));
         let mut transcripts = Vec::new();
@@ -131,7 +151,14 @@ fn sessions(project: &Project, since: &str) -> Vec<Session> {
             transcripts.insert(0, live);
         } else if !text("kept").is_empty() {
             transcripts.push(PathBuf::from(text("kept")));
-            transcripts.extend(state["kept_subagents"].as_array().into_iter().flatten().filter_map(Value::as_str).map(PathBuf::from));
+            transcripts.extend(
+                state["kept_subagents"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(Value::as_str)
+                    .map(PathBuf::from),
+            );
         }
         found.push(Session {
             name,
@@ -154,10 +181,14 @@ fn calls_of(project: &Project, session: &Session) -> Option<Vec<Observed>> {
         let mut calls = Vec::new();
         for file in &session.transcripts {
             if file.extension().is_some_and(|ext| ext == "jsonl") && file.is_file() {
-                let stream = std::io::BufReader::with_capacity(256 * 1024, std::fs::File::open(file).ok()?);
+                let stream =
+                    std::io::BufReader::with_capacity(256 * 1024, std::fs::File::open(file).ok()?);
                 calls.extend(meter::read_claude_stream(stream, None).ok()?);
             } else {
-                calls.extend(meter::read_claude_lines(&crate::transcript_archive::read_kept(file).ok()?, None));
+                calls.extend(meter::read_claude_lines(
+                    &crate::transcript_archive::read_kept(file).ok()?,
+                    None,
+                ));
             }
         }
         return Some(calls);
@@ -187,13 +218,17 @@ fn from_output(text: &str) -> Option<(Option<Usage>, Option<f64>, String)> {
         .filter_map(|part| serde_json::from_str::<Value>(part).ok())
         .find(|value| value["type"] == "result")?;
     let count = |key: &str| result["usage"][key].as_i64();
-    let usage = (count("input_tokens").is_some() && count("output_tokens").is_some()).then(|| Usage {
-        input: count("input_tokens").unwrap_or(0),
-        output: count("output_tokens").unwrap_or(0),
-        cache_read: count("cache_read_input_tokens").unwrap_or(0),
-        cache_write: count("cache_creation_input_tokens").unwrap_or(0),
-    });
-    let session = result["session_id"].as_str().map(tasks::normalize_session).unwrap_or_default();
+    let usage =
+        (count("input_tokens").is_some() && count("output_tokens").is_some()).then(|| Usage {
+            input: count("input_tokens").unwrap_or(0),
+            output: count("output_tokens").unwrap_or(0),
+            cache_read: count("cache_read_input_tokens").unwrap_or(0),
+            cache_write: count("cache_creation_input_tokens").unwrap_or(0),
+        });
+    let session = result["session_id"]
+        .as_str()
+        .map(tasks::normalize_session)
+        .unwrap_or_default();
     Some((usage, result["total_cost_usd"].as_f64(), session))
 }
 
@@ -212,13 +247,21 @@ fn in_hand(session: &Session, events: &[Value]) -> Vec<(Moment, String)> {
     let mut moments: Vec<(Moment, String)> = Vec::new();
     let mut changes: Vec<(Moment, String)> = Vec::new();
     let mut current = String::new();
-    for event in events.iter().filter(|event| event["session"] == session.name.as_str()) {
-        let Ok(at) = util::parse_iso(event["ts"].as_str().unwrap_or_default()) else { continue };
+    for event in events
+        .iter()
+        .filter(|event| event["session"] == session.name.as_str())
+    {
+        let Ok(at) = util::parse_iso(event["ts"].as_str().unwrap_or_default()) else {
+            continue;
+        };
         let task = event["task"].as_str().unwrap_or_default();
         match event["kind"].as_str().unwrap_or_default() {
             "turn" if event.get("task").is_some() => {
                 // Written at its end; it speaks of its beginning.
-                moments.push((at - chrono::TimeDelta::seconds(event["duration_s"].as_i64().unwrap_or(0)), task.to_string()));
+                moments.push((
+                    at - chrono::TimeDelta::seconds(event["duration_s"].as_i64().unwrap_or(0)),
+                    task.to_string(),
+                ));
             }
             "task.new" | "task.state" if event["state"] == "active" => {
                 current = task.to_string();
@@ -242,16 +285,34 @@ fn in_hand(session: &Session, events: &[Value]) -> Vec<(Moment, String)> {
 
 fn task_at(moments: &[(Moment, String)], at: Option<Moment>) -> String {
     let Some(at) = at else { return String::new() };
-    moments.iter().rev().find(|(from, _)| *from <= at).map(|(_, task)| task.clone()).unwrap_or_default()
+    moments
+        .iter()
+        .rev()
+        .find(|(from, _)| *from <= at)
+        .map(|(_, task)| task.clone())
+        .unwrap_or_default()
 }
 
 /// The seconds of a session's turns, by the task in hand.
-fn time_of(session: &Session, events: &[Value], moments: &[(Moment, String)]) -> BTreeMap<String, i64> {
+fn time_of(
+    session: &Session,
+    events: &[Value],
+    moments: &[(Moment, String)],
+) -> BTreeMap<String, i64> {
     let mut spent = BTreeMap::new();
-    for event in events.iter().filter(|event| event["kind"] == "turn" && event["session"] == session.name.as_str()) {
-        let Ok(end) = util::parse_iso(event["ts"].as_str().unwrap_or_default()) else { continue };
+    for event in events
+        .iter()
+        .filter(|event| event["kind"] == "turn" && event["session"] == session.name.as_str())
+    {
+        let Ok(end) = util::parse_iso(event["ts"].as_str().unwrap_or_default()) else {
+            continue;
+        };
         let mut from = end - chrono::TimeDelta::seconds(event["duration_s"].as_i64().unwrap_or(0));
-        let inside: Vec<Moment> = moments.iter().map(|(at, _)| *at).filter(|at| *at > from && *at < end).collect();
+        let inside: Vec<Moment> = moments
+            .iter()
+            .map(|(at, _)| *at)
+            .filter(|at| *at > from && *at < end)
+            .collect();
         for until in inside.into_iter().chain([end]) {
             *spent.entry(task_at(moments, Some(from))).or_insert(0) += (until - from).num_seconds();
             from = until;
@@ -275,18 +336,32 @@ fn add_cost(total: &mut Option<f64>, more: Option<f64>) {
 }
 
 /// The report on `days` of one project, or on one task of it.
-pub fn report(project: &Project, days: i64, only: &str, prices: Option<&Pricing>) -> Result<Report> {
+pub fn report(
+    project: &Project,
+    days: i64,
+    only: &str,
+    prices: Option<&Pricing>,
+) -> Result<Report> {
     let cfg = config::load_engineer()?;
     let since = util::now() - util::time_delta(days.saturating_mul(86_400))?;
     let since_text = util::iso(since);
     // Newest last. What a session had in hand may have been taken up before the window.
-    let events: Vec<Value> = journal::tail(usize::MAX, &["delegate", "drive.pass", "turn", "task.new", "task.state"], &project.id());
+    let events: Vec<Value> = journal::tail(
+        usize::MAX,
+        &["delegate", "drive.pass", "turn", "task.new", "task.state"],
+        &project.id(),
+    );
     let sessions = sessions(project, &since_text);
     let mut rows: BTreeMap<(String, bool, String), Row> = BTreeMap::new();
-    let mut report = Report { days, ..Report::default() };
+    let mut report = Report {
+        days,
+        ..Report::default()
+    };
     let mut taken: HashSet<String> = HashSet::new();
     let mut seen: HashSet<String> = HashSet::new();
-    let estimate = |model: &str, usage: &Usage| Some(prices?.cost_micro(model, usage)? as f64 / ledger::MICRO as f64);
+    let estimate = |model: &str, usage: &Usage| {
+        Some(prices?.cost_micro(model, usage)? as f64 / ledger::MICRO as f64)
+    };
 
     let runs: Vec<&Value> = events
         .iter()
@@ -296,22 +371,30 @@ pub fn report(project: &Project, days: i64, only: &str, prices: Option<&Pricing>
     let mut discarded: BTreeMap<String, HashSet<String>> = BTreeMap::new();
     for (at, event) in runs.iter().enumerate() {
         let text = |key: &str| event[key].as_str().unwrap_or_default();
-        let output = evidence::locate(project, text("evidence")).and_then(|folder| std::fs::read(folder.join("output.log")).ok());
+        let output = evidence::locate(project, text("evidence"))
+            .and_then(|folder| std::fs::read(folder.join("output.log")).ok());
         let told = output.and_then(|raw| from_output(&String::from_utf8_lossy(&raw)));
         let (mut usage, cost, by_output) = told.unwrap_or_default();
         let child = sessions.iter().find(|session| {
-            (!session.run.is_empty() && session.run == text("run")) || (!by_output.is_empty() && session.name == by_output)
+            (!session.run.is_empty() && session.run == text("run"))
+                || (!by_output.is_empty() && session.name == by_output)
         });
         let mut whole = usage.is_some();
         if let Some(child) = child {
             taken.insert(child.name.clone());
             let calls = calls_of(project, child);
             if usage.is_none() {
-                whole = calls.as_ref().is_some_and(|calls| !calls.is_empty() && calls.iter().all(|call| call.usage.is_some()));
+                whole = calls.as_ref().is_some_and(|calls| {
+                    !calls.is_empty() && calls.iter().all(|call| call.usage.is_some())
+                });
             }
             // The tool's own total stands; its calls are only marked, so that no copy of them counts again.
             let mut read = None;
-            for call in calls.into_iter().flatten().filter(|call| seen.insert(format!("{}:{}", call.tool, call.id))) {
+            for call in calls
+                .into_iter()
+                .flatten()
+                .filter(|call| seen.insert(format!("{}:{}", call.tool, call.id)))
+            {
                 if let Some(more) = &call.usage {
                     add(&mut read, more);
                 }
@@ -321,19 +404,38 @@ pub fn report(project: &Project, days: i64, only: &str, prices: Option<&Pricing>
         if !only.is_empty() && text("task") != only {
             continue;
         }
-        let gone = discarded.entry(text("task").to_string()).or_insert_with(|| {
-            let decided = crate::decisions::list(text("task")).unwrap_or_default();
-            decided.into_iter().filter(|one| one.verdict == crate::decisions::DISCARD).map(|one| one.evidence).collect()
-        });
+        let gone = discarded
+            .entry(text("task").to_string())
+            .or_insert_with(|| {
+                let decided = crate::decisions::list(text("task")).unwrap_or_default();
+                decided
+                    .into_iter()
+                    .filter(|one| one.verdict == crate::decisions::DISCARD)
+                    .map(|one| one.evidence)
+                    .collect()
+            });
         let again = !text("order").is_empty()
-            && runs[at + 1..].iter().any(|later| later["task"] == event["task"] && later["role"] == event["role"] && later["order"] == event["order"]);
-        let redone = event["exit_code"].as_i64().unwrap_or(0) != 0 || gone.contains(text("evidence")) || again;
-        let tier = if text("tier").is_empty() { "other" } else { text("tier") };
-        let row = rows.entry((text("task").to_string(), true, tier.to_string())).or_default();
+            && runs[at + 1..].iter().any(|later| {
+                later["task"] == event["task"]
+                    && later["role"] == event["role"]
+                    && later["order"] == event["order"]
+            });
+        let redone = event["exit_code"].as_i64().unwrap_or(0) != 0
+            || gone.contains(text("evidence"))
+            || again;
+        let tier = if text("tier").is_empty() {
+            "other"
+        } else {
+            text("tier")
+        };
+        let row = rows
+            .entry((text("task").to_string(), true, tier.to_string()))
+            .or_default();
         row.runs += 1;
         row.redone += usize::from(redone);
         row.unknown += usize::from(!whole);
-        row.models.extend((!text("model").is_empty()).then(|| text("model").to_string()));
+        row.models
+            .extend((!text("model").is_empty()).then(|| text("model").to_string()));
         row.cost_unknown += usize::from(cost.is_none());
         add_cost(&mut row.cost_usd, cost);
         if let Some(usage) = &usage {
@@ -349,19 +451,33 @@ pub fn report(project: &Project, days: i64, only: &str, prices: Option<&Pricing>
         report.known += usize::from(whole);
     }
 
-    for session in sessions.iter().filter(|session| !taken.contains(&session.name)) {
+    for session in sessions
+        .iter()
+        .filter(|session| !taken.contains(&session.name))
+    {
         let moments = in_hand(session, &events);
-        let spent: Vec<Value> = events.iter().filter(|event| event["ts"].as_str().unwrap_or_default() >= since_text.as_str()).cloned().collect();
+        let spent: Vec<Value> = events
+            .iter()
+            .filter(|event| event["ts"].as_str().unwrap_or_default() >= since_text.as_str())
+            .cloned()
+            .collect();
         let mut spent = time_of(session, &spent, &moments);
         let Some(calls) = calls_of(project, session) else {
             // Turns were taken, or one is under way, and nothing says what they used.
-            let mut worked: BTreeMap<String, Option<i64>> = spent.into_iter().map(|(task, seconds)| (task, Some(seconds))).collect();
+            let mut worked: BTreeMap<String, Option<i64>> = spent
+                .into_iter()
+                .map(|(task, seconds)| (task, Some(seconds)))
+                .collect();
             if !session.turn.is_empty() {
-                worked.entry(task_at(&moments, Some(util::now()))).or_insert(None);
+                worked
+                    .entry(task_at(&moments, Some(util::now())))
+                    .or_insert(None);
             }
             worked.retain(|task, _| only.is_empty() || task == only);
             for (task, seconds) in &worked {
-                let row = rows.entry((task.clone(), false, tier_of(&session.model, &cfg))).or_default();
+                let row = rows
+                    .entry((task.clone(), false, tier_of(&session.model, &cfg)))
+                    .or_default();
                 row.runs += 1;
                 row.unknown += 1;
                 row.cost_unknown += 1;
@@ -376,7 +492,8 @@ pub fn report(project: &Project, days: i64, only: &str, prices: Option<&Pricing>
         let mut most: BTreeMap<String, (i64, String)> = BTreeMap::new();
         for call in calls {
             let at = util::parse_iso(&call.at).ok();
-            if at.is_some_and(|at| at < since) || !seen.insert(format!("{}:{}", call.tool, call.id)) {
+            if at.is_some_and(|at| at < since) || !seen.insert(format!("{}:{}", call.tool, call.id))
+            {
                 continue;
             }
             let task = task_at(&moments, at);
@@ -391,7 +508,12 @@ pub fn report(project: &Project, days: i64, only: &str, prices: Option<&Pricing>
             if let Some(usage) = &call.usage {
                 add(&mut row.tokens, usage);
                 add_cost(&mut row.estimated_usd, estimate(&call.model, usage));
-                if !call.tools.is_empty() && call.tools.iter().all(|tool| EXECUTION.contains(&tool.as_str())) {
+                if !call.tools.is_empty()
+                    && call
+                        .tools
+                        .iter()
+                        .all(|tool| EXECUTION.contains(&tool.as_str()))
+                {
                     row.execution += usage.output;
                 }
                 let busiest = most.entry(task).or_default();
@@ -401,7 +523,9 @@ pub fn report(project: &Project, days: i64, only: &str, prices: Option<&Pricing>
             }
         }
         for ((task, tier), whole) in &touched {
-            let row = rows.get_mut(&(task.clone(), false, tier.clone())).expect("a call made it");
+            let row = rows
+                .get_mut(&(task.clone(), false, tier.clone()))
+                .expect("a call made it");
             row.runs += 1;
             row.unknown += usize::from(!whole);
             row.cost_unknown += 1;
@@ -409,7 +533,11 @@ pub fn report(project: &Project, days: i64, only: &str, prices: Option<&Pricing>
         // The time of a task goes to the tier that wrote most of it in this session.
         for (task, (_, tier)) in most {
             if let Some(seconds) = spent.remove(&task) {
-                *rows.get_mut(&(task, false, tier)).expect("a call made it").seconds.get_or_insert(0) += seconds;
+                *rows
+                    .get_mut(&(task, false, tier))
+                    .expect("a call made it")
+                    .seconds
+                    .get_or_insert(0) += seconds;
             }
         }
         if !touched.is_empty() {
@@ -420,12 +548,30 @@ pub fn report(project: &Project, days: i64, only: &str, prices: Option<&Pricing>
 
     report.rows = rows
         .into_iter()
-        .map(|((task, delegated, tier), row)| Row { task, delegated, tier, ..row })
+        .map(|((task, delegated, tier), row)| Row {
+            task,
+            delegated,
+            tier,
+            ..row
+        })
         .collect();
-    report.coverage_percent = (report.sources > 0).then(|| (100 * report.known / report.sources) as i64);
-    let output = |wanted: &dyn Fn(&Row) -> bool| -> i64 { report.rows.iter().filter(|row| wanted(row)).filter_map(|row| row.tokens.as_ref()).map(|tokens| tokens.output).sum() };
+    report.coverage_percent =
+        (report.sources > 0).then(|| (100 * report.known / report.sources) as i64);
+    let output = |wanted: &dyn Fn(&Row) -> bool| -> i64 {
+        report
+            .rows
+            .iter()
+            .filter(|row| wanted(row))
+            .filter_map(|row| row.tokens.as_ref())
+            .map(|tokens| tokens.output)
+            .sum()
+    };
     let (all, flash) = (output(&|_| true), output(&|row| row.tier == "flash"));
-    if all > 0 && report.coverage_percent.is_some_and(|known| known >= COVERAGE) {
+    if all > 0
+        && report
+            .coverage_percent
+            .is_some_and(|known| known >= COVERAGE)
+    {
         report.flash_share_percent = Some((100.0 * flash as f64 / all as f64).round() as i64);
     }
     report.notes = notes(&report.rows);
@@ -467,7 +613,10 @@ fn amount(tokens: i64) -> String {
 /// The one line on the share, for the report and for `harness retro`.
 pub fn share_line(report: &Report) -> Option<String> {
     let coverage = report.coverage_percent?;
-    let seen = format!("tokens are known for {} of {} runs and sessions ({coverage}%)", report.known, report.sources);
+    let seen = format!(
+        "tokens are known for {} of {} runs and sessions ({coverage}%)",
+        report.known, report.sources
+    );
     Some(match report.flash_share_percent {
         Some(share) => format!("flash wrote {share}% of the output, main sessions included; {seen}. The goal is 70–80%"),
         None => format!("no share of flash is given; {seen}"),
@@ -475,16 +624,32 @@ pub fn share_line(report: &Report) -> Option<String> {
 }
 
 pub fn render(report: &Report) -> Vec<String> {
-    let mut lines = vec![format!("Usage, last {} day(s): {}", report.days, share_line(report).unwrap_or_else(|| "no run and no session on record".to_string()))];
+    let mut lines = vec![format!(
+        "Usage, last {} day(s): {}",
+        report.days,
+        share_line(report).unwrap_or_else(|| "no run and no session on record".to_string())
+    )];
     let mut last = None;
     for row in &report.rows {
         if last != Some(&row.task) {
             let title = tasks::load(&row.task).map(|task| format!("{} ({})", task.title, task.id));
             lines.push(String::new());
-            lines.push(if row.task.is_empty() { "No task in hand".to_string() } else { title.unwrap_or_else(|_| row.task.clone()) });
+            lines.push(if row.task.is_empty() {
+                "No task in hand".to_string()
+            } else {
+                title.unwrap_or_else(|_| row.task.clone())
+            });
             last = Some(&row.task);
         }
-        let mut parts = vec![format!("{} {}", row.runs, if row.delegated { "delegated run(s)" } else { "main session(s)" })];
+        let mut parts = vec![format!(
+            "{} {}",
+            row.runs,
+            if row.delegated {
+                "delegated run(s)"
+            } else {
+                "main session(s)"
+            }
+        )];
         parts.push(match &row.tokens {
             Some(tokens) => format!(
                 "output {}, input {}, cache {} read and {} written",
@@ -507,14 +672,30 @@ pub fn render(report: &Report) -> Vec<String> {
             parts.push(format!("about ${cost:.2} by the price list"));
         }
         parts.push(match row.seconds {
-            Some(seconds) => util::time_delta(seconds).map(util::human_delta).unwrap_or_default(),
+            Some(seconds) => util::time_delta(seconds)
+                .map(util::human_delta)
+                .unwrap_or_default(),
             None => "time unknown".to_string(),
         });
         if row.delegated {
             parts.push(format!("{} redone", row.redone));
         }
-        let models: Vec<&str> = row.models.iter().map(String::as_str).filter(|model| !model.is_empty()).collect();
-        lines.push(format!("  {} ({}): {}", row.tier, if models.is_empty() { "model unknown".to_string() } else { models.join(", ") }, parts.join("; ")));
+        let models: Vec<&str> = row
+            .models
+            .iter()
+            .map(String::as_str)
+            .filter(|model| !model.is_empty())
+            .collect();
+        lines.push(format!(
+            "  {} ({}): {}",
+            row.tier,
+            if models.is_empty() {
+                "model unknown".to_string()
+            } else {
+                models.join(", ")
+            },
+            parts.join("; ")
+        ));
     }
     if !report.notes.is_empty() {
         lines.push(String::new());

@@ -834,9 +834,10 @@ fn tool_change_answers(task: &Task, fix: &HandFix, since: SystemTime) -> bool {
                     .map(|items| items.iter().filter_map(Value::as_str).collect())
                     .unwrap_or_default();
                 !files.is_empty()
-                    && files
-                        .iter()
-                        .all(|path| newest(&fix.repo.join(path), &mut 20_000usize).is_some_and(|written| written > since))
+                    && files.iter().all(|path| {
+                        newest(&fix.repo.join(path), &mut 20_000usize)
+                            .is_some_and(|written| written > since)
+                    })
             }
     })
 }
@@ -879,7 +880,10 @@ fn learned(task: &Task, fix: &HandFix) -> bool {
     };
     repos(task).iter().any(|repo| match Manifest::load(repo) {
         Ok(Some(manifest)) => {
-            manifest.steps.iter().any(|step| names_both(&step.learned_from))
+            manifest
+                .steps
+                .iter()
+                .any(|step| names_both(&step.learned_from))
                 || manifest
                     .toolchains
                     .iter()
@@ -1071,7 +1075,10 @@ fn matched(text: &str, pattern: &str) -> Option<(Vec<String>, String)> {
                 .unwrap_or_default()
         })
         .collect();
-    let whole = caps.get(0).map(|found| found.as_str().to_string()).unwrap_or_default();
+    let whole = caps
+        .get(0)
+        .map(|found| found.as_str().to_string())
+        .unwrap_or_default();
     Some((groups, whole))
 }
 
@@ -1145,7 +1152,12 @@ fn too_old_finding(output: &str) -> Option<Finding> {
         output,
         r"(?m)^go: go\.mod requires go >= ?(\d+\.\d+(?:\.\d+)?)(?: \(running go (\d+\.\d+(?:\.\d+)?))?",
     ) {
-        return Some(finding("go", format!(">={}", groups[0]), groups[1].clone(), &line));
+        return Some(finding(
+            "go",
+            format!(">={}", groups[0]),
+            groups[1].clone(),
+            &line,
+        ));
     }
     // cargo / rustc: `... requires rustc 1.85 or newer, while the currently active rustc version is 1.80.0`
     if let Some((groups, line)) = matched(
@@ -1165,35 +1177,60 @@ fn too_old_finding(output: &str) -> Option<Finding> {
         output,
         r#"(?m)The engine "node" is incompatible with this module\. Expected version "([^"]+)"\. Got "([^"]+)""#,
     ) {
-        return Some(finding("node", constraint_of(&groups[0]), groups[1].clone(), &line));
+        return Some(finding(
+            "node",
+            constraint_of(&groups[0]),
+            groups[1].clone(),
+            &line,
+        ));
     }
     // npm: `Unsupported engine ... required: { node: '>=18' } ... actual: { node: '16.20.0' }`
     if let Some((groups, line)) = matched(
         output,
         r"(?s)Unsupported engine.*?required: \{ node: '([^']+)' \}.*?actual: \{ node: '([^']+)' \}",
     ) {
-        return Some(finding("node", constraint_of(&groups[0]), groups[1].clone(), &line));
+        return Some(finding(
+            "node",
+            constraint_of(&groups[0]),
+            groups[1].clone(),
+            &line,
+        ));
     }
     // pip: `ERROR: Package 'x' requires a different Python: 3.8.0 not in '>=3.9'`
     if let Some((groups, line)) = matched(
         output,
         r"(?m)ERROR: Package '[^']+' requires a different Python: (\d+\.\d+(?:\.\d+)?) not in '([^']+)'",
     ) {
-        return Some(finding("python3", constraint_of(&groups[1]), groups[0].clone(), &line));
+        return Some(finding(
+            "python3",
+            constraint_of(&groups[1]),
+            groups[0].clone(),
+            &line,
+        ));
     }
     // generic: `requires protoc 3.21 or newer`, `needs node >= 18 or later`
     if let Some((groups, line)) = matched(
         output,
         r"(?mi)\brequires ([a-z][a-z0-9+_.-]*) (?:version )?(?:>= ?|v)?(\d+\.\d+(?:\.\d+)?) or (?:newer|later|higher|above)\b",
     ) {
-        return Some(finding(&groups[0].to_lowercase(), format!(">={}", groups[1]), String::new(), &line));
+        return Some(finding(
+            &groups[0].to_lowercase(),
+            format!(">={}", groups[1]),
+            String::new(),
+            &line,
+        ));
     }
     // generic: `protoc 3.12.0 is too old`, `node version 14 is not supported`
     if let Some((groups, line)) = matched(
         output,
         r"(?mi)\b([a-z][a-z0-9+_.-]*) (?:version )?v?(\d+\.\d+(?:\.\d+)?) is (?:too old|older than required|not supported)\b",
     ) {
-        return Some(finding(&groups[0].to_lowercase(), String::new(), groups[1].clone(), &line));
+        return Some(finding(
+            &groups[0].to_lowercase(),
+            String::new(),
+            groups[1].clone(),
+            &line,
+        ));
     }
     None
 }
@@ -1350,9 +1387,8 @@ fn declared_covers(repo: &Path, name: &str, need: &str) -> bool {
             && if need.is_empty() {
                 true
             } else {
-                version_in(&toolchain.need).is_some_and(|declared| {
-                    declared >= version_in(need).unwrap_or((0, 0, 0))
-                })
+                version_in(&toolchain.need)
+                    .is_some_and(|declared| declared >= version_in(need).unwrap_or((0, 0, 0)))
             }
     })
 }
@@ -1402,9 +1438,7 @@ pub fn toolchain_candidates() -> Vec<ToolchainCandidate> {
                 task = failure.task.clone();
             }
             let wanted = failure.finding.need.clone();
-            if !wanted.is_empty()
-                && (need.is_empty() || version_in(&wanted) > version_in(&need))
-            {
+            if !wanted.is_empty() && (need.is_empty() || version_in(&wanted) > version_in(&need)) {
                 need = wanted;
             }
             if !failure.finding.have.is_empty() {
@@ -1502,7 +1536,10 @@ pub fn declare(
         vec![
             ("toolchain", Value::String(name.to_string())),
             ("need", Value::String(need.clone())),
-            ("runs", Value::Array(runs.iter().map(|id| Value::String(id.clone())).collect())),
+            (
+                "runs",
+                Value::Array(runs.iter().map(|id| Value::String(id.clone())).collect()),
+            ),
         ],
     );
     Ok(manifest
@@ -2012,7 +2049,9 @@ after = ["build", "learn-1"]
         loop {
             match std::process::Command::new(script).current_dir(cwd).output() {
                 Ok(outcome) => return outcome,
-                Err(error) if attempts < 20 && error.kind() == std::io::ErrorKind::ExecutableFileBusy => {
+                Err(error)
+                    if attempts < 20 && error.kind() == std::io::ErrorKind::ExecutableFileBusy =>
+                {
                     attempts += 1;
                     std::thread::sleep(std::time::Duration::from_millis(100));
                 }
@@ -2451,13 +2490,25 @@ run = "echo built > build.stamp"
     fn a_missing_or_outdated_toolchain_is_read_from_the_output_not_guessed() {
         // Shell messages for a command that is not there.
         let sh = finding_in("sh: protoc: command not found\n", "make test").unwrap();
-        assert_eq!((sh.toolchain.as_str(), sh.kind.as_str()), ("protoc", "not-found"));
+        assert_eq!(
+            (sh.toolchain.as_str(), sh.kind.as_str()),
+            ("protoc", "not-found")
+        );
         let bash = finding_in("bash: line 1: node: command not found\n", "").unwrap();
-        assert_eq!((bash.toolchain.as_str(), bash.kind.as_str()), ("node", "not-found"));
+        assert_eq!(
+            (bash.toolchain.as_str(), bash.kind.as_str()),
+            ("node", "not-found")
+        );
         let zsh = finding_in("zsh:1: command not found: go\n", "").unwrap();
-        assert_eq!((zsh.toolchain.as_str(), zsh.kind.as_str()), ("go", "not-found"));
+        assert_eq!(
+            (zsh.toolchain.as_str(), zsh.kind.as_str()),
+            ("go", "not-found")
+        );
         let dash = finding_in("/bin/sh: 1: protoc: not found\n", "").unwrap();
-        assert_eq!((dash.toolchain.as_str(), dash.kind.as_str()), ("protoc", "not-found"));
+        assert_eq!(
+            (dash.toolchain.as_str(), dash.kind.as_str()),
+            ("protoc", "not-found")
+        );
         // A test that reports a missing file is not a missing toolchain: only the shell's own
         // message for a command it tried to run counts.
         assert_eq!(
@@ -2465,7 +2516,10 @@ run = "echo built > build.stamp"
             None
         );
         assert_eq!(
-            finding_in("cat: no-such-file: No such file or directory\n", "cat no-such-file"),
+            finding_in(
+                "cat: no-such-file: No such file or directory\n",
+                "cat no-such-file"
+            ),
             None
         );
         // harness could not start the program at all: the command names it.
@@ -2474,7 +2528,10 @@ run = "echo built > build.stamp"
             "protoc --version",
         )
         .unwrap();
-        assert_eq!((start.toolchain.as_str(), start.kind.as_str()), ("protoc", "not-found"));
+        assert_eq!(
+            (start.toolchain.as_str(), start.kind.as_str()),
+            ("protoc", "not-found")
+        );
 
         // The toolchain's own message for a version that is too low.
         let go = finding_in(
@@ -2491,23 +2548,50 @@ run = "echo built > build.stamp"
             "cargo test",
         )
         .unwrap();
-        assert_eq!((rust.toolchain.as_str(), rust.need.as_str(), rust.have.as_str()), ("rustc", ">=1.85", "1.80.0"));
+        assert_eq!(
+            (
+                rust.toolchain.as_str(),
+                rust.need.as_str(),
+                rust.have.as_str()
+            ),
+            ("rustc", ">=1.85", "1.80.0")
+        );
         let node = finding_in(
             "error Some-pkg@1.0.0: The engine \"node\" is incompatible with this module. Expected version \">=18\". Got \"16.20.0\"\n",
             "yarn install",
         )
         .unwrap();
-        assert_eq!((node.toolchain.as_str(), node.need.as_str(), node.have.as_str()), ("node", ">=18", "16.20.0"));
+        assert_eq!(
+            (
+                node.toolchain.as_str(),
+                node.need.as_str(),
+                node.have.as_str()
+            ),
+            ("node", ">=18", "16.20.0")
+        );
         let py = finding_in(
             "ERROR: Package 'demo' requires a different Python: 3.8.0 not in '>=3.9'\n",
             "pip install .",
         )
         .unwrap();
-        assert_eq!((py.toolchain.as_str(), py.need.as_str(), py.have.as_str()), ("python3", ">=3.9", "3.8.0"));
+        assert_eq!(
+            (py.toolchain.as_str(), py.need.as_str(), py.have.as_str()),
+            ("python3", ">=3.9", "3.8.0")
+        );
         let generic = finding_in("protoc 3.12.0 is too old\n", "").unwrap();
-        assert_eq!((generic.toolchain.as_str(), generic.kind.as_str(), generic.have.as_str()), ("protoc", "too-old", "3.12.0"));
+        assert_eq!(
+            (
+                generic.toolchain.as_str(),
+                generic.kind.as_str(),
+                generic.have.as_str()
+            ),
+            ("protoc", "too-old", "3.12.0")
+        );
         let generic_need = finding_in("requires protoc 3.21 or newer\n", "").unwrap();
-        assert_eq!((generic_need.toolchain.as_str(), generic_need.need.as_str()), ("protoc", ">=3.21"));
+        assert_eq!(
+            (generic_need.toolchain.as_str(), generic_need.need.as_str()),
+            ("protoc", ">=3.21")
+        );
     }
 
     #[test]
@@ -2533,7 +2617,11 @@ run = "echo built > build.stamp"
         assert_eq!(candidate.toolchain, "harness-no-such-command-xyz");
         assert_eq!(candidate.kind, "not-found");
         assert_eq!(candidate.runs, vec![first.id.clone(), second.id.clone()]);
-        assert!(candidate.describe().contains("not found"), "{}", candidate.describe());
+        assert!(
+            candidate.describe().contains("not found"),
+            "{}",
+            candidate.describe()
+        );
 
         // Declaring writes a [[toolchain]] entry naming both runs; nothing is installed.
         let before = Manifest::load(&world.repo).unwrap();
@@ -2547,7 +2635,10 @@ run = "echo built > build.stamp"
         )
         .unwrap();
         assert_eq!(toolchain.name, "harness-no-such-command-xyz");
-        assert_eq!(toolchain.learned_from, vec![first.id.clone(), second.id.clone()]);
+        assert_eq!(
+            toolchain.learned_from,
+            vec![first.id.clone(), second.id.clone()]
+        );
         let manifest = Manifest::load(&world.repo).unwrap().unwrap();
         assert_eq!(manifest.toolchains.len(), 1);
         assert!(world.repo.join(MANIFEST).is_file());
@@ -2556,9 +2647,15 @@ run = "echo built > build.stamp"
             "the check script was generated from the new manifest"
         );
         let text = std::fs::read_to_string(world.repo.join(MANIFEST)).unwrap();
-        assert!(text.contains("name = \"harness-no-such-command-xyz\""), "{text}");
         assert!(
-            text.contains(&format!("learned_from = [\"{}\", \"{}\"]", first.id, second.id)),
+            text.contains("name = \"harness-no-such-command-xyz\""),
+            "{text}"
+        );
+        assert!(
+            text.contains(&format!(
+                "learned_from = [\"{}\", \"{}\"]",
+                first.id, second.id
+            )),
             "{text}"
         );
         assert!(
@@ -2574,7 +2671,10 @@ run = "echo built > build.stamp"
         assert!(declare(&world.repo, &candidate.toolchain, "", None, &candidate.runs).is_err());
         let kept = journal::tail(20, &["tool.declare"], "");
         assert_eq!(kept.len(), 1, "{kept:#?}");
-        assert_eq!(kept[0]["toolchain"], Value::String(candidate.toolchain.clone()));
+        assert_eq!(
+            kept[0]["toolchain"],
+            Value::String(candidate.toolchain.clone())
+        );
 
         // A version that is too low carries the constraint and the version in use.
         let old_go = prove_printing(
@@ -2599,7 +2699,11 @@ run = "echo built > build.stamp"
         assert_eq!(declared.need, ">=1.27");
         assert_eq!(declared.check, "go version");
         let manifest = Manifest::load(&world.repo).unwrap().unwrap();
-        assert_eq!(manifest.toolchains.len(), 2, "the second toolchain is added beside the first");
+        assert_eq!(
+            manifest.toolchains.len(),
+            2,
+            "the second toolchain is added beside the first"
+        );
         assert!(
             toolchain_candidates().is_empty(),
             "both declared: nothing left to propose"
@@ -2621,7 +2725,10 @@ run = "echo built > build.stamp"
         // Touching the manifest's time stamp alone is not an answer: the gate still asks.
         let manifest = world.repo.join(MANIFEST);
         let now = SystemTime::now() + Duration::from_secs(2);
-        let file = std::fs::File::options().write(true).open(&manifest).unwrap();
+        let file = std::fs::File::options()
+            .write(true)
+            .open(&manifest)
+            .unwrap();
         file.set_modified(now).unwrap();
         drop(file);
         let asked = problems(&world.task);
@@ -2671,8 +2778,14 @@ run = "echo built > build.stamp"
             Value::Array(vec![util::object(vec![
                 ("failed", Value::String(failed.id.clone())),
                 ("passed", Value::String(passed.id.clone())),
-                ("what", Value::String("said so without touching the file".to_string())),
-                ("files", Value::Array(vec![Value::String(".harness/tools/setup.sh".to_string())])),
+                (
+                    "what",
+                    Value::String("said so without touching the file".to_string()),
+                ),
+                (
+                    "files",
+                    Value::Array(vec![Value::String(".harness/tools/setup.sh".to_string())]),
+                ),
                 ("at", Value::String(util::iso(util::now()))),
             ])]),
         );
@@ -2703,7 +2816,10 @@ run = "echo built > build.stamp"
             &[failed.id.clone(), passed.id.clone()],
         )
         .unwrap();
-        assert_eq!(declared.learned_from, vec![failed.id.clone(), passed.id.clone()]);
+        assert_eq!(
+            declared.learned_from,
+            vec![failed.id.clone(), passed.id.clone()]
+        );
         assert!(
             problems(&world.task).is_empty(),
             "the manifest names both runs: {:?}",
@@ -2730,13 +2846,20 @@ run = "echo built > build.stamp"
             "harness-no-such-command-xyz",
             ">=1",
             None,
-            &["E-20261218-aaaaaa".to_string(), "E-20261218-bbbbbb".to_string()],
+            &[
+                "E-20261218-aaaaaa".to_string(),
+                "E-20261218-bbbbbb".to_string(),
+            ],
         )
         .unwrap();
         let manifest = Manifest::load(&root).unwrap().unwrap();
         let problems = manifest.environment_problems();
         assert_eq!(problems.len(), 1, "{problems:#?}");
-        assert!(problems[0].contains("harness-no-such-command-xyz"), "{}", problems[0]);
+        assert!(
+            problems[0].contains("harness-no-such-command-xyz"),
+            "{}",
+            problems[0]
+        );
         let brief = line(&root).unwrap();
         assert!(brief.contains("This machine is not ready"), "{brief}");
         assert!(brief.contains("harness-no-such-command-xyz"), "{brief}");

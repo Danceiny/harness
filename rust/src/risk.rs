@@ -68,7 +68,13 @@ pub struct Verdict {
 
 impl Verdict {
     fn normal(why: &str) -> Self {
-        Self { level: Level::Normal, why: why.to_string(), run: Vec::new(), test: String::new(), digest: String::new() }
+        Self {
+            level: Level::Normal,
+            why: why.to_string(),
+            run: Vec::new(),
+            test: String::new(),
+            digest: String::new(),
+        }
     }
 }
 
@@ -88,7 +94,8 @@ pub fn judge(low: &RiskLevel, high: &RiskLevel, task: &Task, files: Option<&[Str
     if high.declared() {
         let hit: Vec<&String> = files.iter().filter(|file| high.covers(file)).collect();
         // What a system or an organization owns is shared: its blast radius is not this directory.
-        let shared = tasks::layer_rank(&task.layer).is_some_and(|rank| rank >= 2) && !files.is_empty();
+        let shared =
+            tasks::layer_rank(&task.layer).is_some_and(|rank| rank >= 2) && !files.is_empty();
         if !hit.is_empty() || shared {
             let why = if hit.is_empty() {
                 format!("the task is at layer {}", task.layer)
@@ -98,7 +105,15 @@ pub fn judge(low: &RiskLevel, high: &RiskLevel, task: &Task, files: Option<&[Str
             let seen: Vec<&str> = hit.iter().map(|file| file.as_str()).collect();
             return Verdict {
                 level: Level::High,
-                digest: util::digest(&format!("{}\0{}\0{shared}{}", high.run.join("\0"), seen.join("\0"), high.level), 16),
+                digest: util::digest(
+                    &format!(
+                        "{}\0{}\0{shared}{}",
+                        high.run.join("\0"),
+                        seen.join("\0"),
+                        high.level
+                    ),
+                    16,
+                ),
                 why,
                 run: high.run.clone(),
                 test: high.level.clone(),
@@ -109,7 +124,10 @@ pub fn judge(low: &RiskLevel, high: &RiskLevel, task: &Task, files: Option<&[Str
         return Verdict::normal("");
     }
     if tasks::severity_above_lowest(&task.severity, &tasks::ladder_of(task)) {
-        return Verdict::normal(&format!("only low-risk files, but the task is `{}`", task.severity));
+        return Verdict::normal(&format!(
+            "only low-risk files, but the task is `{}`",
+            task.severity
+        ));
     }
     Verdict {
         level: Level::Low,
@@ -121,7 +139,11 @@ pub fn judge(low: &RiskLevel, high: &RiskLevel, task: &Task, files: Option<&[Str
 }
 
 /// The level of this repository's change under the contract in force. None when it declares none.
-pub fn of(project: &Project, task: &Task, files: impl FnOnce() -> Option<Vec<String>>) -> Option<Verdict> {
+pub fn of(
+    project: &Project,
+    task: &Task,
+    files: impl FnOnce() -> Option<Vec<String>>,
+) -> Option<Verdict> {
     let (low, high) = contract::risk(project);
     if !low.declared() && !high.declared() {
         return None;
@@ -137,12 +159,20 @@ pub fn of(project: &Project, task: &Task, files: impl FnOnce() -> Option<Vec<Str
 /// The verdict once somebody asked for another depth. `light` does not undo a high-risk path: that takes a
 /// waiver, which names what is given up.
 fn adjust(found: Verdict, depth: &Depth, low: &RiskLevel, high: &RiskLevel) -> Verdict {
-    let who = if depth.by.is_empty() { "the agent".to_string() } else { depth.by.clone() };
+    let who = if depth.by.is_empty() {
+        "the agent".to_string()
+    } else {
+        depth.by.clone()
+    };
     let why = format!("{} depth asked for by {who}", depth.to);
     match (depth.to.as_str(), found.level) {
-        ("light", Level::Normal) if !low.run.is_empty() => {
-            Verdict { level: Level::Low, why, run: low.run.clone(), test: String::new(), digest: String::new() }
-        }
+        ("light", Level::Normal) if !low.run.is_empty() => Verdict {
+            level: Level::Low,
+            why,
+            run: low.run.clone(),
+            test: String::new(),
+            digest: String::new(),
+        },
         ("full", Level::Low) => Verdict::normal(&why),
         ("deep", Level::Low | Level::Normal) if high.declared() => Verdict {
             level: Level::High,
@@ -156,22 +186,41 @@ fn adjust(found: Verdict, depth: &Depth, low: &RiskLevel, high: &RiskLevel) -> V
 }
 
 fn rank(to: &str) -> usize {
-    ["light", "auto", "full", "deep"].iter().position(|one| *one == to).unwrap_or(1)
+    ["light", "auto", "full", "deep"]
+        .iter()
+        .position(|one| *one == to)
+        .unwrap_or(1)
 }
 
 /// Hold the verdict on a high-risk change to its lowest test level, once the project's checks have run. `items`
 /// are those checks as accepted, `results` every verdict so far; the one with `id` is made to say what is missing.
-pub fn hold_to_level(id: &str, test: &str, items: Option<&serde_json::Map<String, serde_json::Value>>, results: &mut [tasks::ItemResult]) {
+pub fn hold_to_level(
+    id: &str,
+    test: &str,
+    items: Option<&serde_json::Map<String, serde_json::Value>>,
+    results: &mut [tasks::ItemResult],
+) {
     let Some(floor) = config::test_level(test) else {
-        let why = format!("`{test}` in [risk.high] is no test level: {}", config::TEST_LEVELS.join(", "));
+        let why = format!(
+            "`{test}` in [risk.high] is no test level: {}",
+            config::TEST_LEVELS.join(", ")
+        );
         return fail(id, &why, results);
     };
-    let level = |item: &serde_json::Value| item.get("level").and_then(serde_json::Value::as_str).and_then(config::test_level);
+    let level = |item: &serde_json::Value| {
+        item.get("level")
+            .and_then(serde_json::Value::as_str)
+            .and_then(config::test_level)
+    };
     let held: Vec<&tasks::ItemResult> = items
         .into_iter()
         .flatten()
         .filter(|(_, item)| level(item).is_some_and(|level| level >= floor))
-        .filter_map(|(name, _)| results.iter().find(|result| result.source == "project" && result.id == *name))
+        .filter_map(|(name, _)| {
+            results
+                .iter()
+                .find(|result| result.source == "project" && result.id == *name)
+        })
         .collect();
     if let Some(passed) = held.iter().find(|result| result.status == "pass") {
         let more = format!("; `{}` covers the level `{test}`", passed.id);
@@ -180,8 +229,16 @@ pub fn hold_to_level(id: &str, test: &str, items: Option<&serde_json::Map<String
         }
         return;
     }
-    let named = |held: Vec<&&tasks::ItemResult>| held.iter().map(|result| format!("`{}`", result.id)).collect::<Vec<_>>().join(", ");
-    let owed = held.iter().filter(|result| result.status != "skip").collect::<Vec<_>>();
+    let named = |held: Vec<&&tasks::ItemResult>| {
+        held.iter()
+            .map(|result| format!("`{}`", result.id))
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    let owed = held
+        .iter()
+        .filter(|result| result.status != "skip")
+        .collect::<Vec<_>>();
     let why = if !owed.is_empty() {
         format!("a passing check at the level `{test}` or above is owed, and {} has not passed on this tree", named(owed))
     } else if !held.is_empty() {
@@ -192,7 +249,13 @@ pub fn hold_to_level(id: &str, test: &str, items: Option<&serde_json::Map<String
              `level = \"{test}\"` (`harness bootstrap --environments` shows what the repository has)"
         )
     };
-    fail(id, &format!("{why}. Without it, the human waives it: `harness dod waive {ITEM} --why \"<why>\"`"), results);
+    fail(
+        id,
+        &format!(
+            "{why}. Without it, the human waives it: `harness dod waive {ITEM} --why \"<why>\"`"
+        ),
+        results,
+    );
 }
 
 fn fail(id: &str, why: &str, results: &mut [tasks::ItemResult]) {
@@ -217,22 +280,46 @@ pub fn set_depth(task: &mut Task, project: &Project, to: &str, by: &str) -> Resu
     if !missing.is_empty() {
         bail!("{to} needs the checks of [risk.{missing}] in .harness/project.toml, and this project names none");
     }
-    let stands = task.depth.as_ref().filter(|depth| !depth.by.is_empty()).map_or("auto", |depth| depth.to.as_str());
+    let stands = task
+        .depth
+        .as_ref()
+        .filter(|depth| !depth.by.is_empty())
+        .map_or("auto", |depth| depth.to.as_str());
     let floor = rank(stands).max(rank("auto"));
     if by.is_empty() && rank(to) < floor {
         bail!("verifying less is the human's word: name the message in which they said it (--from M-n)");
     }
     if by.is_empty() && stands == "light" {
         // More than the human asked for: theirs to spend.
-        bail!("the human asked for light checks here: name the message that changes it (--from M-n)");
+        bail!(
+            "the human asked for light checks here: name the message that changes it (--from M-n)"
+        );
     }
-    task.depth = (to != "auto").then(|| Depth { to: to.to_string(), by: by.to_string(), at: util::iso(util::now()) });
-    tasks::note(task, &format!("verification depth: {to}{}", if by.is_empty() { String::new() } else { format!(" [{by}]") }));
+    task.depth = (to != "auto").then(|| Depth {
+        to: to.to_string(),
+        by: by.to_string(),
+        at: util::iso(util::now()),
+    });
+    tasks::note(
+        task,
+        &format!(
+            "verification depth: {to}{}",
+            if by.is_empty() {
+                String::new()
+            } else {
+                format!(" [{by}]")
+            }
+        ),
+    );
     tasks::save(task)?;
     journal::log(
         "task.depth",
         Some(project),
-        vec![("task", task.id.clone().into()), ("to", to.into()), ("by", by.into())],
+        vec![
+            ("task", task.id.clone().into()),
+            ("to", to.into()),
+            ("by", by.into()),
+        ],
     );
     Ok(())
 }
@@ -257,9 +344,17 @@ pub fn waive(task: &mut Task, project: &Project, why: &str, human: bool) -> Resu
              names the message in which they said so (M-…)"
         );
     };
-    let waiver = Waiver { digest: found, why: util::one_line(why, 240), by, at: util::iso(util::now()) };
+    let waiver = Waiver {
+        digest: found,
+        why: util::one_line(why, 240),
+        by,
+        at: util::iso(util::now()),
+    };
     task.risk_waiver = Some(waiver.clone());
-    tasks::note(task, &format!("dod.waive {ITEM}: {} [{}]", waiver.why, waiver.by));
+    tasks::note(
+        task,
+        &format!("dod.waive {ITEM}: {} [{}]", waiver.why, waiver.by),
+    );
     tasks::save(task)?;
     journal::log(
         "dod.waive",
@@ -291,7 +386,17 @@ mod tests {
         testutil::git(root, &["git", "add", "-A"]);
         testutil::git(
             root,
-            &["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "work"],
+            &[
+                "git",
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@example.invalid",
+                "commit",
+                "-q",
+                "-m",
+                "work",
+            ],
         );
     }
 
@@ -317,11 +422,29 @@ mod tests {
                 say("refund")
             ),
         );
-        for file in ["docs/a.md", "docs/api/v1.md", "src/app.rs", "payments/charge.rs"] {
+        for file in [
+            "docs/a.md",
+            "docs/api/v1.md",
+            "src/app.rs",
+            "payments/charge.rs",
+        ] {
             write(&root, file, "one\n");
         }
         commit(&root);
-        let task = tasks::create(&root, None, "Ship it", "", "", None, true, &[], &[], &[], None).unwrap();
+        let task = tasks::create(
+            &root,
+            None,
+            "Ship it",
+            "",
+            "",
+            None,
+            true,
+            &[],
+            &[],
+            &[],
+            None,
+        )
+        .unwrap();
         (home, root, log, task)
     }
 
@@ -330,10 +453,18 @@ mod tests {
         let _ = std::fs::remove_file(log);
         let results = tasks::evaluate(root, task, true).unwrap();
         let status = |id: &str| {
-            results.iter().find(|item| item.id == id).map(|item| item.status.clone()).unwrap_or_default()
+            results
+                .iter()
+                .find(|item| item.id == id)
+                .map(|item| item.status.clone())
+                .unwrap_or_default()
         };
         let ran = std::fs::read_to_string(log).unwrap_or_default();
-        (ran.split_whitespace().collect::<Vec<_>>().join(" "), status("verify"), status(ITEM))
+        (
+            ran.split_whitespace().collect::<Vec<_>>().join(" "),
+            status("verify"),
+            status(ITEM),
+        )
     }
 
     fn said(ran: &str, verify: &str, risk: &str) -> (String, String, String) {
@@ -350,7 +481,10 @@ mod tests {
         // Remembered like the gate is, and `harness verify` asks for no more.
         assert_eq!(checked(&root, &log, &task), said("", "pass", ""));
         write(&root, "docs/a.md", "three\n");
-        assert_eq!(tasks::run_verify(&root, Some(&task), false).unwrap().status, "pass");
+        assert_eq!(
+            tasks::run_verify(&root, Some(&task), false).unwrap().status,
+            "pass"
+        );
         assert_eq!(std::fs::read_to_string(&log).unwrap().trim(), "links");
         // Its own checks still decide.
         write(&root, "links.red", "");
@@ -381,22 +515,41 @@ mod tests {
         write(&root, "payments/charge.rs", "two\n");
         write(&root, "docs/a.md", "two\n");
         // Verified as if it were ordinary, it is not done.
-        assert_eq!(tasks::run_verify(&root, Some(&task), false).unwrap().status, "pass");
+        assert_eq!(
+            tasks::run_verify(&root, Some(&task), false).unwrap().status,
+            "pass"
+        );
         let results = tasks::evaluate(&root, &task, false).unwrap();
         let owed = results.iter().find(|item| item.id == ITEM).unwrap();
         assert_eq!(owed.status, "fail");
-        assert!(owed.detail.contains("payments/charge.rs"), "{}", owed.detail);
-        assert_eq!(checked(&root, &log, &task), said("e2e refund", "pass", "pass"));
+        assert!(
+            owed.detail.contains("payments/charge.rs"),
+            "{}",
+            owed.detail
+        );
+        assert_eq!(
+            checked(&root, &log, &task),
+            said("e2e refund", "pass", "pass")
+        );
         // One red check is enough, and the others still run.
         write(&root, "e2e.red", "");
-        assert_eq!(checked(&root, &log, &task), said("gate e2e refund", "pass", "fail"));
+        assert_eq!(
+            checked(&root, &log, &task),
+            said("gate e2e refund", "pass", "fail")
+        );
     }
 
     #[test]
     fn moving_a_high_risk_file_does_not_make_it_low_risk() {
         let (_home, root, log, task) = world("risk-moved-");
-        testutil::git(&root, &["git", "mv", "payments/charge.rs", "docs/charge.md"]);
-        assert_eq!(checked(&root, &log, &task), said("gate e2e refund", "pass", "pass"));
+        testutil::git(
+            &root,
+            &["git", "mv", "payments/charge.rs", "docs/charge.md"],
+        );
+        assert_eq!(
+            checked(&root, &log, &task),
+            said("gate e2e refund", "pass", "pass")
+        );
         commit(&root);
         assert_eq!(checked(&root, &log, &task), said("", "pass", "pass"));
     }
@@ -409,30 +562,58 @@ mod tests {
         task.severity_evidence = "customers follow a wrong runbook".to_string();
         assert_eq!(checked(&root, &log, &task), said("gate", "pass", ""));
         task.layer = "system".to_string();
-        assert_eq!(checked(&root, &log, &task), said("e2e refund", "pass", "pass"));
+        assert_eq!(
+            checked(&root, &log, &task),
+            said("e2e refund", "pass", "pass")
+        );
     }
 
     #[test]
     fn only_the_human_waives_and_only_for_the_files_they_were_told_about() {
         let (_home, root, log, mut task) = world("risk-waive-");
         let project = Project::new(&root);
-        assert!(waive(&mut task, &project, "nothing risky", true).unwrap_err().message.contains("not high-risk"));
+        assert!(waive(&mut task, &project, "nothing risky", true)
+            .unwrap_err()
+            .message
+            .contains("not high-risk"));
         write(&root, "payments/charge.rs", "two\n");
         let refused = waive(&mut task, &project, "the sandbox is down", false).unwrap_err();
-        assert!(refused.message.contains("only the human"), "{}", refused.message);
+        assert!(
+            refused.message.contains("only the human"),
+            "{}",
+            refused.message
+        );
         waive(&mut task, &project, "the sandbox is down", true).unwrap();
         let mut task = tasks::load(&task.id).unwrap();
         assert_eq!(checked(&root, &log, &task), said("gate", "pass", "waived"));
-        assert!(task.history.iter().any(|entry| entry.what.contains("the sandbox is down [the human]")));
+        assert!(task
+            .history
+            .iter()
+            .any(|entry| entry.what.contains("the sandbox is down [the human]")));
         // The same files changed again stay waived; another high-risk file asks again.
         write(&root, "payments/charge.rs", "three\n");
         assert_eq!(checked(&root, &log, &task), said("gate", "pass", "waived"));
         write(&root, "payments/refund.rs", "one\n");
-        assert_eq!(checked(&root, &log, &task), said("gate e2e refund", "pass", "pass"));
+        assert_eq!(
+            checked(&root, &log, &task),
+            said("gate e2e refund", "pass", "pass")
+        );
         // An agent passes on the human's own message.
-        let message = crate::inbox::add(&project, "Skip the payment e2e today", "worker", "claude").unwrap().unwrap();
-        let waiver = waive(&mut task, &project, &format!("{}: sandbox down", message.id), false).unwrap();
-        assert!(waiver.by.contains("Skip the payment e2e today"), "{}", waiver.by);
+        let message = crate::inbox::add(&project, "Skip the payment e2e today", "worker", "claude")
+            .unwrap()
+            .unwrap();
+        let waiver = waive(
+            &mut task,
+            &project,
+            &format!("{}: sandbox down", message.id),
+            false,
+        )
+        .unwrap();
+        assert!(
+            waiver.by.contains("Skip the payment e2e today"),
+            "{}",
+            waiver.by
+        );
     }
 
     /// A new query, tested as the case of M8 has it: `items` are the project's checks.
@@ -448,7 +629,20 @@ mod tests {
         );
         write(&root, "docs/a.md", "one\n");
         commit(&root);
-        let task = tasks::create(&root, None, "Find late orders", "", "", None, true, &[], &[], &[], None).unwrap();
+        let task = tasks::create(
+            &root,
+            None,
+            "Find late orders",
+            "",
+            "",
+            None,
+            true,
+            &[],
+            &[],
+            &[],
+            None,
+        )
+        .unwrap();
         (home, root, task)
     }
 
@@ -458,26 +652,44 @@ mod tests {
 
     fn verdict(root: &Path, task: &Task, run: bool) -> (String, String) {
         let results = tasks::evaluate(root, task, run).unwrap();
-        results.iter().find(|item| item.id == ITEM).map(|item| (item.status.clone(), item.detail.clone())).unwrap_or_default()
+        results
+            .iter()
+            .find(|item| item.id == ITEM)
+            .map(|item| (item.status.clone(), item.detail.clone()))
+            .unwrap_or_default()
     }
 
     #[test]
     fn a_query_with_only_unit_tests_is_told_which_level_is_missing() {
         let (_home, root, mut task) = query("level-unit-", &item("unit", "unit", "true"));
         write(&root, "docs/a.md", "two\n");
-        assert_eq!(verdict(&root, &task, true), Default::default(), "prose owes no level");
+        assert_eq!(
+            verdict(&root, &task, true),
+            Default::default(),
+            "prose owes no level"
+        );
         write(&root, "db/late.sql", "select 1\n");
         let (status, detail) = verdict(&root, &task, true);
         assert_eq!(status, "fail");
-        assert!(detail.starts_with("high risk (it touches db/late.sql); nothing at the level `integration` or above"), "{detail}");
+        assert!(
+            detail.starts_with(
+                "high risk (it touches db/late.sql); nothing at the level `integration` or above"
+            ),
+            "{detail}"
+        );
         let shown = tasks::evaluate(&root, &task, true).unwrap();
-        assert!(shown.iter().any(|item| item.id == "unit" && item.status == "pass" && item.text == "unit [unit]"));
+        assert!(shown
+            .iter()
+            .any(|item| item.id == "unit" && item.status == "pass" && item.text == "unit [unit]"));
         // Skipped in the open: the human's word, with a reason, on the record.
         let project = Project::new(&root);
         assert!(waive(&mut task, &project, "no database here", false).is_err());
         waive(&mut task, &project, "no database here", true).unwrap();
         let (status, detail) = verdict(&root, &task, true);
-        assert!(status == "waived" && detail.contains("no database here [the human]"), "{detail}");
+        assert!(
+            status == "waived" && detail.contains("no database here [the human]"),
+            "{detail}"
+        );
     }
 
     #[test]
@@ -487,11 +699,16 @@ mod tests {
             write(&root, "db/late.sql", "select 1\n");
             assert_eq!(verdict(&root, &task, true).0, wanted, "{level}");
             if wanted == "pass" {
-                assert!(verdict(&root, &task, false).1.contains("`orders` covers the level `integration`"));
+                assert!(verdict(&root, &task, false)
+                    .1
+                    .contains("`orders` covers the level `integration`"));
                 // Edited after the run: that pass was about another tree.
                 write(&root, "db/late.sql", "select 2\n");
                 let (status, detail) = verdict(&root, &task, false);
-                assert!(status == "fail" && detail.contains("`orders` has not passed on this tree"), "{detail}");
+                assert!(
+                    status == "fail" && detail.contains("`orders` has not passed on this tree"),
+                    "{detail}"
+                );
                 write(&root, "red", "");
                 assert_eq!(verdict(&root, &task, true).0, "fail");
             }
@@ -503,10 +720,15 @@ mod tests {
         let elsewhere = item("orders", "integration", "true").replace("db/**", "api/**");
         let (_home, root, task) = query("level-when-", &elsewhere);
         write(&root, "db/late.sql", "select 1\n");
-        assert!(verdict(&root, &task, true).1.contains("the `when` of `orders` leaves it out"));
+        assert!(verdict(&root, &task, true)
+            .1
+            .contains("the `when` of `orders` leaves it out"));
         let mut results = tasks::evaluate(&root, &task, true).unwrap();
         hold_to_level(ITEM, "integ", None, &mut results);
-        assert!(results.iter().any(|item| item.id == ITEM && item.detail.contains("`integ` in [risk.high] is no test level")));
+        assert!(results.iter().any(|item| item.id == ITEM
+            && item
+                .detail
+                .contains("`integ` in [risk.high] is no test level")));
     }
 
     #[test]
@@ -515,7 +737,9 @@ mod tests {
         let project = Project::new(&root);
         write(&root, "src/app.rs", "two\n");
         // Less is the human's word.
-        let error = set_depth(&mut task, &project, "light", "").unwrap_err().to_string();
+        let error = set_depth(&mut task, &project, "light", "")
+            .unwrap_err()
+            .to_string();
         assert!(error.contains("the human's word"), "{error}");
         set_depth(&mut task, &project, "light", "M-1").unwrap();
         assert_eq!(checked(&root, &log, &task), said("links", "pass", ""));
@@ -523,7 +747,10 @@ mod tests {
         assert!(set_depth(&mut task, &project, "deep", "").is_err());
         assert!(set_depth(&mut task, &project, "auto", "").is_err());
         write(&root, "payments/charge.rs", "two\n");
-        assert_eq!(checked(&root, &log, &task), said("gate e2e refund", "pass", "pass"));
+        assert_eq!(
+            checked(&root, &log, &task),
+            said("gate e2e refund", "pass", "pass")
+        );
         testutil::git(&root, &["git", "checkout", "-q", "--", "."]);
         // More is anybody's, and an agent takes back only its own.
         set_depth(&mut task, &project, "auto", "M-2").unwrap();
@@ -531,13 +758,22 @@ mod tests {
         set_depth(&mut task, &project, "full", "").unwrap();
         assert_eq!(checked(&root, &log, &task), said("gate", "pass", ""));
         set_depth(&mut task, &project, "auto", "").unwrap();
-        assert_eq!(checked(&root, &log, &task), said("", "pass", ""), "the gate passed on this very tree");
+        assert_eq!(
+            checked(&root, &log, &task),
+            said("", "pass", ""),
+            "the gate passed on this very tree"
+        );
         write(&root, "docs/a.md", "more\n");
         assert_eq!(checked(&root, &log, &task), said("links", "pass", ""));
         set_depth(&mut task, &project, "deep", "M-3").unwrap();
         write(&root, "docs/a.md", "three\n");
-        assert_eq!(checked(&root, &log, &task), said("gate e2e refund", "pass", "pass"));
-        let error = set_depth(&mut task, &project, "full", "").unwrap_err().to_string();
+        assert_eq!(
+            checked(&root, &log, &task),
+            said("gate e2e refund", "pass", "pass")
+        );
+        let error = set_depth(&mut task, &project, "full", "")
+            .unwrap_err()
+            .to_string();
         assert!(error.contains("--from M-n"), "{error}");
     }
 
@@ -558,13 +794,25 @@ mod tests {
         let (_home, root, log, task) = world("risk-contract-");
         contract::review(&Project::new(&root), "", "").unwrap();
         let toml = std::fs::read_to_string(root.join(".harness/project.toml")).unwrap();
-        write(&root, ".harness/project.toml", &toml.replace("\"docs/**\"", "\"**\"").replace("payments/**", "pay/**"));
+        write(
+            &root,
+            ".harness/project.toml",
+            &toml
+                .replace("\"docs/**\"", "\"**\"")
+                .replace("payments/**", "pay/**"),
+        );
         write(&root, "payments/charge.rs", "two\n");
         let asked = contract::dispute(&Project::new(&root));
         assert_eq!(asked.len(), 2, "{asked:?}");
         assert!(asked[0].contains("instead of the gate"), "{asked:?}");
-        assert!(asked[1].contains("high-risk path `payments/**` removed"), "{asked:?}");
-        assert_eq!(checked(&root, &log, &task), said("gate e2e refund", "pass", "pass"));
+        assert!(
+            asked[1].contains("high-risk path `payments/**` removed"),
+            "{asked:?}"
+        );
+        assert_eq!(
+            checked(&root, &log, &task),
+            said("gate e2e refund", "pass", "pass")
+        );
     }
 
     #[test]
@@ -578,11 +826,24 @@ mod tests {
         };
         let floor = "path = \"db/**\"\nlevel = \"integration\"";
         assert!(toml.contains(floor));
-        assert!(asked(toml.replace(floor, "path = \"db/**\"\nlevel = \"unit\""))[0].contains("lowered from `integration` to `unit`"));
-        assert!(asked(toml.replace(floor, "path = \"db/**\"\nrun = \"true\""))[0].contains("at the level `integration` any more"));
-        assert_eq!(asked(toml.replace(floor, "path = \"db/**\"\nlevel = \"e2e\"")), Vec::<String>::new(), "more applies at once");
+        assert!(
+            asked(toml.replace(floor, "path = \"db/**\"\nlevel = \"unit\""))[0]
+                .contains("lowered from `integration` to `unit`")
+        );
+        assert!(
+            asked(toml.replace(floor, "path = \"db/**\"\nrun = \"true\""))[0]
+                .contains("at the level `integration` any more")
+        );
+        assert_eq!(
+            asked(toml.replace(floor, "path = \"db/**\"\nlevel = \"e2e\"")),
+            Vec::<String>::new(),
+            "more applies at once"
+        );
         // The unit test under another name does not pass for an integration test meanwhile.
-        assert!(asked(toml.replace("level = \"unit\"", "level = \"integration\""))[0].contains("`unit` changed its test level (`unit` -> `integration`)"));
+        assert!(
+            asked(toml.replace("level = \"unit\"", "level = \"integration\""))[0]
+                .contains("`unit` changed its test level (`unit` -> `integration`)")
+        );
         write(&root, "db/late.sql", "select 1\n");
         assert_eq!(verdict(&root, &task, true).0, "fail");
     }
@@ -593,11 +854,18 @@ mod tests {
         write(&root, "e2e.sh", "exit 1\n");
         let toml = std::fs::read_to_string(root.join(".harness/project.toml")).unwrap();
         let at = toml.rfind("run = ").unwrap();
-        write(&root, ".harness/project.toml", &format!("{}run = \"sh e2e.sh\"\n", &toml[..at]));
+        write(
+            &root,
+            ".harness/project.toml",
+            &format!("{}run = \"sh e2e.sh\"\n", &toml[..at]),
+        );
         commit(&root);
-        let task = tasks::create(&root, None, "Next", "", "", None, true, &[], &[], &[], None).unwrap();
+        let task =
+            tasks::create(&root, None, "Next", "", "", None, true, &[], &[], &[], None).unwrap();
         write(&root, "e2e.sh", "exit 0\n");
-        let found = crate::loosened::found(&root, &task).unwrap().expect("a loosened check");
+        let found = crate::loosened::found(&root, &task)
+            .unwrap()
+            .expect("a loosened check");
         assert!(found.ask().contains("e2e.sh changed"), "{}", found.ask());
     }
 }

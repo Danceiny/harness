@@ -297,10 +297,7 @@ impl GradeProfile {
 pub enum KeepTarget {
     CraftPlaybook,
     StackPack { stack: String },
-    DomainPack {
-        domain: String,
-        scope: DomainScope,
-    },
+    DomainPack { domain: String, scope: DomainScope },
     SiteTool,
 }
 
@@ -308,12 +305,7 @@ pub enum KeepTarget {
 ///
 /// Domain keeps default to [`DomainScope::Custom`] when `scope` is empty — promotion
 /// to shared is a later, evidence-backed step.
-pub fn route_keep(
-    kind: SkillKind,
-    stack: &str,
-    domain: &str,
-    scope: &str,
-) -> Result<KeepTarget> {
+pub fn route_keep(kind: SkillKind, stack: &str, domain: &str, scope: &str) -> Result<KeepTarget> {
     match kind {
         SkillKind::Craft => Ok(KeepTarget::CraftPlaybook),
         SkillKind::Stack => {
@@ -339,7 +331,11 @@ pub fn route_keep(
 }
 
 /// Criteria checklist text for promoting custom → shared (no auto-promote).
-pub fn shared_promotion_gate(noun_strip_ok: bool, second_witness: bool, falsifier: bool) -> Result<()> {
+pub fn shared_promotion_gate(
+    noun_strip_ok: bool,
+    second_witness: bool,
+    falsifier: bool,
+) -> Result<()> {
     if noun_strip_ok && second_witness && falsifier {
         return Ok(());
     }
@@ -353,10 +349,7 @@ pub fn shared_promotion_gate(noun_strip_ok: bool, second_witness: bool, falsifie
     if !falsifier {
         missing.push("falsifier (what would prove the shared rule wrong)");
     }
-    bail!(
-        "refuse promote custom→shared until: {}",
-        missing.join("; ")
-    )
+    bail!("refuse promote custom→shared until: {}", missing.join("; "))
 }
 
 /// Refuse a keep that would smuggle the wrong kind into a craft playbook path.
@@ -387,10 +380,7 @@ pub fn brief_problem_identify_line() -> &'static str {
 }
 
 /// Suggested loads shown in the brief (names only; discovery is project-side).
-pub fn brief_skill_hints(
-    domains: &[String],
-    stacks: &[String],
-) -> String {
+pub fn brief_skill_hints(domains: &[String], stacks: &[String]) -> String {
     let mut parts = vec!["craft: harness playbooks (`harness playbook`)".to_string()];
     if !stacks.is_empty() {
         parts.push(format!("stack packs: {}", stacks.join(", ")));
@@ -408,7 +398,8 @@ mod tests {
 
     #[test]
     fn a_ladder_written_before_p10_keeps_its_names_and_gains_the_new_one() {
-        let ladder: Ladder = toml::from_str("platform = \"L9\"\n[aliases]\nplatform = \"\"\n").unwrap();
+        let ladder: Ladder =
+            toml::from_str("platform = \"L9\"\n[aliases]\nplatform = \"\"\n").unwrap();
         assert_eq!(ladder.format_grade(Layer::Platform), "L9");
         assert_eq!(ladder.format_grade(Layer::Company), "P10 (4-1)");
     }
@@ -440,7 +431,10 @@ mod tests {
         assert_eq!(Layer::parse("4-1").unwrap(), Layer::Company);
         for layer in crate::tasks::LAYERS {
             let known = Layer::parse(layer).unwrap();
-            assert_eq!((known.as_str(), known.default_label()), (layer, crate::tasks::layer_code(layer)));
+            assert_eq!(
+                (known.as_str(), known.default_label()),
+                (layer, crate::tasks::layer_code(layer))
+            );
         }
     }
 
@@ -487,7 +481,10 @@ mod tests {
     #[test]
     fn domain_scope_rejects_general_word() {
         assert!(DomainScope::parse("general").is_err());
-        assert_eq!(DomainScope::parse("customized").unwrap(), DomainScope::Custom);
+        assert_eq!(
+            DomainScope::parse("customized").unwrap(),
+            DomainScope::Custom
+        );
         assert_eq!(DomainScope::parse("industry").unwrap(), DomainScope::Shared);
     }
 

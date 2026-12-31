@@ -203,6 +203,16 @@ runs again only when a file it reads differs from the tree it last passed on. `h
 `harness dod check` and `harness done` all decide this way. The comparison is by content, not against a branch.
 
 - A changed file that no part reads runs the whole command. So does a change that touches every part.
+- The output of `harness verify` names which parts ran, with the changed files each reads, and which parts
+  stood on an earlier pass. When it runs the whole command instead, it says why: no part has passed in
+  this checkout yet (a fresh worktree starts with no receipts), the tree or declared inputs could not be
+  read, the change touches every part or a path no part reads, a part runs the whole command itself, a
+  contract change the human has not accepted yet (the whole gate runs under the terms in force, never a
+  part under a pending one), or `--whole` was asked for. A project that declares no parts keeps the output
+  it had before.
+- `harness verify --part ID` prints as a development `check`, and a development pass never counts as a
+  verification receipt for `harness verify`, `harness dod check` or `harness done`. `harness init` and
+  `make docs-check`-style entries stay valid only for what they are: a fast local check.
 - `reads` must name everything that can change the part's answer, shared code and fixtures too. harness cannot
   check that. Start from `**` and leave out with `!` what you know does not matter.
 - Files git ignores, and tools outside the repository, are not seen (a mounted
@@ -576,7 +586,9 @@ tasks out of the reply. A host that sends neither a prompt nor an answer keeps t
 claim of an outcome. An item may stay only when its line cites a blocked task (`harness task block --reason
 "…" --need "…" --why-human "…" --ask <id>`, after `harness ask add` and `harness ask send`) or a pending
 request. The same wording of a claim is refused once for missing evidence; the later ones
-are counted for the record.
+are counted for the record. When the human pauses the task (with `harness task pause`, or by triaging
+their message `--kind stop`), the session that was working on it is not challenged: the pause records
+that session on the task, so its next replies pass while another session's list is still challenged.
 
 When the current message is tied to an active task in another worktree of this repository,
 use that task ID for the follow-up check in the reporting checkout. The first refusal remembers
@@ -859,7 +871,23 @@ harness lane limit 1                    # fewer at once from now on
   `harness lane drop` gives up a lane that is not finished, by the same rule. Files git ignores go with a worktree.
 - **In a worktree you made.** `--worktree <path>` works in one that exists, and never removes it.
 
-When the front session runs inside Orca, Orca makes the worktree and shows the lane in a terminal
+**LayerFS for parallel lanes.** The default for new lanes is `auto`. A batch of four or more tasks, or a fourth live lane from this checkout, prefers a host mount. A named worktree or an existing lane takes precedence. With no matching local pin, or if the baseline cannot be read, new lanes use the usual Git path. A failure after starting a fork stops that task and reports its ownership record. Check it before retrying.
+
+Prepare a trusted, host-compatible directory containing only ignored `node_modules` or `target` directories for this revision. Keep credentials and the checkout out. With LayerFS 2.0.1 on PATH and a private local store named `dev`, run the following from the repository. Use a fresh project name for each baseline.
+
+```sh
+layerfs project init dev/warm1 /absolute/path/to/reviewed-seed --json
+# Replace COMMIT with the full LayerFS commit printed above.
+git config --local harness.layerfsBase "$(git rev-parse HEAD) dev/warm1 COMMIT"
+```
+
+Set `HARNESS_LANE_BACKEND=git` to bypass mounts, or `HARNESS_LANE_BACKEND=layerfs` to require one even for a single new lane. Rebuild and pin after a Git revision, toolchain or ABI change. The pin checks commit IDs, not the ABI.
+
+Each fork gets a locked Git worktree at `work`. Claude Code and Codex run there. Orca targets that exact path and falls back to a background worker if it cannot open the terminal. This does not change worktrees started directly by other apps.
+
+Commit often. An interrupted backend can lose uncommitted writes. Unlike ordinary worktrees, these mounts survive lane drop and GC. Inspect the external `owner.json` and the workspace list, confirm no workers or clients remain, and save ignored files before cleanup. From the front checkout unlock and remove the clean linked worktree with Git, then retire the matching host workspace and branch with LayerFS. Never discard an unidentified workspace. Include the store and retained mounts when budgeting disk.
+
+For ordinary Git lanes, when the front session runs inside Orca, Orca makes the worktree and shows the lane in a terminal
 ([integrations](integrations.md#orca-and-cc-switch--coexist)).
 
 **Liveness, takeover after confirmed exit, alerts.** A lane that died or went quiet is only shown as
@@ -1110,6 +1138,12 @@ harness gc --task T-20260301-load-test      # stop and remove what that task hol
 harness gc                                  # everything expired or orphaned, plus evidence past retention
 ```
 
+**Releasing the checkout you work in.** If you registered an open task's own worktree by hand without a
+cleanup command, use `harness lease release <id>` before finishing the task. When the tree is clean and a
+remote-tracking branch or tag contains HEAD, only the lease is removed. The checkout stays for the task's
+final checks, even with submodules. Retire it separately. Extra worktrees still go through Git's normal removal
+and stay leased if Git refuses.
+
 **Hooks register what they can prove.** After each command, and when a turn ends, harness registers what the
 session left running, for the task in hand, and tells the agent after the command that did it:
 
@@ -1132,8 +1166,13 @@ it made no worktree (`fatal: …`), or Claude Code says that the command failed.
 **The end of the session gives them back.** The hook starts `harness gc --auto` in the background: it also takes
 processes, containers and worktrees you registered whose time ran out or whose task closed. When a session crashed, its agent
 process is gone, and the next hook of any session does the same. A container is removed with what was written
-inside it. A worktree stays while it has uncommitted changes, a commit no branch holds, or an open task or a process working in
-it; `harness lease list` says why, and it is tried again after an hour. A new file nobody has added counts as such a
+inside it. A worktree stays while it has uncommitted changes, a commit no branch holds, a git lock with a reason, submodule
+work or history that would be lost with it, or an open task or a process working in it; `harness lease list` says
+why, and it is tried again after an hour. A leftover lock — none given, or git's own `initializing` once the tree
+is formed — is unlocked and the same checks run. A clean tree that holds submodules is then removed; git refuses
+that without `--force`, and harness uses `--force` only after those checks, never to override a lock that names a
+reason. The removal is asked of the worktree's own repository, so a recorded root that is gone or that named a
+parent checkout cannot keep it. A new file nobody has added counts as such a
 change, also where your git is set not to show those (`status.showUntrackedFiles = no`). **Content the repository told git to ignore does
 not hold a worktree back, and goes with it**: a `target/`, a `node_modules/` or a `.env` that `.gitignore` names is
 removed along with the rest, and the release says how many such paths went (`worktree removed (2.0 KB, with 1 path git
@@ -1171,9 +1210,12 @@ The `leases` item keeps a task open while it still holds something you registere
 than a favour.
 
 **What no lease covers.** `harness gc` also reads the worktree list of the checkout it stands in and names every
-worktree outside every lease — what it holds, and, when its directory is gone, that `git worktree prune` clears the
-record. It names them and stops: a worktree harness did not register may be another session's checkout, or the one you
-are in. Everything else nobody leased — a process, a container, a scratch tree — it still cannot see, and says so.
+worktree outside every lease — what it holds, when it is locked and why (a lock with a reason is shown as
+`locked: <reason>`; a bare lock as `locked, with no reason recorded`), and, when its directory is gone, that
+`git worktree prune` clears the record. It names them and stops: a worktree harness did not register may be another
+session's checkout, or the one you are in, and a lock on one is somebody's decision. Release the lock
+(`git worktree unlock <path>`) and register the worktree with `harness lease add worktree <path>` to let `gc` give it
+back. Everything else nobody leased — a process, a container, a scratch tree — it still cannot see, and says so.
 
 A lease belongs to the task, the checkout (`root`) and — with `--env` — the environment it serves. A dev
 server on `:8080` in `dev` and one on `:8080` in `staging` are two leases, not one; a browser profile

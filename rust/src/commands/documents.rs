@@ -53,18 +53,37 @@ pub fn cmd_playbook(args: &Args) -> Result<i32> {
             say("Your own, and what others passed on to you:");
         }
         for page in &own {
-            let from = if page.giver().is_empty() { String::new() } else { format!(" (from {})", page.giver()) };
+            let from = if page.giver().is_empty() {
+                String::new()
+            } else {
+                format!(" (from {})", page.giver())
+            };
             list(&page.name, &format!("{}{from}", page.title), &page.when);
         }
         return Ok(EXIT_OK);
     }
     // The engineer's own first: a later harness may ship a page of the same name.
-    let mut names: Vec<&str> = own.iter().map(|page| page.name.as_str()).chain(found.iter().map(|(name, _)| name.as_str())).collect();
+    let mut names: Vec<&str> = own
+        .iter()
+        .map(|page| page.name.as_str())
+        .chain(found.iter().map(|(name, _)| name.as_str()))
+        .collect();
     names.sort_unstable();
     names.dedup();
-    let exact: Vec<&str> = names.iter().copied().filter(|name| *name == wanted).collect();
-    let matches: Vec<&str> =
-        if exact.is_empty() { names.iter().copied().filter(|name| name.contains(wanted.as_str())).collect() } else { exact };
+    let exact: Vec<&str> = names
+        .iter()
+        .copied()
+        .filter(|name| *name == wanted)
+        .collect();
+    let matches: Vec<&str> = if exact.is_empty() {
+        names
+            .iter()
+            .copied()
+            .filter(|name| name.contains(wanted.as_str()))
+            .collect()
+    } else {
+        exact
+    };
     if matches.len() != 1 {
         bail!("no playbook {} (have: {})", repr(&wanted), names.join(", "));
     }
@@ -76,16 +95,24 @@ pub fn cmd_playbook(args: &Args) -> Result<i32> {
         say(&page.text);
         return Ok(EXIT_OK);
     }
-    let text = found.iter().find(|(name, _)| name == matches[0]).map(|(_, text)| *text).unwrap_or_default();
+    let text = found
+        .iter()
+        .find(|(name, _)| name == matches[0])
+        .map(|(_, text)| *text)
+        .unwrap_or_default();
     say(front_matter(text).1.trim_end_matches('\n'));
     Ok(EXIT_OK)
 }
 
 pub fn cmd_playbook_add(args: &Args) -> Result<i32> {
     let file = paths::expand_user(args.opt("file"));
-    let text = std::fs::read_to_string(&file).map_err(|error| crate::util::HarnessError::new(format!("{}: {error}", file.display())))?;
+    let text = std::fs::read_to_string(&file)
+        .map_err(|error| crate::util::HarnessError::new(format!("{}: {error}", file.display())))?;
     let page = methods::add(&args.first(""), &text, args.opt("title"), args.opt("when"))?;
-    say(&format!("Kept as {}: `harness playbook {}`. It is listed with when to load it.", page.name, page.name));
+    say(&format!(
+        "Kept as {}: `harness playbook {}`. It is listed with when to load it.",
+        page.name, page.name
+    ));
     Ok(EXIT_OK)
 }
 
@@ -257,7 +284,8 @@ mod tests {
         let listing = out_of(&cell);
         for (name, text) in documents(data::PLAYBOOKS) {
             assert!(
-                listing.contains(&format!("\n  {name:<24} ")) || listing.starts_with(&format!("  {name:<24} ")),
+                listing.contains(&format!("\n  {name:<24} "))
+                    || listing.starts_with(&format!("  {name:<24} ")),
                 "{name} is listed: {listing}"
             );
             let (result, cell) = {
@@ -318,7 +346,10 @@ mod tests {
         result.unwrap();
         let listing = out_of(&cell);
         for (name, text) in documents(data::TEMPLATES) {
-            assert!(listing.contains(&format!("  {name:<14} ")), "{name}: {listing}");
+            assert!(
+                listing.contains(&format!("  {name:<14} ")),
+                "{name}: {listing}"
+            );
             let (cell, held) = capture();
             let result = cmd_template(&Args {
                 positionals: vec![name.clone()],

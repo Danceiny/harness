@@ -124,9 +124,9 @@ harness [-C <dir>] [--project <id>] <command> [<args>]
 
 | 命令 | 做什么 |
 |---|---|
-| `harness verify` | 运行项目验证门禁，记录为证据。声明了 `[[gates.part]]` 时只运行所读文件有变化的部分；`--whole` 全部运行。开发时用 `--part ID` 单独检查一个已声明的部分，这项结果不能抵扣门禁。`[[gates.input]]` 和脏子模块扩展缓存键；同一键的第二个进程加入运行；`live = true` 的部分总是运行。`--workspace <sandbox>:<name>` 在挂载处验证一个 [LayerFS Commit](integrations.zh-CN.md#验证一个-commit本机或-sandbox)；`--publishable` 还检查验证过的内容能否进入 main（[LayerFS Commit](integrations.zh-CN.md#发布前检查) 或 [git 推送](authorization.zh-CN.md#推送到受保护分支)），并给出命令。门禁占用一个整机重型槽位和一个位置槽位。本次运行期间写入、匹配 `project.toml` 中 `[evidence] artifacts` 的文件会随记录保留 |
+| `harness verify` | 运行项目验证门禁，记录为证据。声明了 `[[gates.part]]` 时只运行所读文件有变化的部分；`--whole` 全部运行。输出会写明运行了哪些部分、哪些沿用之前的通过记录及原因；改为运行整条门禁时会点名原因（当前检出尚无通过记录、未知路径、待确认的契约变更、混合部分、显式 `--whole`）。开发时用 `--part ID` 单独检查一个已声明的部分，显示为 `check`，结果不能抵扣门禁。`[[gates.input]]` 和脏子模块扩展缓存键；同一键的第二个进程加入运行；`live = true` 的部分总是运行。人尚未接受的契约变更按仍然生效的条款运行整条门禁。`--workspace <sandbox>:<name>` 在挂载处验证一个 [LayerFS Commit](integrations.zh-CN.md#验证一个-commit本机或-sandbox)；`--publishable` 还检查验证过的内容能否进入 main（[LayerFS Commit](integrations.zh-CN.md#发布前检查) 或 [git 推送](authorization.zh-CN.md#推送到受保护分支)），并给出命令。门禁占用一个整机重型槽位和一个位置槽位。本次运行期间写入、匹配 `project.toml` 中 `[evidence] artifacts` 的文件会随记录保留 |
 | `harness queue status` | 显示本位置的门禁槽位：持有者、等待者、pid 和进程组 |
-| `harness queue run` | 在整机重型槽位和位置门禁槽位里运行重命令：`harness queue run -- <command>` |
+| `harness queue run` | 在整机重型槽位和位置门禁槽位里运行重命令：`harness queue run -- <command>`。按 Ctrl-C，或对 `harness queue status` 显示的 pid 执行 `kill`，命令会一起停下并放出槽位 |
 | `harness prove` | 运行任意命令并保留输出作为证据：`harness prove -- <command>` |
 | `harness evidence list` | 手上项目的最近运行（`--json`）：工作目录所在仓库、`--project <id>` 或当前项目；`--all` 跨所有项目。在仓库外且没有当前项目时说明情况并以 0 退出 |
 | `harness chain` | 画出交接里的调用链连同它停下来的地方，并核对时间、重试和形状（有问题时以 2 退出）；`--from <file.py>:<函数>` 从 Python 代码起草表格，含强弱；`--against <file.py>:<函数>` 指出代码和表格不一致的地方 → [调用链](configuration.zh-CN.md) |
@@ -163,7 +163,7 @@ harness [-C <dir>] [--project <id>] <command> [<args>]
 
 用 `harness dod add "<item>" --signer "<谁>"`（或 `harness task new … --dod "<item>" --signer "<谁>"`）建的验收项由那个人关闭：在 Agent 会话里，`harness dod attest`、`harness dod waive` 和 `harness dod rm` 对它都会拒绝并说明该找谁，因此没有他们，`harness done` 关不掉任务。项目的 `[[dod.item]]` 也可以写 `signer = "<谁>"`（带不带 `run` 都行），它的签收记录保存在任务上，由人在自己的终端或已登记渠道运行 `harness dod attest <项 id> --evidence "…"`。他们从自己的终端或已登记的聊天桥签收，记录保留被当作他们的身份、渠道、时间、所看内容的版本（项的文字以及评审文件的快照摘要）和提交；内容变化或签收之后的提交都会让它失效。这能证明和不能证明什么，见[授权](authorization.zh-CN.md#它拦不住什么)。
 
-用 `harness prove --jobs 2 --check 'make lint' --check 'make test'` 一起跑独立检查。只组合能在同一工作目录互不干扰的 shell 命令。默认串行，最多八路。每项单独计时（`--timeout` 以分钟计），各有证据编号和日志，可用 `harness evidence show <id> --log` 阅读。某项失败后其余项照跑。回执按命令顺序列出，退出码取这个顺序里的首个非零值。需要实时输出、`--artifact` 或 `--on-read` 时用单命令形式。
+用 `harness prove --jobs 2 --check 'make lint' --check 'make test'` 一起跑独立检查。只组合能在同一工作目录互不干扰的 shell 命令。默认串行，最多八路。每项单独计时（`--timeout` 以分钟计），各有证据编号和日志，可用 `harness evidence show <id> --log` 阅读。超时的检查会连同它启动的一切一起停下，按 Ctrl-C 则全部停下。某项失败后其余项照跑。回执按命令顺序列出，退出码取这个顺序里的首个非零值。需要实时输出、`--artifact` 或 `--on-read` 时用单命令形式。
 
 `harness prove --on-read hw='cat /sys/…/revision' --on env=staging -- <command>` 记录提交之外这次运行测的是什么：命令读出的值（`--on-read`，连同命令一起保留），或你声明的值（`--on`，记为声明）。用 `harness dod add "<断言>" --on hw=B` 建的检查项，只有记录了 `hw=B` 的通过运行才能证明它。
 
@@ -214,6 +214,7 @@ harness [-C <dir>] [--project <id>] <command> [<args>]
 | `harness route` | 哪个模型层级做什么 |
 | `harness delegate` | 把一件有边界的工作作为工单交给某个层级 |
 | `harness drive` | 把无头 Agent 约束在任务上，直到完成、阻塞或预算耗尽 |
+| `harness schedule` | 同一工程师跨项目的去重任务清单：`ready`、带等待原因的 `waiting`、损坏记录进 `gaps`，暂停任务绝不列为就绪。`--passes`/`--slots` 追加容量与选中项，`--once`/`--watch`/`--stop` 控制派工 → [全局调度](global-scheduler.zh-CN.md#跨项目统一任务清单) |
 | `harness lane start` | 在后台做任务，每个任务一个工作树；超出上限的排队。`--worktree <path>` 使用已有的工作树 → [通道](concepts.zh-CN.md#通道同时在后台做几个任务) |
 | `harness lane list` | 按任务记录和检查结果列出每条通道的状态；默认是手上项目（`--project <id>`，或在仓库外时的当前项目），`--all` 列出所有检出；`--json` |
 | `harness lane wait` | 有通道需要汇报时返回 |
@@ -352,7 +353,7 @@ harness [-C <dir>] [--project <id>] <command> [<args>]
 | `harness lease add` | 登记任务启动的进程、路径、容器或工作树；`--env <name>` 记录它服务的环境（同一端口或 profile 名在不同环境里不是同一个东西） |
 | `harness lease list` | 当前持有什么 |
 | `harness lease release` | 立即归还一个 |
-| `harness gc` | 归还过期租约、已关闭任务的租约以及超过保留期的证据和原文随之删除的会话记录，删除[写到一半被终止](concepts.zh-CN.md#租约与回收)留下的文件，说明[归还了多少磁盘、内存和处理器](concepts.zh-CN.md#租约与回收)，并点名（但不碰）本检出里没有租约覆盖的 git 工作树；`--dry-run`；`--all` 处理所有项目，不加只处理本项目。`--auto` 是 hook 运行的方式：只处理无需请求就已到期的，且不点名任何东西 |
+| `harness gc` | 归还过期租约、已关闭任务的租约以及超过保留期的证据和原文随之删除的会话记录，删除[写到一半被终止](concepts.zh-CN.md#租约与回收)留下的文件，说明[归还了多少磁盘、内存和处理器](concepts.zh-CN.md#租约与回收)，并点名（但不碰）本检出里没有租约覆盖的 git 工作树；`--dry-run`；`--all` 处理所有项目，不加只处理本项目。`--auto` 是 hook 运行的方式：只处理无需请求就已到期的，且不点名任何东西。带租约、含已初始化子模块或带无原因裸 git 锁的工作树，只要干净就归还；脏子模块和带原因的锁会保留并在输出里说明（→ [租约与回收](concepts.zh-CN.md#租约与回收)） |
 | `harness resource status` | 以 JSON 显示主机容量、压力、活跃命令持有者、优先级与等待队列 |
 | `harness resource run` | 在共享槽位中运行前台命令：`--priority interactive\|normal\|low`、`--interactive`、`--parent <id>`、`--task <id>`、`--adaptive`；见[主机资源管理](host-resources.zh-CN.md#使用-p1-2压力优先级与父预算) |
 | `harness resource disk` | 统计托管临时目录和可选路径（KiB）；只有 `--apply` 会删除闲置的托管临时目录 |

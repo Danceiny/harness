@@ -25,7 +25,16 @@ pub const HEADING: &str = "## Call chain";
 pub const ITEM: &str = "chain";
 pub const TEXT: &str = "A change on a request path carries its call chain in the handoff";
 
-pub const COLUMNS: [&str; 8] = ["hop", "from → to", "group", "strength", "timeout", "retries", "on failure", "basis"];
+pub const COLUMNS: [&str; 8] = [
+    "hop",
+    "from → to",
+    "group",
+    "strength",
+    "timeout",
+    "retries",
+    "on failure",
+    "basis",
+];
 /// The columns every hop has to fill: the group is only for hops made at the same time.
 const NEEDED: std::ops::Range<usize> = 3..8;
 
@@ -125,8 +134,13 @@ pub struct Verdict {
 }
 
 fn open(cell: &str) -> bool {
-    let bare = cell.trim_matches(|c: char| !c.is_alphanumeric()).to_lowercase();
-    matches!(bare.as_str(), "" | "unknown" | "tbd" | "todo" | "未知" | "待定")
+    let bare = cell
+        .trim_matches(|c: char| !c.is_alphanumeric())
+        .to_lowercase();
+    matches!(
+        bare.as_str(),
+        "" | "unknown" | "tbd" | "todo" | "未知" | "待定"
+    )
 }
 
 /// `unknown: who knows, or how to find out`.
@@ -136,7 +150,10 @@ fn unknown(cell: &str) -> bool {
 }
 
 fn is_none(cell: &str) -> bool {
-    matches!(cell.trim().to_lowercase().as_str(), "none" | "no" | "无" | "没有")
+    matches!(
+        cell.trim().to_lowercase().as_str(),
+        "none" | "no" | "无" | "没有"
+    )
 }
 
 /// Milliseconds. `None` when the text is no duration.
@@ -148,7 +165,10 @@ fn duration(cell: &str) -> Option<Amount> {
     if unknown(cell) {
         return Some(Amount::Unknown);
     }
-    let time = TIME.get_or_init(|| Regex::new(r"(?i)^(\d+(?:\.\d+)?)\s*(ms|s|sec|m|min|h|毫秒|秒|分钟|小时)\b").expect("durations"));
+    let time = TIME.get_or_init(|| {
+        Regex::new(r"(?i)^(\d+(?:\.\d+)?)\s*(ms|s|sec|m|min|h|毫秒|秒|分钟|小时)\b")
+            .expect("durations")
+    });
     let found = time.captures(cell.trim())?;
     let unit = match found[2].to_lowercase().as_str() {
         "ms" | "毫秒" => 1.0,
@@ -170,7 +190,9 @@ fn said(ms: f64) -> String {
 /// The chains written under [`HEADING`], in every section of that name.
 pub fn parse(text: &str) -> Vec<Chain> {
     static ENTRY: OnceLock<Regex> = OnceLock::new();
-    let entry = ENTRY.get_or_init(|| Regex::new(r"(?i)^entry:\s*(.*?)(?:[,;]\s*limit:?\s+(.+?))?\s*$").expect("entry lines"));
+    let entry = ENTRY.get_or_init(|| {
+        Regex::new(r"(?i)^entry:\s*(.*?)(?:[,;]\s*limit:?\s+(.+?))?\s*$").expect("entry lines")
+    });
     let mut chains: Vec<Chain> = Vec::new();
     let mut inside = false;
     for line in text.lines().map(str::trim) {
@@ -182,11 +204,26 @@ pub fn parse(text: &str) -> Vec<Chain> {
             continue;
         }
         if let Some(found) = entry.captures(line) {
-            let part = |at: usize| found.get(at).map(|part| part.as_str().to_string()).unwrap_or_default();
-            chains.push(Chain { entry: part(1), limit: part(2), hops: Vec::new(), stays: false, gaps: Vec::new() });
+            let part = |at: usize| {
+                found
+                    .get(at)
+                    .map(|part| part.as_str().to_string())
+                    .unwrap_or_default()
+            };
+            chains.push(Chain {
+                entry: part(1),
+                limit: part(2),
+                hops: Vec::new(),
+                stays: false,
+                gaps: Vec::new(),
+            });
             continue;
         }
-        if line.to_lowercase().strip_prefix("no hops:").is_some_and(|why| !open(why)) {
+        if line
+            .to_lowercase()
+            .strip_prefix("no hops:")
+            .is_some_and(|why| !open(why))
+        {
             if let Some(chain) = chains.last_mut() {
                 chain.stays = true;
             }
@@ -195,29 +232,57 @@ pub fn parse(text: &str) -> Vec<Chain> {
         // `Not followed: <what> — <who knows>`: where the chain stops, carried in the table's own
         // section so that the next reader sees the hole and not a chain that looks whole.
         let lowered = line.to_lowercase();
-        if let Some(rest) = GAPS.iter().find_map(|mark| lowered.find(mark).filter(|at| *at == 0).map(|at| &line[at + mark.len()..])) {
+        if let Some(rest) = GAPS.iter().find_map(|mark| {
+            lowered
+                .find(mark)
+                .filter(|at| *at == 0)
+                .map(|at| &line[at + mark.len()..])
+        }) {
             // A dash and nothing else: `file.py:21` and `unknown: who` both hold colons.
             let (what, reason) = ["—", "--", "–"]
                 .iter()
                 .find_map(|mark| rest.split_once(mark))
                 .unwrap_or((rest, ""));
             if let Some(chain) = chains.last_mut() {
-                chain.gaps.push(Gap { what: what.trim().trim_matches('`').to_string(), reason: reason.trim().to_string() });
+                chain.gaps.push(Gap {
+                    what: what.trim().trim_matches('`').to_string(),
+                    reason: reason.trim().to_string(),
+                });
             }
             continue;
         }
-        let Some(inner) = line.strip_prefix('|') else { continue };
+        let Some(inner) = line.strip_prefix('|') else {
+            continue;
+        };
         let inner = inner.strip_suffix('|').unwrap_or(inner);
-        let cells: Vec<String> = inner.split('|').map(|cell| cell.trim().trim_matches('`').to_string()).collect();
-        let rule = cells.iter().all(|cell| cell.chars().all(|c| matches!(c, '-' | ':')));
+        let cells: Vec<String> = inner
+            .split('|')
+            .map(|cell| cell.trim().trim_matches('`').to_string())
+            .collect();
+        let rule = cells
+            .iter()
+            .all(|cell| cell.chars().all(|c| matches!(c, '-' | ':')));
         if rule || cells[0].eq_ignore_ascii_case("hop") {
             continue;
         }
         let way = cells.get(1).cloned().unwrap_or_default();
-        let (from, to) = way.split_once('→').or_else(|| way.split_once("->")).unwrap_or((&way, ""));
-        let hop = Hop { from: from.trim().to_string(), to: to.trim().to_string(), cells };
+        let (from, to) = way
+            .split_once('→')
+            .or_else(|| way.split_once("->"))
+            .unwrap_or((&way, ""));
+        let hop = Hop {
+            from: from.trim().to_string(),
+            to: to.trim().to_string(),
+            cells,
+        };
         if chains.is_empty() {
-            chains.push(Chain { entry: String::new(), limit: String::new(), hops: Vec::new(), stays: false, gaps: Vec::new() });
+            chains.push(Chain {
+                entry: String::new(),
+                limit: String::new(),
+                hops: Vec::new(),
+                stays: false,
+                gaps: Vec::new(),
+            });
         }
         chains.last_mut().expect("a chain").hops.push(hop);
     }
@@ -230,7 +295,10 @@ impl Chain {
         let mut out: Vec<Vec<&Hop>> = Vec::new();
         for hop in self.hops.iter().filter(|hop| hop.from == from) {
             let group = hop.cell(2);
-            match out.iter_mut().find(|others| !group.is_empty() && others[0].cell(2) == group) {
+            match out
+                .iter_mut()
+                .find(|others| !group.is_empty() && others[0].cell(2) == group)
+            {
                 Some(others) => others.push(hop),
                 None => out.push(vec![hop]),
             }
@@ -256,7 +324,9 @@ impl Chain {
     fn starts(&self) -> Vec<&str> {
         let mut out: Vec<&str> = Vec::new();
         for hop in &self.hops {
-            if !out.contains(&hop.from.as_str()) && !self.hops.iter().any(|other| other.to == hop.from) {
+            if !out.contains(&hop.from.as_str())
+                && !self.hops.iter().any(|other| other.to == hop.from)
+            {
                 out.push(&hop.from);
             }
         }
@@ -277,7 +347,12 @@ impl Chain {
             .iter()
             .skip(1)
             .map(|start| {
-                let first = self.hops.iter().find(|hop| &hop.from == start).map(Hop::name).unwrap_or_default();
+                let first = self
+                    .hops
+                    .iter()
+                    .find(|hop| &hop.from == start)
+                    .map(Hop::name)
+                    .unwrap_or_default();
                 format!("`{start}` ({first})")
             })
             .collect();
@@ -294,7 +369,9 @@ impl Chain {
         let sum = |hops: &[&Hop]| {
             hops.iter()
                 .map(|hop| match (hop.timeout(), hop.retries_now()) {
-                    (Some(Amount::Is(ms)), times) if times > 0.0 => format!("{} takes {} × {}", hop.name(), said(ms), times + 1.0),
+                    (Some(Amount::Is(ms)), times) if times > 0.0 => {
+                        format!("{} takes {} × {}", hop.name(), said(ms), times + 1.0)
+                    }
                     (Some(Amount::Is(ms)), _) => format!("{} takes {}", hop.name(), said(ms)),
                     _ => hop.name(),
                 })
@@ -303,21 +380,37 @@ impl Chain {
         };
         let mut out = Vec::new();
         if let Some(Amount::Is(limit)) = duration(&self.limit) {
-            let parts: Vec<(f64, Vec<&Hop>)> = self.starts().into_iter().map(|start| self.busy(start)).collect();
+            let parts: Vec<(f64, Vec<&Hop>)> = self
+                .starts()
+                .into_iter()
+                .map(|start| self.busy(start))
+                .collect();
             let total: f64 = parts.iter().map(|part| part.0).sum();
             let hops: Vec<&Hop> = parts.into_iter().flat_map(|part| part.1).collect();
             if total > limit {
-                out.push(format!("{} does not fit in the {} of `{}`: {}", said(total), said(limit), self.entry, sum(&hops)));
+                out.push(format!(
+                    "{} does not fit in the {} of `{}`: {}",
+                    said(total),
+                    said(limit),
+                    self.entry,
+                    sum(&hops)
+                ));
             }
         }
         // One level down it is the same mistake: the caller gives up and the callee goes on working.
         for hop in &self.hops {
-            let Some(Amount::Is(waits)) = hop.timeout() else { continue };
+            let Some(Amount::Is(waits)) = hop.timeout() else {
+                continue;
+            };
             let (total, hops) = self.busy(&hop.to);
             if total > waits {
                 out.push(format!(
                     "{} is given up after {}, and what {} calls can take {}: {}",
-                    hop.name(), said(waits), hop.to, said(total), sum(&hops)
+                    hop.name(),
+                    said(waits),
+                    hop.to,
+                    said(total),
+                    sum(&hops)
                 ));
             }
         }
@@ -326,16 +419,28 @@ impl Chain {
 
     /// Hops that retry on one way through the chain: the tries multiply.
     fn retried(&self) -> Vec<String> {
-        fn walk<'a>(chain: &'a Chain, way: &mut Vec<&'a Hop>, found: &mut Vec<Vec<&'a Hop>>, steps: &mut usize) {
+        fn walk<'a>(
+            chain: &'a Chain,
+            way: &mut Vec<&'a Hop>,
+            found: &mut Vec<Vec<&'a Hop>>,
+            steps: &mut usize,
+        ) {
             *steps += 1;
             let last = way[way.len() - 1];
             let next: Vec<&Hop> = chain
                 .hops
                 .iter()
-                .filter(|hop| hop.from == last.to && !way.iter().any(|seen| std::ptr::eq(*seen, *hop)))
+                .filter(|hop| {
+                    hop.from == last.to && !way.iter().any(|seen| std::ptr::eq(*seen, *hop))
+                })
                 .collect();
             if next.is_empty() || *steps > 2_000 {
-                found.push(way.iter().copied().filter(|hop| hop.retries_now() > 0.0).collect());
+                found.push(
+                    way.iter()
+                        .copied()
+                        .filter(|hop| hop.retries_now() > 0.0)
+                        .collect(),
+                );
                 return;
             }
             for hop in next {
@@ -346,7 +451,11 @@ impl Chain {
         }
         let mut found = Vec::new();
         let starts = self.starts();
-        for hop in self.hops.iter().filter(|hop| starts.contains(&hop.from.as_str())) {
+        for hop in self
+            .hops
+            .iter()
+            .filter(|hop| starts.contains(&hop.from.as_str()))
+        {
             walk(self, &mut vec![hop], &mut found, &mut 0);
         }
         let mut said = BTreeSet::new();
@@ -365,24 +474,49 @@ impl Chain {
     fn cells(&self) -> Vec<String> {
         let mut out = Vec::new();
         for hop in &self.hops {
-            let mut missing: Vec<&str> = NEEDED.filter(|at| open(hop.cell(*at))).map(|at| COLUMNS[at]).collect();
+            let mut missing: Vec<&str> = NEEDED
+                .filter(|at| open(hop.cell(*at)))
+                .map(|at| COLUMNS[at])
+                .collect();
             if hop.from.is_empty() || hop.to.is_empty() {
                 missing.insert(0, COLUMNS[1]);
             }
             if !missing.is_empty() {
-                out.push(format!("{} does not say: {}", hop.name(), missing.join(", ")));
+                out.push(format!(
+                    "{} does not say: {}",
+                    hop.name(),
+                    missing.join(", ")
+                ));
             }
             let strength = hop.cell(3).to_lowercase();
-            if !open(&strength) && !unknown(&strength) && !matches!(strength.as_str(), "strong" | "weak" | "强" | "弱") {
-                out.push(format!("{}: strength is `strong` or `weak`, not `{}`", hop.name(), hop.cell(3)));
+            if !open(&strength)
+                && !unknown(&strength)
+                && !matches!(strength.as_str(), "strong" | "weak" | "强" | "弱")
+            {
+                out.push(format!(
+                    "{}: strength is `strong` or `weak`, not `{}`",
+                    hop.name(),
+                    hop.cell(3)
+                ));
             }
             match hop.timeout() {
-                Some(Amount::None) => out.push(format!("{} has no timeout: it can hold the request for ever", hop.name())),
-                None if !open(hop.cell(4)) => out.push(format!("{}: `{}` is no timeout (`800 ms`, `2 s`)", hop.name(), hop.cell(4))),
+                Some(Amount::None) => out.push(format!(
+                    "{} has no timeout: it can hold the request for ever",
+                    hop.name()
+                )),
+                None if !open(hop.cell(4)) => out.push(format!(
+                    "{}: `{}` is no timeout (`800 ms`, `2 s`)",
+                    hop.name(),
+                    hop.cell(4)
+                )),
                 _ => {}
             }
             if hop.retries().is_none() && !open(hop.cell(5)) {
-                out.push(format!("{}: `{}` is no number of retries", hop.name(), hop.cell(5)));
+                out.push(format!(
+                    "{}: `{}` is no number of retries",
+                    hop.name(),
+                    hop.cell(5)
+                ));
             }
         }
         out
@@ -396,7 +530,10 @@ impl Chain {
             ));
         }
         if self.hops.is_empty() && !self.stays {
-            out.findings.push(format!("`{}` has no hops. When it never leaves the process, write `No hops: <why>`", self.entry));
+            out.findings.push(format!(
+                "`{}` has no hops. When it never leaves the process, write `No hops: <why>`",
+                self.entry
+            ));
         }
         out.findings.extend(self.cells());
         out.findings.extend(self.whole());
@@ -426,7 +563,14 @@ impl Chain {
     }
 
     fn draw(&self, basis: &dyn Fn(&str) -> Result<bool, String>) -> String {
-        fn below(chain: &Chain, from: &str, depth: usize, seen: &mut Vec<String>, basis: &dyn Fn(&str) -> Result<bool, String>, out: &mut String) {
+        fn below(
+            chain: &Chain,
+            from: &str,
+            depth: usize,
+            seen: &mut Vec<String>,
+            basis: &dyn Fn(&str) -> Result<bool, String>,
+            out: &mut String,
+        ) {
             for group in chain.made_by(from) {
                 for hop in &group {
                     let tries = hop.retries_now() + 1.0;
@@ -435,14 +579,22 @@ impl Chain {
                         facts.push(format!("up to {tries} tries"));
                     }
                     if group.len() > 1 {
-                        facts.push(format!("at the same time as the others of `{}`", hop.cell(2)));
+                        facts.push(format!(
+                            "at the same time as the others of `{}`",
+                            hop.cell(2)
+                        ));
                     }
                     facts.push(match basis(hop.cell(7)) {
                         Ok(true) => format!("seen: {}", hop.cell(7)),
                         _ => format!("inferred: {}", hop.cell(7)),
                     });
                     facts.retain(|fact| !fact.is_empty());
-                    out.push_str(&format!("{}→ {}  [{}]\n", "  ".repeat(depth), hop.to, facts.join("; ")));
+                    out.push_str(&format!(
+                        "{}→ {}  [{}]\n",
+                        "  ".repeat(depth),
+                        hop.to,
+                        facts.join("; ")
+                    ));
                     if seen.contains(&hop.to) {
                         continue;
                     }
@@ -451,14 +603,29 @@ impl Chain {
                 }
             }
         }
-        let limit = if self.limit.is_empty() { "not stated" } else { &self.limit };
+        let limit = if self.limit.is_empty() {
+            "not stated"
+        } else {
+            &self.limit
+        };
         let mut out = format!("{} (limit {limit})\n", self.entry);
         for start in self.starts() {
             out.push_str(&format!("  {start}\n"));
-            below(self, start, 2, &mut vec![start.to_string()], basis, &mut out);
+            below(
+                self,
+                start,
+                2,
+                &mut vec![start.to_string()],
+                basis,
+                &mut out,
+            );
         }
         for gap in &self.gaps {
-            let reason = if open(&gap.reason) { "nobody is named".to_string() } else { gap.reason.clone() };
+            let reason = if open(&gap.reason) {
+                "nobody is named".to_string()
+            } else {
+                gap.reason.clone()
+            };
             out.push_str(&format!("  ? {}  [not followed: {reason}]\n", gap.what));
         }
         out
@@ -487,7 +654,9 @@ fn basis_of(task: &Task, cell: &str) -> Result<bool, String> {
     let place = PLACE.get_or_init(|| Regex::new(r"[\w@.\-/]*[\w\-]\.\w+").expect("places"));
     let named: Vec<&str> = place.find_iter(cell).map(|found| found.as_str()).collect();
     let there = |file: &str| {
-        crate::claims::projects(task).iter().any(|project| project.root.join(file).is_file())
+        crate::claims::projects(task)
+            .iter()
+            .any(|project| project.root.join(file).is_file())
     };
     match named.as_slice() {
         [] => Err(format!("`{cell}` names neither a run (E-…) nor a file")),
@@ -521,24 +690,44 @@ pub fn judge(task: &Task, files: &[String]) -> (&'static str, String) {
     }
     let verdict = check(&chains, &|cell| basis_of(task, cell));
     if !verdict.findings.is_empty() {
-        let shown: Vec<&str> = verdict.findings.iter().take(6).map(String::as_str).collect();
+        let shown: Vec<&str> = verdict
+            .findings
+            .iter()
+            .take(6)
+            .map(String::as_str)
+            .collect();
         let more = verdict.findings.len() - shown.len();
-        let rest = if more > 0 { format!("; and {more} more (`harness chain`)") } else { String::new() };
+        let rest = if more > 0 {
+            format!("; and {more} more (`harness chain`)")
+        } else {
+            String::new()
+        };
         return ("fail", format!("{}{rest}", shown.join("; ")));
     }
     let inferred = match verdict.inferred.len() {
         0 => String::new(),
-        _ => format!("; inferred, no run shows them: {}", verdict.inferred.join(", ")),
+        _ => format!(
+            "; inferred, no run shows them: {}",
+            verdict.inferred.join(", ")
+        ),
     };
     // A chain that stops somewhere says so on the line that passes it, so the hole travels with the verdict.
     let gaps = match verdict.gaps.len() {
         0 => String::new(),
         _ => format!(
             "; not followed: {}",
-            verdict.gaps.iter().map(|(what, who)| format!("{what} ({who})")).collect::<Vec<_>>().join(", ")
+            verdict
+                .gaps
+                .iter()
+                .map(|(what, who)| format!("{what} ({who})"))
+                .collect::<Vec<_>>()
+                .join(", ")
         ),
     };
-    ("pass", format!("{} hop(s) for {touched}{inferred}{gaps}", verdict.hops))
+    (
+        "pass",
+        format!("{} hop(s) for {touched}{inferred}{gaps}", verdict.hops),
+    )
 }
 
 /// `harness chain`: the graph of the handoff's table, and what is wrong with it. `None` without a table.
@@ -548,7 +737,11 @@ pub fn render(task: &Task) -> Option<(String, bool)> {
         return None;
     }
     let basis = |cell: &str| basis_of(task, cell);
-    let mut out: String = chains.iter().map(|chain| chain.draw(&basis)).collect::<Vec<_>>().join("\n");
+    let mut out: String = chains
+        .iter()
+        .map(|chain| chain.draw(&basis))
+        .collect::<Vec<_>>()
+        .join("\n");
     let verdict = check(&chains, &basis);
     if !verdict.findings.is_empty() {
         out.push_str("\nWrong or missing:\n");
@@ -575,7 +768,10 @@ pub fn render(task: &Task) -> Option<(String, bool)> {
 fn strength(call: &crate::chain_python::Call) -> String {
     match &call.weak {
         Some(guard) if guard.catches => "weak".to_string(),
-        Some(guard) => format!("unknown: `{}` at {}:{} catches only what it names", guard.handler, guard.file, guard.line),
+        Some(guard) => format!(
+            "unknown: `{}` at {}:{} catches only what it names",
+            guard.handler, guard.file, guard.line
+        ),
         None => "strong".to_string(),
     }
 }
@@ -583,7 +779,10 @@ fn strength(call: &crate::chain_python::Call) -> String {
 /// `harness chain --from <file.py>:<function>`: the table as far as the code shows it.
 pub fn draft(root: &Path, from: &str) -> crate::util::Result<String> {
     let (found, function) = read_code(root, from)?;
-    let service = root.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_else(|| "service".to_string());
+    let service = root
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "service".to_string());
     let mut out = format!(
         "A draft, read from the code; no request was seen. Check it, fill the empty cells and put it in the handoff.\n\
          Strength is read from the code: `weak` where something on the way catches a failure of the hop and goes on, \
@@ -601,7 +800,11 @@ pub fn draft(root: &Path, from: &str) -> crate::util::Result<String> {
             call.timeout,
             call.file,
             call.line,
-            if call.guessed { " (reached by a method's name alone)" } else { "" }
+            if call.guessed {
+                " (reached by a method's name alone)"
+            } else {
+                ""
+            }
         ));
     }
     if found.calls.is_empty() {
@@ -615,7 +818,15 @@ pub fn draft(root: &Path, from: &str) -> crate::util::Result<String> {
             call.weak
                 .as_ref()
                 .filter(|guard| guard.catches)
-                .map(|guard| format!("- hop {}: `{}` at {}:{}", at + 1, guard.handler, guard.file, guard.line))
+                .map(|guard| {
+                    format!(
+                        "- hop {}: `{}` at {}:{}",
+                        at + 1,
+                        guard.handler,
+                        guard.file,
+                        guard.line
+                    )
+                })
         })
         .collect();
     if !weak.is_empty() {
@@ -627,17 +838,26 @@ pub fn draft(root: &Path, from: &str) -> crate::util::Result<String> {
     if !found.unknown.is_empty() {
         out.push_str("\nNot followed. Each may be a hop; say who knows, or write it as a row:\n");
         for call in &found.unknown {
-            out.push_str(&format!("Not followed: {} ({}:{}) — unknown: <who knows>\n", call.to, call.file, call.line));
+            out.push_str(&format!(
+                "Not followed: {} ({}:{}) — unknown: <who knows>\n",
+                call.to, call.file, call.line
+            ));
         }
     }
     Ok(out.trim_end().to_string())
 }
 
 fn read_code(root: &Path, from: &str) -> crate::util::Result<(crate::chain_python::Found, String)> {
-    let Some((file, function)) = from.rsplit_once(':').filter(|(file, name)| file.ends_with(".py") && !name.is_empty()) else {
+    let Some((file, function)) = from
+        .rsplit_once(':')
+        .filter(|(file, name)| file.ends_with(".py") && !name.is_empty())
+    else {
         crate::bail!("`<file.py>:<function>` is what this takes: only Python can be read so far. For another language write the table by hand (`harness playbook call-chain`)");
     };
-    Ok((crate::chain_python::follow(root, file, function)?, function.to_string()))
+    Ok((
+        crate::chain_python::follow(root, file, function)?,
+        function.to_string(),
+    ))
 }
 
 /// `harness chain --against <file.py>:<function>`: what the code says that the handoff's table does not.
@@ -659,14 +879,24 @@ pub fn against(task: &Task, root: &Path, from: &str) -> crate::util::Result<(Str
     let body = if right {
         "The table does not disagree with the code.".to_string()
     } else {
-        format!("The code and the table disagree:\n{}", out.iter().map(|line| format!("- {line}")).collect::<Vec<_>>().join("\n"))
+        format!(
+            "The code and the table disagree:\n{}",
+            out.iter()
+                .map(|line| format!("- {line}"))
+                .collect::<Vec<_>>()
+                .join("\n")
+        )
     };
     Ok((format!("{head}\n\n{body}"), right))
 }
 
 /// Where the written table and the code do not say the same thing: a hop only the code has, a
 /// strength the code contradicts, a place nobody could follow that the table does not carry.
-fn disagreements(chains: &[Chain], found: &crate::chain_python::Found, function: &str) -> Vec<String> {
+fn disagreements(
+    chains: &[Chain],
+    found: &crate::chain_python::Found,
+    function: &str,
+) -> Vec<String> {
     let hops: Vec<&Hop> = chains.iter().flat_map(|chain| chain.hops.iter()).collect();
     // A row is about a call when the row's callee names what the code reaches, or the other way round.
     let row = |to: &str| {
@@ -678,7 +908,10 @@ fn disagreements(chains: &[Chain], found: &crate::chain_python::Found, function:
     let mut out = Vec::new();
     for call in &found.calls {
         match row(&call.to) {
-            None => out.push(format!("{} ({}:{}) is in the code and in no row of the table", call.to, call.file, call.line)),
+            None => out.push(format!(
+                "{} ({}:{}) is in the code and in no row of the table",
+                call.to, call.file, call.line
+            )),
             Some(hop) => {
                 let said = hop.cell(3).to_lowercase();
                 let said = match said.as_str() {
@@ -701,9 +934,20 @@ fn disagreements(chains: &[Chain], found: &crate::chain_python::Found, function:
             }
         }
     }
-    let carried: Vec<(String, String)> = chains.iter().flat_map(|chain| chain.gaps.iter().map(|gap| (gap.what.clone(), gap.reason.clone()))).collect();
+    let carried: Vec<(String, String)> = chains
+        .iter()
+        .flat_map(|chain| {
+            chain
+                .gaps
+                .iter()
+                .map(|gap| (gap.what.clone(), gap.reason.clone()))
+        })
+        .collect();
     for call in &found.unknown {
-        if !carried.iter().any(|(what, _)| what.contains(&call.to) || call.to.contains(what.as_str())) {
+        if !carried
+            .iter()
+            .any(|(what, _)| what.contains(&call.to) || call.to.contains(what.as_str()))
+        {
             out.push(format!(
                 "{} ({}:{}) could not be followed, and the table does not carry it: write `Not followed: {} — unknown: <who knows>`",
                 call.to, call.file, call.line, call.to
@@ -719,70 +963,131 @@ mod tests {
 
     fn verdict(limit: &str, rows: &[&str]) -> Verdict {
         let text = format!("# T\n\n{HEADING}\n\nEntry: POST /orders, limit {limit}\n\n| hop | from → to | group | strength | timeout | retries | on failure | basis |\n|---|---|---|---|---|---|---|---|\n{}\n\n## Next\n| 9 | x → y |\n", rows.join("\n"));
-        check(&parse(&text), &|cell| if cell.starts_with("E-") { Ok(true) } else { Ok(false) })
+        check(&parse(&text), &|cell| {
+            if cell.starts_with("E-") {
+                Ok(true)
+            } else {
+                Ok(false)
+            }
+        })
     }
 
     #[test]
     fn an_empty_cell_names_its_hop() {
-        let found = verdict("3 s", &[
-            "| 1 | api → pricing | | strong | 800 ms | 1 | fail with a price error | E-1 |",
-            "| 2 | api → loyalty | | weak | 200 ms | 0 | | src/order.go |",
-            "| 3 | api → audit | | weak | none | 0 | drop it | src/order.go |",
-            "| 4 | api → tax | | weak | soon | often | unknown: ask finance | src/order.go |",
-            "| 5 | api → mail | | medium | unknown: team mail | 0 |",
-        ]);
-        assert_eq!(found.findings, [
-            "hop 2 (api → loyalty) does not say: on failure",
-            "hop 3 (api → audit) has no timeout: it can hold the request for ever",
-            "hop 4 (api → tax): `soon` is no timeout (`800 ms`, `2 s`)",
-            "hop 4 (api → tax): `often` is no number of retries",
-            "hop 5 (api → mail) does not say: on failure, basis",
-            "hop 5 (api → mail): strength is `strong` or `weak`, not `medium`",
-        ]);
-        assert_eq!((found.hops, found.inferred), (5, vec!["2".to_string(), "3".into(), "4".into()]));
+        let found = verdict(
+            "3 s",
+            &[
+                "| 1 | api → pricing | | strong | 800 ms | 1 | fail with a price error | E-1 |",
+                "| 2 | api → loyalty | | weak | 200 ms | 0 | | src/order.go |",
+                "| 3 | api → audit | | weak | none | 0 | drop it | src/order.go |",
+                "| 4 | api → tax | | weak | soon | often | unknown: ask finance | src/order.go |",
+                "| 5 | api → mail | | medium | unknown: team mail | 0 |",
+            ],
+        );
+        assert_eq!(
+            found.findings,
+            [
+                "hop 2 (api → loyalty) does not say: on failure",
+                "hop 3 (api → audit) has no timeout: it can hold the request for ever",
+                "hop 4 (api → tax): `soon` is no timeout (`800 ms`, `2 s`)",
+                "hop 4 (api → tax): `often` is no number of retries",
+                "hop 5 (api → mail) does not say: on failure, basis",
+                "hop 5 (api → mail): strength is `strong` or `weak`, not `medium`",
+            ]
+        );
+        assert_eq!(
+            (found.hops, found.inferred),
+            (5, vec!["2".to_string(), "3".into(), "4".into()])
+        );
     }
 
     #[test]
     fn hops_one_after_another_add_up_and_hops_at_the_same_time_do_not() {
-        let row = |hop: u8, group: &str, retries: u8| format!("| {hop} | api → s{hop} | {group} | strong | 2 s | {retries} | fail | E-1 |");
+        let row = |hop: u8, group: &str, retries: u8| {
+            format!("| {hop} | api → s{hop} | {group} | strong | 2 s | {retries} | fail | E-1 |")
+        };
         let three = [row(1, "", 0), row(2, "", 1), row(3, "", 0)];
         let found = verdict("5 s", &three.iter().map(String::as_str).collect::<Vec<_>>()).findings;
         assert_eq!(found.len(), 1, "{found:?}");
-        assert!(found[0].starts_with("8 s does not fit in the 5 s of `POST /orders`") && found[0].contains("hop 2 (api → s2) takes 2 s × 2"), "{found:?}");
-        assert!(verdict("8 s", &three.iter().map(String::as_str).collect::<Vec<_>>()).findings.is_empty());
-        assert!(verdict("none", &three.iter().map(String::as_str).collect::<Vec<_>>()).findings.is_empty());
+        assert!(
+            found[0].starts_with("8 s does not fit in the 5 s of `POST /orders`")
+                && found[0].contains("hop 2 (api → s2) takes 2 s × 2"),
+            "{found:?}"
+        );
+        assert!(
+            verdict("8 s", &three.iter().map(String::as_str).collect::<Vec<_>>())
+                .findings
+                .is_empty()
+        );
+        assert!(verdict(
+            "none",
+            &three.iter().map(String::as_str).collect::<Vec<_>>()
+        )
+        .findings
+        .is_empty());
         let two = [row(1, "a", 0), row(2, "a", 0)];
-        assert!(verdict("3 s", &two.iter().map(String::as_str).collect::<Vec<_>>()).findings.is_empty());
+        assert!(
+            verdict("3 s", &two.iter().map(String::as_str).collect::<Vec<_>>())
+                .findings
+                .is_empty()
+        );
     }
 
     #[test]
     fn a_caller_that_gives_up_before_its_callee_is_done_is_named() {
-        let found = verdict("3 s", &[
-            "| 1 | api → stock | | strong | 1 s | 0 | fail | E-1 |",
-            "| 2 | stock -> db | | strong | 900 ms | 1 | fail | E-1 |",
-        ]).findings;
+        let found = verdict(
+            "3 s",
+            &[
+                "| 1 | api → stock | | strong | 1 s | 0 | fail | E-1 |",
+                "| 2 | stock -> db | | strong | 900 ms | 1 | fail | E-1 |",
+            ],
+        )
+        .findings;
         assert_eq!(found, ["hop 1 (api → stock) is given up after 1 s, and what stock calls can take 1.8 s: hop 2 (stock → db) takes 900 ms × 2"]);
     }
 
     #[test]
     fn retries_in_layers_multiply_and_beside_each_other_do_not() {
-        let found = verdict("100 s", &[
-            "| 1 | client → gateway | | strong | 50 s | 3 | fail | E-1 |",
-            "| 2 | gateway → service | | strong | 10 s | 3 | fail | E-1 |",
-            "| 3 | service → db | | strong | 1 s | 3 | fail | E-1 |",
-        ]).findings;
-        let retries: Vec<&String> = found.iter().filter(|found| found.starts_with("retries")).collect();
+        let found = verdict(
+            "100 s",
+            &[
+                "| 1 | client → gateway | | strong | 50 s | 3 | fail | E-1 |",
+                "| 2 | gateway → service | | strong | 10 s | 3 | fail | E-1 |",
+                "| 3 | service → db | | strong | 1 s | 3 | fail | E-1 |",
+            ],
+        )
+        .findings;
+        let retries: Vec<&String> = found
+            .iter()
+            .filter(|found| found.starts_with("retries"))
+            .collect();
         assert_eq!(retries.len(), 1, "{found:?}");
-        for hop in ["hop 1 (client → gateway)", "hop 2 (gateway → service)", "hop 3 (service → db)", "reach db 64 times"] {
+        for hop in [
+            "hop 1 (client → gateway)",
+            "hop 2 (gateway → service)",
+            "hop 3 (service → db)",
+            "reach db 64 times",
+        ] {
             assert!(retries[0].contains(hop), "{retries:?}");
         }
         // Two calls of one caller; and a chain that comes back on itself ends.
-        assert!(verdict("9 s", &[
-            "| 1 | api → a | | strong | 1 s | 1 | fail | E-1 |",
-            "| 2 | api → b | | strong | 1 s | 1 | fail | E-1 |",
-            "| 3 | b → c | | strong | 10 ms | 0 | fail | E-1 |",
-        ]).findings.is_empty());
-        let back = verdict("9 s", &["| 1 | a → b | | strong | 1 s | 0 | fail | E-1 |", "| 2 | b → a | | strong | 1 s | 0 | fail | E-1 |"]);
+        assert!(verdict(
+            "9 s",
+            &[
+                "| 1 | api → a | | strong | 1 s | 1 | fail | E-1 |",
+                "| 2 | api → b | | strong | 1 s | 1 | fail | E-1 |",
+                "| 3 | b → c | | strong | 10 ms | 0 | fail | E-1 |",
+            ]
+        )
+        .findings
+        .is_empty());
+        let back = verdict(
+            "9 s",
+            &[
+                "| 1 | a → b | | strong | 1 s | 0 | fail | E-1 |",
+                "| 2 | b → a | | strong | 1 s | 0 | fail | E-1 |",
+            ],
+        );
         assert_eq!(back.hops, 2);
     }
 
@@ -790,27 +1095,49 @@ mod tests {
     fn an_entry_needs_a_limit_and_a_request_may_stay_inside() {
         assert!(parse("## Call chain\n\n_nothing yet_\n").is_empty());
         let none = check(&parse("## Call chain\nEntry: GET /health\n"), &|_| Ok(true)).findings;
-        assert!(none.len() == 2 && none[0].contains("states no limit") && none[1].contains("has no hops"), "{none:?}");
-        assert_eq!(check(&parse("## Call chain\nEntry: GET /health, limit 1 s\nNo hops: it reads a constant\n"), &|_| Ok(true)), Verdict::default());
+        assert!(
+            none.len() == 2
+                && none[0].contains("states no limit")
+                && none[1].contains("has no hops"),
+            "{none:?}"
+        );
+        assert_eq!(
+            check(
+                &parse(
+                    "## Call chain\nEntry: GET /health, limit 1 s\nNo hops: it reads a constant\n"
+                ),
+                &|_| Ok(true)
+            ),
+            Verdict::default()
+        );
     }
 
     #[test]
     fn a_table_that_hangs_off_two_callers_is_not_one_request() {
-        let found = verdict("9 s", &[
-            "| 1 | api → pricing | | strong | 1 s | 0 | fail | E-1 |",
-            "| 2 | billing → ledger | | strong | 1 s | 0 | fail | E-1 |",
-        ]).findings;
+        let found = verdict(
+            "9 s",
+            &[
+                "| 1 | api → pricing | | strong | 1 s | 0 | fail | E-1 |",
+                "| 2 | billing → ledger | | strong | 1 s | 0 | fail | E-1 |",
+            ],
+        )
+        .findings;
         assert_eq!(found.len(), 1, "{found:?}");
         assert!(
             found[0].starts_with("the chain breaks: `api` starts the request, and nothing reaches `billing` (hop 2 (billing → ledger))"),
             "{found:?}"
         );
         // The hop that joins them makes it one request again.
-        assert!(verdict("9 s", &[
-            "| 1 | api → pricing | | strong | 1 s | 0 | fail | E-1 |",
-            "| 2 | api → billing | | strong | 1 s | 0 | fail | E-1 |",
-            "| 3 | billing → ledger | | strong | 1 s | 0 | fail | E-1 |",
-        ]).findings.is_empty());
+        assert!(verdict(
+            "9 s",
+            &[
+                "| 1 | api → pricing | | strong | 1 s | 0 | fail | E-1 |",
+                "| 2 | api → billing | | strong | 1 s | 0 | fail | E-1 |",
+                "| 3 | billing → ledger | | strong | 1 s | 0 | fail | E-1 |",
+            ]
+        )
+        .findings
+        .is_empty());
     }
 
     #[test]
@@ -827,8 +1154,16 @@ mod tests {
         // Somebody named: it passes, and it travels with the verdict and the graph.
         let (told, chains) = of("Not followed: notify.send — unknown: ask the notifications team");
         assert!(told.findings.is_empty(), "{:?}", told.findings);
-        assert_eq!(told.gaps, [("notify.send".to_string(), "unknown: ask the notifications team".to_string())]);
-        assert!(chains[0].draw(&|_| Ok(true)).contains("? notify.send  [not followed: unknown: ask the notifications team]"));
+        assert_eq!(
+            told.gaps,
+            [(
+                "notify.send".to_string(),
+                "unknown: ask the notifications team".to_string()
+            )]
+        );
+        assert!(chains[0]
+            .draw(&|_| Ok(true))
+            .contains("? notify.send  [not followed: unknown: ask the notifications team]"));
     }
 
     #[test]
@@ -840,7 +1175,12 @@ mod tests {
             file: "shop/orders.py".to_string(),
             line: 7,
             guessed: false,
-            weak: weak.map(|handler| Guard { handler: handler.to_string(), file: "shop/orders.py".to_string(), line: 11, catches: true }),
+            weak: weak.map(|handler| Guard {
+                handler: handler.to_string(),
+                file: "shop/orders.py".to_string(),
+                line: 11,
+                catches: true,
+            }),
         };
         let table = format!(
             "{HEADING}\nEntry: POST /orders, limit 3 s\n             | 1 | api → pricing | | strong | 1 s | 0 | fail | E-1 |\n             | 2 | api → loyalty | | weak | 1 s | 0 | leave the points out | E-1 |\n"
@@ -848,7 +1188,11 @@ mod tests {
         let chains = parse(&table);
         // What the code says of each, against what the table says.
         let found = Found {
-            calls: vec![call("pricing", Some("except TimeoutError:")), call("loyalty", None), call("stock", None)],
+            calls: vec![
+                call("pricing", Some("except TimeoutError:")),
+                call("loyalty", None),
+                call("stock", None),
+            ],
             unknown: vec![call("notify.send", None)],
         };
         let said = disagreements(&chains, &found, "create_order");

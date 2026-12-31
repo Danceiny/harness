@@ -192,7 +192,11 @@ impl Outcome {
             self.fix_exit,
             self.fix_seconds,
             evidence(&self.fix_evidence),
-            if self.holds() { "verified" } else { "NOT verified" },
+            if self.holds() {
+                "verified"
+            } else {
+                "NOT verified"
+            },
             if self.problem.is_empty() {
                 String::new()
             } else {
@@ -222,11 +226,11 @@ impl Outcome {
 // --- loading ---------------------------------------------------------------------------------
 
 fn read_json(path: &Path) -> Result<Value> {
-    let text = fs::read_to_string(path).map_err(|error| {
-        HarnessError::new(format!("cannot read {}: {error}", path.display()))
-    })?;
-    serde_json::from_str(&text)
-        .map_err(|error| HarnessError::new(format!("{} is not valid JSON: {error}", path.display())))
+    let text = fs::read_to_string(path)
+        .map_err(|error| HarnessError::new(format!("cannot read {}: {error}", path.display())))?;
+    serde_json::from_str(&text).map_err(|error| {
+        HarnessError::new(format!("{} is not valid JSON: {error}", path.display()))
+    })
 }
 
 /// Load the manifest from `rsi/manifest.json`.
@@ -424,7 +428,11 @@ pub fn card_problems(card: &SeedCard, raw: &Value) -> Vec<String> {
 
 /// Everything wrong with one reference record: shape, a fix that is not its own start, expected
 /// verdicts, the hidden script present and free of machine paths.
-pub fn reference_problems(card: &SeedCard, reference: &Reference, hidden_dir: &Path) -> Vec<String> {
+pub fn reference_problems(
+    card: &SeedCard,
+    reference: &Reference,
+    hidden_dir: &Path,
+) -> Vec<String> {
     let mut problems = Vec::new();
     let who = format!("seed {}", card.id);
     if reference.id != card.id {
@@ -860,8 +868,8 @@ pub fn blind_bundle(joined: &[Joined], split: &str) -> Result<BlindBundle> {
 pub fn blind_task_json(task: &BlindTask) -> Result<Value> {
     let mut card = task.card.clone();
     card.id = task.blind_id.clone();
-    let mut value = serde_json::to_value(&card)
-        .map_err(|error| HarnessError::new(error.to_string()))?;
+    let mut value =
+        serde_json::to_value(&card).map_err(|error| HarnessError::new(error.to_string()))?;
     if let Some(map) = value.as_object_mut() {
         map.remove("schema");
         map.insert("blind".to_string(), Value::Bool(true));
@@ -992,7 +1000,10 @@ pub fn write_blind(out: &Path, joined: &[Joined], split: &str) -> Result<BlindBu
             ("blind_id", Value::String(task.blind_id.clone())),
             ("start_sha", Value::String(task.card.start_sha.clone())),
             ("task_title", Value::String(task.card.task.title.clone())),
-            ("task_file", Value::String(format!("tasks/{}.json", task.blind_id))),
+            (
+                "task_file",
+                Value::String(format!("tasks/{}.json", task.blind_id)),
+            ),
         ]));
         prepared.push((task, text));
     }
@@ -1016,7 +1027,10 @@ pub fn write_blind(out: &Path, joined: &[Joined], split: &str) -> Result<BlindBu
     let manifest_text = util::json_text(&manifest)?;
     let leaks = bundle_leak_problems(&manifest_text, joined, &starts);
     if !leaks.is_empty() {
-        bail!("refusing to write the bundle manifest: {}", leaks.join("; "));
+        bail!(
+            "refusing to write the bundle manifest: {}",
+            leaks.join("; ")
+        );
     }
 
     let tasks_dir = out.join("tasks");
@@ -1028,9 +1042,8 @@ pub fn write_blind(out: &Path, joined: &[Joined], split: &str) -> Result<BlindBu
         HarnessError::new(format!("cannot create {}: {error}", start_dir.display()))
     })?;
     for (task, text) in &prepared {
-        fs::write(tasks_dir.join(format!("{}.json", task.blind_id)), text).map_err(|error| {
-            HarnessError::new(format!("cannot write the blind task: {error}"))
-        })?;
+        fs::write(tasks_dir.join(format!("{}.json", task.blind_id)), text)
+            .map_err(|error| HarnessError::new(format!("cannot write the blind task: {error}")))?;
         let export = format!(
             "#!/bin/sh\n# Export the starting tree without git history (no .git, no later commits).\n\
              # Usage: sh <this file> <git-repo> <empty-workdir>\ngit -C \"$1\" archive '{}' | tar -x -C \"$2\"\n",
@@ -1062,9 +1075,8 @@ the full history: later commits hold the fix.\n",
             bundle.withheld.len()
         ));
     }
-    fs::write(out.join("README.md"), readme).map_err(|error| {
-        HarnessError::new(format!("cannot write the bundle README: {error}"))
-    })?;
+    fs::write(out.join("README.md"), readme)
+        .map_err(|error| HarnessError::new(format!("cannot write the bundle README: {error}")))?;
     Ok(bundle)
 }
 
@@ -1169,7 +1181,12 @@ fn export_tree(repo: &Path, sha: &str, directory: &Path) -> Result<String> {
 fn remove_tree(repo: &Path, directory: &Path, lease_id: &str) {
     let _ = util::git(
         repo,
-        &["worktree", "remove", "--force", &directory.to_string_lossy()],
+        &[
+            "worktree",
+            "remove",
+            "--force",
+            &directory.to_string_lossy(),
+        ],
     );
     let _ = fs::remove_dir_all(directory);
     let _ = crate::leases::release(lease_id, None);
@@ -1324,8 +1341,9 @@ pub fn verify_one(
         ("base", &seed.card.start_sha, &seed.reference.base_tree),
         ("fix", &seed.reference.fix_sha, &seed.reference.fix_tree),
     ] {
-        require_commit(repo, commit)
-            .map_err(|error| HarnessError::new(format!("seed {}: {}", seed.card.id, error.message)))?;
+        require_commit(repo, commit).map_err(|error| {
+            HarnessError::new(format!("seed {}: {}", seed.card.id, error.message))
+        })?;
         let (code, out, err) = util::git(repo, &["rev-parse", &format!("{commit}^{{tree}}")]);
         let got = out.trim();
         if code != 0 || got != want_tree {
@@ -1429,7 +1447,10 @@ pub fn verify_catalog(
                 ("fix_exit", Value::from(outcome.fix_exit)),
                 ("base_s", Value::from(outcome.base_seconds)),
                 ("fix_s", Value::from(outcome.fix_seconds)),
-                ("base_evidence", Value::String(outcome.base_evidence.clone())),
+                (
+                    "base_evidence",
+                    Value::String(outcome.base_evidence.clone()),
+                ),
                 ("fix_evidence", Value::String(outcome.fix_evidence.clone())),
                 ("problem", Value::String(outcome.problem.clone())),
             ],
@@ -1543,10 +1564,7 @@ pub fn report(manifest: &Manifest, joined: &[Joined], gaps: Option<&Value>) -> V
                 lines.push(format!(
                     "  {} — {}",
                     entry.get("area").and_then(Value::as_str).unwrap_or("?"),
-                    util::one_line(
-                        entry.get("gap").and_then(Value::as_str).unwrap_or(""),
-                        140
-                    )
+                    util::one_line(entry.get("gap").and_then(Value::as_str).unwrap_or(""), 140)
                 ));
             }
         }
@@ -1563,7 +1581,10 @@ pub fn catalog_json(manifest: &Manifest, joined: &[Joined], gaps: Option<&Value>
                 ("id", Value::String(seed.card.id.clone())),
                 ("start_sha", Value::String(seed.card.start_sha.clone())),
                 ("task", Value::String(seed.card.task.title.clone())),
-                ("environment", Value::String(seed.card.environment.os.clone())),
+                (
+                    "environment",
+                    Value::String(seed.card.environment.os.clone()),
+                ),
                 ("source_repo", Value::String(seed.reference.repo.clone())),
                 ("source_pr", Value::from(seed.reference.pr)),
                 ("fix_sha", Value::String(seed.reference.fix_sha.clone())),
@@ -1574,22 +1595,40 @@ pub fn catalog_json(manifest: &Manifest, joined: &[Joined], gaps: Option<&Value>
                 ("problem", Value::String(seed.reference.problem.clone())),
                 ("split", Value::String(seed.reference.split.clone())),
                 ("origin", Value::String(seed.reference.origin.clone())),
-                ("variant_of", Value::String(seed.reference.variant_of.clone())),
-                ("acceptance", Value::String(seed.reference.acceptance.runner.clone())),
-                ("assertions", serde_json::json!(seed.reference.acceptance.assertions)),
-                ("hidden_script", Value::String(seed.hidden_dir.join(&seed.reference.acceptance.script).to_string_lossy().into_owned())),
+                (
+                    "variant_of",
+                    Value::String(seed.reference.variant_of.clone()),
+                ),
+                (
+                    "acceptance",
+                    Value::String(seed.reference.acceptance.runner.clone()),
+                ),
+                (
+                    "assertions",
+                    serde_json::json!(seed.reference.acceptance.assertions),
+                ),
+                (
+                    "hidden_script",
+                    Value::String(
+                        seed.hidden_dir
+                            .join(&seed.reference.acceptance.script)
+                            .to_string_lossy()
+                            .into_owned(),
+                    ),
+                ),
             ])
         })
         .collect::<Vec<_>>();
     Ok(util::object(vec![
         ("schema", Value::String(MANIFEST_SCHEMA.to_string())),
-        (
-            "exploration",
-            serde_json::json!(manifest.exploration),
-        ),
+        ("exploration", serde_json::json!(manifest.exploration)),
         ("filter", serde_json::json!(manifest.filter)),
         ("holdout", serde_json::json!(manifest.holdout)),
-        ("groups", serde_json::to_value(&manifest.groups).map_err(|error| HarnessError::new(error.to_string()))?),
+        (
+            "groups",
+            serde_json::to_value(&manifest.groups)
+                .map_err(|error| HarnessError::new(error.to_string()))?,
+        ),
         ("seeds", Value::Array(seeds)),
         ("gaps", gaps.cloned().unwrap_or(Value::Null)),
     ]))
@@ -1753,7 +1792,11 @@ mod tests {
         write_seed(
             &dir,
             "alpha",
-            card_json("alpha", &sha('a'), "The default budget cuts off the last line."),
+            card_json(
+                "alpha",
+                &sha('a'),
+                "The default budget cuts off the last line.",
+            ),
             reference_json(
                 "alpha",
                 "group-one",
@@ -1789,7 +1832,11 @@ mod tests {
         write_seed(
             &dir,
             "gamma",
-            card_json("gamma", &sha('c'), "The report defaults allow a wall of text."),
+            card_json(
+                "gamma",
+                &sha('c'),
+                "The report defaults allow a wall of text.",
+            ),
             reference_json(
                 "gamma",
                 "group-two",
@@ -1820,7 +1867,11 @@ mod tests {
             serde_json::to_string_pretty(&manifest).unwrap(),
         )
         .unwrap();
-        Catalog { dir, root, _tmp: tmp }
+        Catalog {
+            dir,
+            root,
+            _tmp: tmp,
+        }
     }
 
     fn error_of(catalog: &Catalog) -> String {
@@ -1851,7 +1902,8 @@ mod tests {
         let catalog = catalog("rsi-seeds-priv-");
         let path = catalog.dir.join("seeds/alpha.json");
         let mut card: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
-        card["task"]["description"] = Value::String("Reported in /Users/someone/log.txt".to_string());
+        card["task"]["description"] =
+            Value::String("Reported in /Users/someone/log.txt".to_string());
         fs::write(&path, serde_json::to_string_pretty(&card).unwrap()).unwrap();
         assert!(error_of(&catalog).contains("private log marker"));
     }
@@ -1870,7 +1922,8 @@ mod tests {
     fn a_start_equal_to_the_fix_is_refused() {
         let catalog = catalog("rsi-seeds-same-");
         let path = catalog.dir.join("hidden/gamma/reference.json");
-        let mut reference: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+        let mut reference: Value =
+            serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
         reference["fix_sha"] = Value::String(sha('c'));
         fs::write(&path, serde_json::to_string_pretty(&reference).unwrap()).unwrap();
         assert!(error_of(&catalog).contains("same commit"));
@@ -1898,7 +1951,8 @@ mod tests {
     fn a_split_that_disagrees_with_the_manifest_is_refused() {
         let catalog = catalog("rsi-seeds-split-");
         let path = catalog.dir.join("hidden/alpha/reference.json");
-        let mut reference: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+        let mut reference: Value =
+            serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
         reference["split"] = Value::String("holdout".to_string());
         fs::write(&path, serde_json::to_string_pretty(&reference).unwrap()).unwrap();
         assert!(error_of(&catalog).contains("manifest lists it under exploration"));
@@ -1908,7 +1962,8 @@ mod tests {
     fn a_variant_in_another_group_than_its_original_is_refused() {
         let catalog = catalog("rsi-seeds-variant-");
         let path = catalog.dir.join("hidden/beta/reference.json");
-        let mut reference: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+        let mut reference: Value =
+            serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
         reference["group"] = Value::String("group-two".to_string());
         fs::write(&path, serde_json::to_string_pretty(&reference).unwrap()).unwrap();
         assert!(error_of(&catalog).contains("variants of one problem stay in one group"));
@@ -1918,7 +1973,8 @@ mod tests {
     fn a_problem_in_two_groups_is_refused() {
         let catalog = catalog("rsi-seeds-twogroups-");
         let path = catalog.dir.join("hidden/gamma/reference.json");
-        let mut reference: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+        let mut reference: Value =
+            serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
         reference["problem"] = Value::String("problem-one".to_string());
         fs::write(&path, serde_json::to_string_pretty(&reference).unwrap()).unwrap();
         assert!(error_of(&catalog).contains("one problem, one group"));
@@ -1928,7 +1984,8 @@ mod tests {
     fn a_group_with_a_variant_must_be_declared_variants() {
         let catalog = catalog("rsi-seeds-declared-");
         let path = catalog.dir.join("manifest.json");
-        let mut manifest: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+        let mut manifest: Value =
+            serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
         manifest["groups"][0]["variants"] = Value::Bool(false);
         fs::write(&path, serde_json::to_string_pretty(&manifest).unwrap()).unwrap();
         assert!(error_of(&catalog).contains("declared variants"));
@@ -1949,7 +2006,8 @@ mod tests {
     fn a_holdout_variant_whose_problem_has_no_exploration_seed_is_refused() {
         let catalog = catalog("rsi-seeds-holdout-");
         let path = catalog.dir.join("manifest.json");
-        let mut manifest: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+        let mut manifest: Value =
+            serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
         manifest["exploration"] = serde_json::json!(["gamma"]);
         fs::write(&path, serde_json::to_string_pretty(&manifest).unwrap()).unwrap();
         assert!(error_of(&catalog).contains("no seed in exploration"));
@@ -1965,7 +2023,11 @@ mod tests {
         write_seed(
             &catalog.dir,
             "delta",
-            card_json("delta", &sha('e'), "A tool whose hooks cannot run is called wired in."),
+            card_json(
+                "delta",
+                &sha('e'),
+                "A tool whose hooks cannot run is called wired in.",
+            ),
             reference_json(
                 "delta",
                 "group-three",
@@ -1981,13 +2043,15 @@ mod tests {
             script,
         );
         let path = catalog.dir.join("manifest.json");
-        let mut manifest: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+        let mut manifest: Value =
+            serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
         manifest["holdout"] = serde_json::json!(["beta", "delta"]);
         manifest["groups"].as_array_mut().unwrap().push(serde_json::json!(
             {"id": "group-three", "problem": "problem-three", "seeds": ["delta"], "variants": false}
         ));
         fs::write(&path, serde_json::to_string_pretty(&manifest).unwrap()).unwrap();
-        let (manifest, joined) = validate_catalog(&catalog.dir).expect("an independent holdout validates");
+        let (manifest, joined) =
+            validate_catalog(&catalog.dir).expect("an independent holdout validates");
         let text = report(&manifest, &joined, None).join("\n");
         assert!(
             text.contains("1 of them independent of exploration"),
@@ -2039,7 +2103,10 @@ mod tests {
             .collect::<Vec<_>>();
         assert_eq!(texts.len(), 2);
         for text in &texts {
-            assert!(text.contains(&sha('a')) || text.contains(&sha('c')), "{text}");
+            assert!(
+                text.contains(&sha('a')) || text.contains(&sha('c')),
+                "{text}"
+            );
             assert!(!text.contains("hidden assertion"), "{text}");
             assert!(!text.contains("accept.sh"), "{text}");
             assert!(!text.contains("fix_sha"), "{text}");
@@ -2050,10 +2117,16 @@ mod tests {
             assert!(!all.contains(id), "{id} leaked into the bundle:\n{all}");
         }
         for leaked in [sha('b'), sha('d'), sha('1'), sha('2'), sha('3'), sha('4')] {
-            assert!(!all.contains(&leaked), "{leaked} leaked into the bundle:\n{all}");
+            assert!(
+                !all.contains(&leaked),
+                "{leaked} leaked into the bundle:\n{all}"
+            );
         }
         let manifest = fs::read_to_string(out.join("manifest.json")).unwrap();
-        assert!(manifest.contains("\"split\": \"exploration\""), "{manifest}");
+        assert!(
+            manifest.contains("\"split\": \"exploration\""),
+            "{manifest}"
+        );
         assert_eq!(manifest.matches("blind_id").count(), 2, "{manifest}");
         let starts = fs::read_dir(out.join("start"))
             .unwrap()
@@ -2063,7 +2136,10 @@ mod tests {
         assert_eq!(starts.len(), 2);
         for start in &starts {
             assert!(start.contains("git -C \"$1\" archive "), "{start}");
-            assert!(!start.contains(&sha('b')) && !start.contains(&sha('d')), "{start}");
+            assert!(
+                !start.contains(&sha('b')) && !start.contains(&sha('d')),
+                "{start}"
+            );
         }
         // The holdout seed is not in the generator's exploration bundle.
         let ids: Vec<String> = bundle.tasks.iter().map(|t| t.card.id.clone()).collect();
@@ -2106,7 +2182,11 @@ mod tests {
         assert_eq!(bundle.tasks[0].card.id, "alpha");
         assert_eq!(bundle.withheld.len(), 1);
         assert_eq!(bundle.withheld[0].0, "gamma");
-        assert!(bundle.withheld[0].1.contains("seed alpha"), "{:?}", bundle.withheld);
+        assert!(
+            bundle.withheld[0].1.contains("seed alpha"),
+            "{:?}",
+            bundle.withheld
+        );
         assert!(answer_conflicts(&bundle.tasks, &joined).is_empty());
 
         // The manifest says how many were held back, never which: alpha's fix (gamma's start) is
@@ -2116,11 +2196,17 @@ mod tests {
         assert!(!manifest.contains("gamma"), "{manifest}");
         assert!(!manifest.contains(&sha('b')[..12]), "{manifest}");
         let starts = vec![bundle.tasks[0].card.start_sha.clone()];
-        assert!(bundle_leak_problems(&manifest, &joined, &starts).is_empty(), "{manifest}");
+        assert!(
+            bundle_leak_problems(&manifest, &joined, &starts).is_empty(),
+            "{manifest}"
+        );
         assert_eq!(fs::read_dir(out.join("tasks")).unwrap().count(), 1);
         assert_eq!(fs::read_dir(out.join("start")).unwrap().count(), 1);
         let readme = fs::read_to_string(out.join("README.md")).unwrap();
-        assert!(readme.contains("1 task(s) of this split are not in this bundle"), "{readme}");
+        assert!(
+            readme.contains("1 task(s) of this split are not in this bundle"),
+            "{readme}"
+        );
     }
 
     #[test]
@@ -2141,14 +2227,25 @@ mod tests {
         let (_manifest, joined) = validate_catalog(&catalog.dir).unwrap();
         assert!(leak_problems("{\"blind\": true}", &joined, "").is_empty());
         // A task's own start SHA is visible by design, even when it is another seed's fix.
-        assert!(leak_problems(&format!("{{\"start_sha\": \"{}\"}}", sha('a')), &joined, &sha('a')).is_empty());
+        assert!(leak_problems(
+            &format!("{{\"start_sha\": \"{}\"}}", sha('a')),
+            &joined,
+            &sha('a')
+        )
+        .is_empty());
         for (text, needle) in [
             (format!("{{\"x\": \"{}\"}}", sha('b')), "reference hash"),
-            ("{\"x\": \"the hidden assertion sentence holds\"}".to_string(), "hidden assertion"),
+            (
+                "{\"x\": \"the hidden assertion sentence holds\"}".to_string(),
+                "hidden assertion",
+            ),
             ("{\"x\": \"alpha\"}".to_string(), "original seed id"),
             ("{\"x\": \"accept.sh\"}".to_string(), "hidden script"),
             ("{\"x\": \"hidden/alpha\"}".to_string(), "hidden directory"),
-            ("{\"x\": \"/Users/ada/x\"}".to_string(), "private log marker"),
+            (
+                "{\"x\": \"/Users/ada/x\"}".to_string(),
+                "private log marker",
+            ),
             ("{\"fix_sha\": \"x\"}".to_string(), "forbidden field"),
         ] {
             let found = leak_problems(&text, &joined, "");
@@ -2164,8 +2261,7 @@ mod tests {
         let catalog = catalog("rsi-seeds-blind-leak-");
         let path = catalog.dir.join("seeds/gamma.json");
         let mut card: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
-        card["task"]["description"] =
-            Value::String(format!("Fixed by {} today", &sha('d')[..12]));
+        card["task"]["description"] = Value::String(format!("Fixed by {} today", &sha('d')[..12]));
         fs::write(&path, serde_json::to_string_pretty(&card).unwrap()).unwrap();
         // The card check only compares a seed's own description with its own fix hashes, so the
         // catalog rejects it here; the blind-bundle leak check is the second door and checks the
@@ -2178,7 +2274,10 @@ mod tests {
         };
         let value = blind_task_json(&task).unwrap();
         let text = util::json_text(&value).unwrap();
-        assert!(!leak_problems(&text, &joined, &sha('c')).is_empty(), "{text}");
+        assert!(
+            !leak_problems(&text, &joined, &sha('c')).is_empty(),
+            "{text}"
+        );
     }
 
     fn card_from(dir: &Path, id: &str) -> SeedCard {
@@ -2198,7 +2297,9 @@ mod tests {
         assert!(lines.contains("exploration 2"), "{lines}");
         assert!(lines.contains("holdout 1"), "{lines}");
         assert!(
-            lines.contains("group-one — problem problem-one — 2 seed(s), 1 variant(s), variants grouped"),
+            lines.contains(
+                "group-one — problem problem-one — 2 seed(s), 1 variant(s), variants grouped"
+            ),
             "{lines}"
         );
         assert!(lines.contains("screened out: 1"), "{lines}");
@@ -2221,7 +2322,11 @@ mod tests {
         let explicit = locate_rsi(catalog.dir.to_str().unwrap(), elsewhere.path()).unwrap();
         assert_eq!(util::realpath(&explicit), util::realpath(&catalog.dir));
         let error = locate_rsi("", elsewhere.path()).unwrap_err();
-        assert!(error.message.contains("no rsi/manifest.json"), "{}", error.message);
+        assert!(
+            error.message.contains("no rsi/manifest.json"),
+            "{}",
+            error.message
+        );
     }
 
     #[test]
@@ -2230,7 +2335,11 @@ mod tests {
         assert!(load_gaps(&catalog.dir).unwrap().is_none());
         fs::write(catalog.dir.join("gaps.json"), "{\"schema\": \"nope\"}").unwrap();
         let error = load_gaps(&catalog.dir).unwrap_err();
-        assert!(error.message.contains("harness.rsi.gaps/v0"), "{}", error.message);
+        assert!(
+            error.message.contains("harness.rsi.gaps/v0"),
+            "{}",
+            error.message
+        );
     }
 
     /// A throwaway repository with a base commit and a fix commit, and a catalog naming their
@@ -2245,8 +2354,15 @@ mod tests {
         testutil::git(
             &repo,
             &[
-                "git", "-c", "user.name=test", "-c", "user.email=test@example.invalid",
-                "commit", "-q", "-m", "base",
+                "git",
+                "-c",
+                "user.name=test",
+                "-c",
+                "user.email=test@example.invalid",
+                "commit",
+                "-q",
+                "-m",
+                "base",
             ],
         );
         let (_, base, _) = util::git(&repo, &["rev-parse", "HEAD"]);
@@ -2256,8 +2372,15 @@ mod tests {
         testutil::git(
             &repo,
             &[
-                "git", "-c", "user.name=test", "-c", "user.email=test@example.invalid",
-                "commit", "-q", "-m", "fix",
+                "git",
+                "-c",
+                "user.name=test",
+                "-c",
+                "user.email=test@example.invalid",
+                "commit",
+                "-q",
+                "-m",
+                "fix",
             ],
         );
         let (_, fix, _) = util::git(&repo, &["rev-parse", "HEAD"]);
@@ -2305,7 +2428,11 @@ mod tests {
         let (_manifest, joined) = validate_catalog(&dir).unwrap();
         let _ = &tmp;
         let error = verify_one(&repo, &joined[0], &tmp.path().join("target"), None).unwrap_err();
-        assert!(error.message.contains("reference says"), "{}", error.message);
+        assert!(
+            error.message.contains("reference says"),
+            "{}",
+            error.message
+        );
     }
 
     #[test]
@@ -2316,7 +2443,11 @@ mod tests {
         let (_manifest, joined) = validate_catalog(&dir).unwrap();
         let outcome = verify_one(&repo, &joined[0], &tmp.path().join("target"), None).unwrap();
         assert!(!outcome.holds(), "{outcome:?}");
-        assert!(outcome.problem.contains("Cargo.toml"), "{}", outcome.problem);
+        assert!(
+            outcome.problem.contains("Cargo.toml"),
+            "{}",
+            outcome.problem
+        );
         assert!(outcome.to_json()["verified"] == Value::Bool(false));
     }
 

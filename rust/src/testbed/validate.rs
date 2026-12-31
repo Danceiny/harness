@@ -42,7 +42,11 @@ pub fn compare(before: &Fingerprint, after: &Fingerprint) -> Validation {
     let mut validation = Validation::default();
     for (key, was) in before {
         let Some(now) = after.get(key) else {
-            validation.drifted.push(Drift { key: key.clone(), before: shown(was), after: "(gone)".to_string() });
+            validation.drifted.push(Drift {
+                key: key.clone(),
+                before: shown(was),
+                after: "(gone)".to_string(),
+            });
             continue;
         };
         let moved = if !was.version.is_empty() && !now.version.is_empty() {
@@ -52,7 +56,11 @@ pub fn compare(before: &Fingerprint, after: &Fingerprint) -> Validation {
             was.value != now.value
         };
         if moved {
-            validation.drifted.push(Drift { key: key.clone(), before: shown(was), after: shown(now) });
+            validation.drifted.push(Drift {
+                key: key.clone(),
+                before: shown(was),
+                after: shown(now),
+            });
         }
     }
     validation.unversioned.sort();
@@ -114,7 +122,9 @@ pub fn observe(
         };
         super::provider::call(manifest, Op::Observe, request)
     };
-    Ok(observe_with(key, until, within_s, every_s, &mut call, sleep))
+    Ok(observe_with(
+        key, until, within_s, every_s, &mut call, sleep,
+    ))
 }
 
 /// The window itself, with the provider call injected. Time is what `sleep` was asked to wait, so a
@@ -130,19 +140,33 @@ fn observe_with(
     sleep: &mut dyn FnMut(u64),
 ) -> Window {
     let every_s = every_s.max(1);
-    let mut window =
-        Window { key: key.to_string(), until: until.to_string(), within_s, ..Window::default() };
+    let mut window = Window {
+        key: key.to_string(),
+        until: until.to_string(),
+        within_s,
+        ..Window::default()
+    };
     let mut elapsed = 0u64;
     loop {
         let (satisfied, failed, note) = match call() {
             Err(error) => (false, true, error.to_string()),
             Ok(response) if !response.ok || response.error.is_some() => {
-                let error = response.error.unwrap_or_else(|| "the provider answered not ok".to_string());
+                let error = response
+                    .error
+                    .unwrap_or_else(|| "the provider answered not ok".to_string());
                 (false, true, error)
             }
-            Ok(response) => (response.satisfied == Some(true), false, facts_note(&response)),
+            Ok(response) => (
+                response.satisfied == Some(true),
+                false,
+                facts_note(&response),
+            ),
         };
-        window.samples.push(Sample { t_s: elapsed as f64, satisfied, note });
+        window.samples.push(Sample {
+            t_s: elapsed as f64,
+            satisfied,
+            note,
+        });
         if satisfied {
             window.satisfied = true;
             return window;
@@ -165,7 +189,12 @@ fn facts_note(response: &Response) -> String {
     if response.facts.is_empty() {
         return "(no facts)".to_string();
     }
-    response.facts.iter().map(|(key, fact)| format!("{}={}", key, fact.value)).collect::<Vec<_>>().join(", ")
+    response
+        .facts
+        .iter()
+        .map(|(key, fact)| format!("{}={}", key, fact.value))
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 #[cfg(test)]
@@ -173,16 +202,27 @@ mod tests {
     use super::*;
 
     fn fact(value: &str, version: &str) -> Fact {
-        Fact { value: value.to_string(), provider: "p".to_string(), version: version.to_string(), ..Fact::default() }
+        Fact {
+            value: value.to_string(),
+            provider: "p".to_string(),
+            version: version.to_string(),
+            ..Fact::default()
+        }
     }
 
     fn print(facts: &[(&str, Fact)]) -> Fingerprint {
-        facts.iter().map(|(k, f)| (k.to_string(), f.clone())).collect()
+        facts
+            .iter()
+            .map(|(k, f)| (k.to_string(), f.clone()))
+            .collect()
     }
 
     #[test]
     fn an_unchanged_reading_holds() {
-        let before = print(&[("route.lane", fact("t42", "rv-1")), ("config.flag", fact("on", ""))]);
+        let before = print(&[
+            ("route.lane", fact("t42", "rv-1")),
+            ("config.flag", fact("on", "")),
+        ]);
         let validation = compare(&before, &before.clone());
         assert!(validation.holds());
         assert_eq!(validation.unversioned, vec!["config.flag".to_string()]);
@@ -195,7 +235,11 @@ mod tests {
         let validation = compare(&before, &after);
         assert_eq!(
             validation.drifted,
-            vec![Drift { key: "route.lane".into(), before: "t42@rv-1".into(), after: "t42@rv-2".into() }]
+            vec![Drift {
+                key: "route.lane".into(),
+                before: "t42@rv-1".into(),
+                after: "t42@rv-2".into()
+            }]
         );
         assert!(validation.unversioned.is_empty());
     }
@@ -212,8 +256,18 @@ mod tests {
         let before = print(&[("z.key", fact("1", "")), ("hw", fact("x", "v1"))]);
         let after = print(&[("z.key", fact("2", "")), ("hw", fact("x", ""))]);
         let validation = compare(&before, &after);
-        assert_eq!(validation.drifted, vec![Drift { key: "z.key".into(), before: "1".into(), after: "2".into() }]);
-        assert_eq!(validation.unversioned, vec!["hw".to_string(), "z.key".to_string()]);
+        assert_eq!(
+            validation.drifted,
+            vec![Drift {
+                key: "z.key".into(),
+                before: "1".into(),
+                after: "2".into()
+            }]
+        );
+        assert_eq!(
+            validation.unversioned,
+            vec!["hw".to_string(), "z.key".to_string()]
+        );
     }
 
     #[test]
@@ -223,19 +277,34 @@ mod tests {
         let validation = compare(&before, &after);
         assert_eq!(
             validation.drifted,
-            vec![Drift { key: "route.lane".into(), before: "t42@rv-1".into(), after: "(gone)".into() }]
+            vec![Drift {
+                key: "route.lane".into(),
+                before: "t42@rv-1".into(),
+                after: "(gone)".into()
+            }]
         );
     }
 
     fn answer(satisfied: bool, value: &str) -> Result<Response> {
         let mut facts = std::collections::BTreeMap::new();
         facts.insert("data.order".to_string(), fact(value, ""));
-        Ok(Response { ok: true, facts, satisfied: Some(satisfied), ..Response::default() })
+        Ok(Response {
+            ok: true,
+            facts,
+            satisfied: Some(satisfied),
+            ..Response::default()
+        })
     }
 
     /// Run a window over scripted answers (the last repeats); returns it and what was slept.
-    fn run(answers: Vec<Result<Response>>, within_s: u64, every_s: u64) -> (Window, Vec<u64>, usize) {
-        let mut answers = answers.into_iter().collect::<std::collections::VecDeque<_>>();
+    fn run(
+        answers: Vec<Result<Response>>,
+        within_s: u64,
+        every_s: u64,
+    ) -> (Window, Vec<u64>, usize) {
+        let mut answers = answers
+            .into_iter()
+            .collect::<std::collections::VecDeque<_>>();
         let mut calls = 0usize;
         let mut call = || {
             calls += 1;
@@ -250,7 +319,14 @@ mod tests {
         };
         let mut slept = Vec::new();
         let mut sleep = |s: u64| slept.push(s);
-        let window = observe_with("data.order", "paid", within_s, every_s, &mut call, &mut sleep);
+        let window = observe_with(
+            "data.order",
+            "paid",
+            within_s,
+            every_s,
+            &mut call,
+            &mut sleep,
+        );
         (window, slept, calls)
     }
 
@@ -260,21 +336,45 @@ mod tests {
         assert!(window.satisfied && !window.timed_out);
         assert_eq!(calls, 1);
         assert!(slept.is_empty());
-        assert_eq!(window.samples, vec![Sample { t_s: 0.0, satisfied: true, note: "data.order=paid".into() }]);
-        assert_eq!((window.key.as_str(), window.until.as_str(), window.within_s), ("data.order", "paid", 60));
+        assert_eq!(
+            window.samples,
+            vec![Sample {
+                t_s: 0.0,
+                satisfied: true,
+                note: "data.order=paid".into()
+            }]
+        );
+        assert_eq!(
+            (window.key.as_str(), window.until.as_str(), window.within_s),
+            ("data.order", "paid", 60)
+        );
     }
 
     #[test]
     fn satisfied_on_the_third_sample_keeps_every_sample() {
-        let (window, slept, _) =
-            run(vec![answer(false, "new"), answer(false, "pending"), answer(true, "paid")], 60, 5);
+        let (window, slept, _) = run(
+            vec![
+                answer(false, "new"),
+                answer(false, "pending"),
+                answer(true, "paid"),
+            ],
+            60,
+            5,
+        );
         assert!(window.satisfied && !window.timed_out);
         assert_eq!(slept, vec![5, 5]);
-        let seen: Vec<(f64, bool, &str)> =
-            window.samples.iter().map(|s| (s.t_s, s.satisfied, s.note.as_str())).collect();
+        let seen: Vec<(f64, bool, &str)> = window
+            .samples
+            .iter()
+            .map(|s| (s.t_s, s.satisfied, s.note.as_str()))
+            .collect();
         assert_eq!(
             seen,
-            vec![(0.0, false, "data.order=new"), (5.0, false, "data.order=pending"), (10.0, true, "data.order=paid")]
+            vec![
+                (0.0, false, "data.order=new"),
+                (5.0, false, "data.order=pending"),
+                (10.0, true, "data.order=paid")
+            ]
         );
     }
 
@@ -289,7 +389,11 @@ mod tests {
 
     #[test]
     fn a_provider_error_ends_the_window_early() {
-        let failed = Ok(Response { ok: false, error: Some("lane t42 is gone".into()), ..Response::default() });
+        let failed = Ok(Response {
+            ok: false,
+            error: Some("lane t42 is gone".into()),
+            ..Response::default()
+        });
         let (window, slept, calls) = run(vec![answer(false, "new"), failed], 60, 5);
         assert!(!window.satisfied && !window.timed_out);
         assert_eq!(calls, 2);
@@ -299,7 +403,13 @@ mod tests {
 
     #[test]
     fn a_failed_call_ends_the_window_with_its_message() {
-        let (window, _, calls) = run(vec![Err(crate::util::HarnessError::new("provider lane: observe timed out"))], 60, 5);
+        let (window, _, calls) = run(
+            vec![Err(crate::util::HarnessError::new(
+                "provider lane: observe timed out",
+            ))],
+            60,
+            5,
+        );
         assert!(!window.satisfied && !window.timed_out);
         assert_eq!(calls, 1);
         assert!(window.samples[0].note.contains("observe timed out"));

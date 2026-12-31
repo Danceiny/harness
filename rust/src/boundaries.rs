@@ -17,7 +17,12 @@ use crate::util;
 
 // --- owners ------------------------------------------------------------------------------------------------
 
-const CODEOWNERS: [&str; 4] = [".github/CODEOWNERS", "CODEOWNERS", "docs/CODEOWNERS", ".gitlab/CODEOWNERS"];
+const CODEOWNERS: [&str; 4] = [
+    ".github/CODEOWNERS",
+    "CODEOWNERS",
+    "docs/CODEOWNERS",
+    ".gitlab/CODEOWNERS",
+];
 
 /// One line of an ownership file: who, and the globs it gives them.
 struct Claim {
@@ -36,14 +41,21 @@ struct Draft {
 
 /// The ownership file of the repository, by its path from the root.
 pub fn ownership_file(root: &Path) -> Option<String> {
-    CODEOWNERS.iter().find(|name| root.join(name).is_file()).map(|name| name.to_string())
+    CODEOWNERS
+        .iter()
+        .find(|name| root.join(name).is_file())
+        .map(|name| name.to_string())
 }
 
 /// A CODEOWNERS pattern as globs from the root. `docs/` is a directory of that name anywhere, `/docs/` only the top one.
 fn globs_of(pattern: &str) -> Vec<String> {
     let body = pattern.trim_start_matches('/').trim_end_matches('/');
     let anchored = pattern.starts_with('/') || body.contains('/');
-    let base = if anchored || body.starts_with("**") { body.to_string() } else { format!("**/{body}") };
+    let base = if anchored || body.starts_with("**") {
+        body.to_string()
+    } else {
+        format!("**/{body}")
+    };
     let last = body.rsplit('/').next().unwrap_or(body);
     if pattern.ends_with('/') {
         return vec![format!("{base}/**")];
@@ -67,12 +79,19 @@ fn claims(text: &str, left: &mut Vec<String>) -> Vec<Claim> {
     for line in text.lines() {
         let line = line.split(" #").next().unwrap_or("").trim();
         // GitLab's section headings: `[Docs]`, `^[Docs][2] @team`.
-        if line.is_empty() || line.starts_with('#') || line.starts_with('[') || line.starts_with("^[") {
+        if line.is_empty()
+            || line.starts_with('#')
+            || line.starts_with('[')
+            || line.starts_with("^[")
+        {
             continue;
         }
         let mut words = line.split_whitespace();
         let pattern = words.next().unwrap_or("");
-        let owners: Vec<String> = words.map(owner_name).filter(|name| !name.is_empty()).collect();
+        let owners: Vec<String> = words
+            .map(owner_name)
+            .filter(|name| !name.is_empty())
+            .collect();
         if matches!(pattern, "*" | "/" | "/*" | "**" | "/**") {
             left.push(format!("`{pattern}`: everything else belongs to {}; an area for it would make every change cross", owners.join(", ")));
             continue;
@@ -82,9 +101,15 @@ fn claims(text: &str, left: &mut Vec<String>) -> Vec<Claim> {
             continue;
         };
         if owners.len() > 1 {
-            left.push(format!("`{pattern}` also names {}: an area has one owner", owners[1..].join(", ")));
+            left.push(format!(
+                "`{pattern}` also names {}: an area has one owner",
+                owners[1..].join(", ")
+            ));
         }
-        out.push(Claim { owner: owner.clone(), globs: globs_of(pattern) });
+        out.push(Claim {
+            owner: owner.clone(),
+            globs: globs_of(pattern),
+        });
     }
     out
 }
@@ -92,7 +117,10 @@ fn claims(text: &str, left: &mut Vec<String>) -> Vec<Claim> {
 fn draft(root: &Path) -> Option<Draft> {
     let source = ownership_file(root)?;
     let text = fs::read_to_string(root.join(&source)).ok()?;
-    let mut draft = Draft { source, ..Draft::default() };
+    let mut draft = Draft {
+        source,
+        ..Draft::default()
+    };
     for claim in claims(&text, &mut draft.left) {
         let globs = draft.areas.entry(claim.owner).or_default();
         for glob in claim.globs {
@@ -105,8 +133,15 @@ fn draft(root: &Path) -> Option<Draft> {
     let base = |glob: &str| glob.split('*').next().unwrap_or("").to_string();
     for (owner, globs) in &draft.areas {
         for (other, inner) in &draft.areas {
-            for (wide, narrow) in globs.iter().flat_map(|wide| inner.iter().map(move |narrow| (wide, narrow))) {
-                if owner != other && wide.ends_with("/**") && !base(wide).is_empty() && base(narrow).starts_with(&base(wide)) {
+            for (wide, narrow) in globs
+                .iter()
+                .flat_map(|wide| inner.iter().map(move |narrow| (wide, narrow)))
+            {
+                if owner != other
+                    && wide.ends_with("/**")
+                    && !base(wide).is_empty()
+                    && base(narrow).starts_with(&base(wide))
+                {
                     draft.left.push(format!("`{narrow}` ({other}) lies inside `{wide}` ({owner}): a change there counts for both"));
                 }
             }
@@ -122,19 +157,40 @@ pub fn reviewers(root: &Path, files: &[String]) -> Option<(String, Vec<String>, 
     let source = ownership_file(root)?;
     let text = fs::read_to_string(root.join(&source)).ok()?;
     let mut lines: Vec<(Vec<String>, Vec<String>)> = Vec::new();
-    for line in text.lines().map(|line| line.split(" #").next().unwrap_or("").trim()) {
+    for line in text
+        .lines()
+        .map(|line| line.split(" #").next().unwrap_or("").trim())
+    {
         if line.is_empty() || line.starts_with(['#', '[']) || line.starts_with("^[") {
             continue;
         }
         let mut words = line.split_whitespace();
         let pattern = words.next().unwrap_or("");
-        let globs = if matches!(pattern, "/" | "/**") { vec!["**".to_string()] } else { globs_of(pattern) };
-        lines.push((globs, words.map(owner_name).filter(|name| !name.is_empty()).collect()));
+        let globs = if matches!(pattern, "/" | "/**") {
+            vec!["**".to_string()]
+        } else {
+            globs_of(pattern)
+        };
+        lines.push((
+            globs,
+            words
+                .map(owner_name)
+                .filter(|name| !name.is_empty())
+                .collect(),
+        ));
     }
-    let of = |file: &String| lines.iter().rfind(|(globs, _)| globs.iter().any(|glob| util::glob_match(file, glob)));
+    let of = |file: &String| {
+        lines
+            .iter()
+            .rfind(|(globs, _)| globs.iter().any(|glob| util::glob_match(file, glob)))
+    };
     // A long file and a large repository together would take minutes.
     let read = files.len().min(10_000_000 / lines.len().max(1));
-    let names: std::collections::BTreeSet<&String> = files[..read].iter().filter_map(of).flat_map(|(_, names)| names).collect();
+    let names: std::collections::BTreeSet<&String> = files[..read]
+        .iter()
+        .filter_map(of)
+        .flat_map(|(_, names)| names)
+        .collect();
     Some((source, names.into_iter().cloned().collect(), read))
 }
 
@@ -144,7 +200,11 @@ pub fn areas(root: &Path, declared: &OwnersConfig) -> Option<(String, OwnersConf
         return Some((".harness/project.toml".to_string(), declared.clone()));
     }
     let draft = draft(root)?;
-    let areas = draft.areas.into_iter().map(|(owner, path)| crate::config::OwnerArea { owner, path }).collect();
+    let areas = draft
+        .areas
+        .into_iter()
+        .map(|(owner, path)| crate::config::OwnerArea { owner, path })
+        .collect();
     Some((draft.source, OwnersConfig { areas }))
 }
 
@@ -171,16 +231,56 @@ pub struct Tool {
 pub fn tools(root: &Path) -> Vec<Tool> {
     const KNOWN: [(&str, &str, &str, &str); 11] = [
         ("import-linter", ".importlinter", "", "lint-imports"),
-        ("import-linter", "setup.cfg", "[importlinter", "lint-imports"),
-        ("import-linter", "pyproject.toml", "[tool.importlinter", "lint-imports"),
-        ("dependency-cruiser", ".dependency-cruiser.js", "", "npx --no-install depcruise {path}"),
-        ("dependency-cruiser", ".dependency-cruiser.cjs", "", "npx --no-install depcruise {path}"),
-        ("dependency-cruiser", ".dependency-cruiser.mjs", "", "npx --no-install depcruise {path}"),
-        ("dependency-cruiser", ".dependency-cruiser.json", "", "npx --no-install depcruise {path}"),
-        ("go-arch-lint", ".go-arch-lint.yml", "", "go-arch-lint check --project-path {path}"),
+        (
+            "import-linter",
+            "setup.cfg",
+            "[importlinter",
+            "lint-imports",
+        ),
+        (
+            "import-linter",
+            "pyproject.toml",
+            "[tool.importlinter",
+            "lint-imports",
+        ),
+        (
+            "dependency-cruiser",
+            ".dependency-cruiser.js",
+            "",
+            "npx --no-install depcruise {path}",
+        ),
+        (
+            "dependency-cruiser",
+            ".dependency-cruiser.cjs",
+            "",
+            "npx --no-install depcruise {path}",
+        ),
+        (
+            "dependency-cruiser",
+            ".dependency-cruiser.mjs",
+            "",
+            "npx --no-install depcruise {path}",
+        ),
+        (
+            "dependency-cruiser",
+            ".dependency-cruiser.json",
+            "",
+            "npx --no-install depcruise {path}",
+        ),
+        (
+            "go-arch-lint",
+            ".go-arch-lint.yml",
+            "",
+            "go-arch-lint check --project-path {path}",
+        ),
         ("deptrac", "deptrac.yaml", "", "vendor/bin/deptrac analyse"),
         ("packwerk", "packwerk.yml", "", "bin/packwerk check"),
-        ("ArchUnit", "build.gradle", "archunit", "./gradlew test --tests '*Arch*'"),
+        (
+            "ArchUnit",
+            "build.gradle",
+            "archunit",
+            "./gradlew test --tests '*Arch*'",
+        ),
     ];
     let mut out: Vec<Tool> = Vec::new();
     for (name, config, holds, run) in KNOWN {
@@ -189,7 +289,11 @@ pub fn tools(root: &Path) -> Vec<Tool> {
             Err(_) => false,
         };
         if found && !out.iter().any(|tool| tool.name == name) {
-            out.push(Tool { name, config: config.to_string(), run });
+            out.push(Tool {
+                name,
+                config: config.to_string(),
+                run,
+            });
         }
     }
     out
@@ -203,7 +307,10 @@ pub fn render(root: &Path, owners: &OwnersConfig) -> String {
     let literal = |text: &str| Value::String(text.to_string()).to_string();
     lines.push(String::new());
     if !owners.areas.is_empty() {
-        lines.push(format!("# Owners: {} area(s) are declared already.", owners.areas.len()));
+        lines.push(format!(
+            "# Owners: {} area(s) are declared already.",
+            owners.areas.len()
+        ));
     } else if let Some(draft) = draft(root) {
         lines.push(format!("# Owners, from {}. It says who reviews a file; an area says who answers for the behaviour.", draft.source));
         for left in &draft.left {
@@ -211,11 +318,19 @@ pub fn render(root: &Path, owners: &OwnersConfig) -> String {
         }
         for (owner, globs) in &draft.areas {
             let globs: Vec<String> = globs.iter().map(|glob| literal(glob)).collect();
-            lines.push(format!("[[owners.area]]\nowner = {}\npath = [{}]\n", literal(owner), globs.join(", ")));
+            lines.push(format!(
+                "[[owners.area]]\nowner = {}\npath = [{}]\n",
+                literal(owner),
+                globs.join(", ")
+            ));
         }
     } else {
-        lines.push("# Owners: no CODEOWNERS file to draft from. One table for each team:".to_string());
-        lines.push("# [[owners.area]]\n# owner = \"payments\"\n# path = [\"payments/**\"]".to_string());
+        lines.push(
+            "# Owners: no CODEOWNERS file to draft from. One table for each team:".to_string(),
+        );
+        lines.push(
+            "# [[owners.area]]\n# owner = \"payments\"\n# path = [\"payments/**\"]".to_string(),
+        );
     }
     lines.push(String::new());
     let found = tools(root);
@@ -223,8 +338,16 @@ pub fn render(root: &Path, owners: &OwnersConfig) -> String {
         lines.push("# Architecture rules: no architecture tool is configured here. A rule may be any command: `harness playbook technical-architecture`".to_string());
     }
     for tool in &found {
-        lines.push(format!("# {} is configured in {}. As a check of every task:", tool.name, tool.config));
-        lines.push(format!("[[dod.item]]\nid = \"{}\"\ntext = \"The code keeps the boundaries of {}\"\nrun = {}", tool.name.to_lowercase(), tool.config, literal(&tool.run.replace("{path}", "src"))));
+        lines.push(format!(
+            "# {} is configured in {}. As a check of every task:",
+            tool.name, tool.config
+        ));
+        lines.push(format!(
+            "[[dod.item]]\nid = \"{}\"\ntext = \"The code keeps the boundaries of {}\"\nrun = {}",
+            tool.name.to_lowercase(),
+            tool.config,
+            literal(&tool.run.replace("{path}", "src"))
+        ));
         lines.push("# To have it prove itself first, write {path} in `run` and give it the code and two samples:".to_string());
         lines.push("# path = \"src\"\n# bad = \"<a sample that breaks a rule>\"\n# good = \"<a sample that breaks none>\"".to_string());
     }
@@ -307,8 +430,16 @@ mod tests {
         assert_eq!(of("apps/web/index.ts"), ["web"]);
         assert_eq!(of("services/infra/x.tf"), ["ops"]);
         assert_eq!(of("payments/ledger/x.go"), ["ledger", "payments"]);
-        assert!(of("README.md").is_empty(), "the catch-all is not an area: {text}");
-        for told in ["everyone", "also names ana", "`/orphan/`: nobody", "lies inside `payments/**` (payments)"] {
+        assert!(
+            of("README.md").is_empty(),
+            "the catch-all is not an area: {text}"
+        );
+        for told in [
+            "everyone",
+            "also names ana",
+            "`/orphan/`: nobody",
+            "lies inside `payments/**` (payments)",
+        ] {
             assert!(text.contains(told), "{told}: {text}");
         }
         assert!(!text.contains("acme.example"), "{text}");
@@ -318,7 +449,11 @@ mod tests {
     fn a_repository_without_either_gets_examples_only() {
         let dir = tree(&[("pyproject.toml", "[project]\nname = \"x\"\n")]);
         let text = render(dir.path(), &OwnersConfig::default());
-        assert!(text.lines().all(|line| line.is_empty() || line.starts_with('#')), "{text}");
+        assert!(
+            text.lines()
+                .all(|line| line.is_empty() || line.starts_with('#')),
+            "{text}"
+        );
         assert!(tools(dir.path()).is_empty() && ownership_file(dir.path()).is_none());
     }
 
@@ -326,9 +461,21 @@ mod tests {
     fn an_architecture_tool_is_found_by_its_configuration() {
         for (file, text, name) in [
             (".importlinter", "[importlinter]\n", "import-linter"),
-            ("pyproject.toml", "[tool.importlinter]\nroot_package = \"a\"\n", "import-linter"),
-            (".dependency-cruiser.cjs", "module.exports = {}\n", "dependency-cruiser"),
-            ("build.gradle", "testImplementation 'com.tngtech.archunit:archunit:1'\n", "ArchUnit"),
+            (
+                "pyproject.toml",
+                "[tool.importlinter]\nroot_package = \"a\"\n",
+                "import-linter",
+            ),
+            (
+                ".dependency-cruiser.cjs",
+                "module.exports = {}\n",
+                "dependency-cruiser",
+            ),
+            (
+                "build.gradle",
+                "testImplementation 'com.tngtech.archunit:archunit:1'\n",
+                "ArchUnit",
+            ),
         ] {
             let dir = tree(&[(file, text)]);
             let found = tools(dir.path());
@@ -350,18 +497,33 @@ mod tests {
         ]);
         let run = |item: Value| {
             let line = proven("layer", &item).unwrap().unwrap();
-            let out = std::process::Command::new("sh").arg("-c").arg(line).current_dir(dir.path()).output().unwrap();
-            (out.status.code().unwrap(), String::from_utf8_lossy(&out.stdout).into_owned())
+            let out = std::process::Command::new("sh")
+                .arg("-c")
+                .arg(line)
+                .current_dir(dir.path())
+                .output()
+                .unwrap();
+            (
+                out.status.code().unwrap(),
+                String::from_utf8_lossy(&out.stdout).into_owned(),
+            )
         };
         let rule = |run: &str, bad: &str| json!({"id": "layer", "text": "No infra", "run": run, "path": "src", "bad": bad, "good": "good"});
         let search = "test -d {path} && ! grep -rn infra {path}  # the rule";
         let (code, text) = run(rule(search, "it's bad"));
         assert_eq!(code, 0, "{text}");
-        assert!(text.contains("rule layer: fails on it's bad, passes on good"), "{text}");
+        assert!(
+            text.contains("rule layer: fails on it's bad, passes on good"),
+            "{text}"
+        );
         fs::write(dir.path().join("src/b.txt"), "x\ninfra\n").unwrap();
         let (code, text) = run(rule(search, "it's bad"));
         assert_eq!(code, 1);
-        assert!(text.contains("src/b.txt:2:infra") && text.contains("rule layer is broken in src: No infra"), "{text}");
+        assert!(
+            text.contains("src/b.txt:2:infra")
+                && text.contains("rule layer is broken in src: No infra"),
+            "{text}"
+        );
         for (command, bad, why) in [
             ("true {path}", "it's bad", "it passes on it's bad"),
             ("false {path}", "it's bad", "it fails on good"),
@@ -369,9 +531,20 @@ mod tests {
             ("no-such-tool-here {path}", "it's bad", "could not run"),
         ] {
             let (code, text) = run(rule(command, bad));
-            assert!(code == 1 && text.contains("not proven") && text.contains(why), "{command}: {text}");
+            assert!(
+                code == 1 && text.contains("not proven") && text.contains(why),
+                "{command}: {text}"
+            );
         }
-        assert!(proven("x", &json!({"run": "make x", "path": "src"})).is_none(), "an ordinary item");
-        assert!(proven("x", &json!({"run": "make x", "path": "src", "bad": "b", "good": "g"})).unwrap().is_err());
+        assert!(
+            proven("x", &json!({"run": "make x", "path": "src"})).is_none(),
+            "an ordinary item"
+        );
+        assert!(proven(
+            "x",
+            &json!({"run": "make x", "path": "src", "bad": "b", "good": "g"})
+        )
+        .unwrap()
+        .is_err());
     }
 }

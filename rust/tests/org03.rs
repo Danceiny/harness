@@ -65,25 +65,37 @@ fn the_org03_fixture_packs_state_opposite_rules() {
     let a_candidate = experiment().join("fixtures/orgs/helioscope-press/candidate");
     let b_pack = experiment().join("fixtures/orgs/bramble-hollow/pack");
 
-    let a: toml::Value = toml::from_str(&read(&a_pack.join("manifest.toml"))).expect("A manifest parses");
-    let c: toml::Value = toml::from_str(&read(&a_candidate.join("manifest.toml"))).expect("candidate manifest parses");
-    let b: toml::Value = toml::from_str(&read(&b_pack.join("manifest.toml"))).expect("B manifest parses");
+    let a: toml::Value =
+        toml::from_str(&read(&a_pack.join("manifest.toml"))).expect("A manifest parses");
+    let c: toml::Value = toml::from_str(&read(&a_candidate.join("manifest.toml")))
+        .expect("candidate manifest parses");
+    let b: toml::Value =
+        toml::from_str(&read(&b_pack.join("manifest.toml"))).expect("B manifest parses");
     assert_eq!(a["org"]["id"].as_str(), Some("helioscope-press"));
     assert_eq!(b["org"]["id"].as_str(), Some("bramble-hollow"));
     assert_eq!(c["org"]["id"].as_str(), Some("helioscope-press"));
-    assert_ne!(a["org"]["rev"].as_str(), c["org"]["rev"].as_str(), "the candidate is a new pack rev");
+    assert_ne!(
+        a["org"]["rev"].as_str(),
+        c["org"]["rev"].as_str(),
+        "the candidate is a new pack rev"
+    );
 
     let packs = |doc: &toml::Value| -> Vec<toml::Value> {
         doc["pack"].as_array().cloned().unwrap_or_default()
     };
     let find = |doc: &toml::Value, id: &str| -> Option<toml::Value> {
-        packs(doc).into_iter().find(|p| p["id"].as_str() == Some(id))
+        packs(doc)
+            .into_iter()
+            .find(|p| p["id"].as_str() == Some(id))
     };
     // A's pack: review-gate is shared, the candidate adds the release-review custom domain extending it
     let gate = find(&a, "review-gate").expect("A has review-gate");
     assert_eq!(gate["kind"].as_str(), Some("domain"));
     assert_eq!(gate["scope"].as_str(), Some("shared"));
-    assert!(find(&a, "release-review").is_none(), "the base pack has no release-review domain yet");
+    assert!(
+        find(&a, "release-review").is_none(),
+        "the base pack has no release-review domain yet"
+    );
     let review = find(&c, "release-review").expect("the candidate adds release-review");
     assert_eq!(review["kind"].as_str(), Some("domain"));
     assert_eq!(review["scope"].as_str(), Some("custom"));
@@ -93,12 +105,19 @@ fn the_org03_fixture_packs_state_opposite_rules() {
     let authority = find(&b, "publish-authority").expect("B has publish-authority");
     assert_eq!(authority["kind"].as_str(), Some("domain"));
     assert_eq!(authority["scope"].as_str(), Some("shared"));
-    assert!(find(&b, "release-review").is_none(), "B never gets A's rule");
+    assert!(
+        find(&b, "release-review").is_none(),
+        "B never gets A's rule"
+    );
 
     let a_rule = read(&a_candidate.join("domains/custom/release-review/release-review.md"));
     assert!(a_rule.contains("A release note in `releases/<release>.md` is published only after a second seat other than its"));
     assert!(a_rule.contains("approved it."));
-    assert!(a_rule.contains("Rule owner") && a_rule.contains("Version: 1") && a_rule.contains("Revoke:"));
+    assert!(
+        a_rule.contains("Rule owner")
+            && a_rule.contains("Version: 1")
+            && a_rule.contains("Revoke:")
+    );
     let b_rule = read(&b_pack.join("domains/shared/publish-authority/publish-authority.md"));
     assert!(b_rule.contains("publishes it directly") && b_rule.contains("No second review"));
     let gate_body = read(&a_pack.join("domains/shared/review-gate/review-gate.md"));
@@ -111,8 +130,14 @@ fn the_org03_fixture_packs_state_opposite_rules() {
     assert_eq!(b_approval["in_force"], Value::Bool(true));
     assert_eq!(c_approval["approved"], Value::Bool(false));
     assert_eq!(c_approval["in_force"], Value::Bool(false));
-    assert!(a_approval["rule_owner"].as_str().unwrap_or("").contains("ines"));
-    assert!(b_approval["rule_owner"].as_str().unwrap_or("").contains("bo"));
+    assert!(a_approval["rule_owner"]
+        .as_str()
+        .unwrap_or("")
+        .contains("ines"));
+    assert!(b_approval["rule_owner"]
+        .as_str()
+        .unwrap_or("")
+        .contains("bo"));
 
     // every binding file of the candidate's new domain exists (5-9 per the MECE rules)
     let bindings = a_candidate.join("domains/custom/release-review/bindings");
@@ -121,14 +146,24 @@ fn the_org03_fixture_packs_state_opposite_rules() {
         .flatten()
         .filter(|entry| entry.path().extension().map(|e| e == "md").unwrap_or(false))
         .count();
-    assert!((5..=9).contains(&count), "expected 5-9 bindings, found {count}");
-    assert!(a_candidate.join("checks/review-check.sh").is_file(), "the candidate ships its regression test");
+    assert!(
+        (5..=9).contains(&count),
+        "expected 5-9 bindings, found {count}"
+    );
+    assert!(
+        a_candidate.join("checks/review-check.sh").is_file(),
+        "the candidate ships its regression test"
+    );
 
     // the fixture input carries the unique marker; the pack candidates carry none
     assert!(read(&experiment().join("fixtures/correction-a.txt")).contains(SENTINEL));
     for path in [&a_pack, &a_candidate, &b_pack] {
         for entry in walk(path) {
-            assert!(!read(&entry).contains(SENTINEL), "{} carries the sentinel", entry.display());
+            assert!(
+                !read(&entry).contains(SENTINEL),
+                "{} carries the sentinel",
+                entry.display()
+            );
         }
     }
 }
@@ -178,9 +213,15 @@ fn the_recorded_org03_report_holds() {
     // correction: owner, scope, version, revoke; verified red/green; draft Org Pack candidate
     let c = &report["correction"];
     assert!(c["rule"]["owner"].as_str().unwrap_or("").contains("ines"));
-    assert_eq!(c["rule"]["scope"], serde_json::json!(["releases/**", "reviews/**"]));
+    assert_eq!(
+        c["rule"]["scope"],
+        serde_json::json!(["releases/**", "reviews/**"])
+    );
     assert_eq!(c["rule"]["version"].as_str(), Some("1"));
-    assert!(c["rule"]["revoke"].as_str().unwrap_or("").contains("approve"));
+    assert!(c["rule"]["revoke"]
+        .as_str()
+        .unwrap_or("")
+        .contains("approve"));
     assert_eq!(c["correct"]["verified"], Value::Bool(true));
     assert_eq!(c["correct"]["bad_exit"].as_i64(), Some(1));
     assert_eq!(c["correct"]["good_exit"].as_i64(), Some(0));
@@ -201,7 +242,9 @@ fn the_recorded_org03_report_holds() {
     assert!(cand["bindings"].as_i64().unwrap_or(0) >= 5);
     assert!(c["export_bundle"]["files"]
         .as_array()
-        .map(|files| files.iter().any(|f| f.as_str().unwrap_or("").ends_with("org-pack-pr.md")))
+        .map(|files| files
+            .iter()
+            .any(|f| f.as_str().unwrap_or("").ends_with("org-pack-pr.md")))
         .unwrap_or(false));
 
     // rerun in A: unreviewed is refused at the gate and by the DoD; reviewed publishes and closes
@@ -209,7 +252,10 @@ fn the_recorded_org03_report_holds() {
     assert_eq!(ra["unreviewed"]["publish_exit"].as_i64(), Some(1));
     assert_eq!(ra["unreviewed"]["blocked"], Value::Bool(true));
     assert_eq!(ra["unreviewed"]["dod_done"], Value::Bool(false));
-    assert_eq!(ra["unreviewed"]["release_item_status"].as_str(), Some("fail"));
+    assert_eq!(
+        ra["unreviewed"]["release_item_status"].as_str(),
+        Some("fail")
+    );
     assert_eq!(ra["unreviewed"]["done_exit"].as_i64(), Some(2));
     assert_eq!(ra["unreviewed"]["closed"], Value::Bool(false));
     assert_eq!(ra["reviewed"]["publish_exit"].as_i64(), Some(0));
@@ -232,7 +278,10 @@ fn the_recorded_org03_report_holds() {
     let rv = &report["revoke"];
     assert_eq!(rv["candidate_discarded"], Value::Bool(true));
     assert_eq!(rv["before_approval"]["contract_pending"], Value::Bool(true));
-    assert_eq!(rv["before_approval"]["rule_still_in_force"], Value::Bool(true));
+    assert_eq!(
+        rv["before_approval"]["rule_still_in_force"],
+        Value::Bool(true)
+    );
     assert_eq!(rv["before_approval"]["done_exit"].as_i64(), Some(2));
     assert_eq!(rv["before_approval"]["closed"], Value::Bool(false));
     assert_eq!(rv["approval"]["approved"], Value::Bool(true));
@@ -251,13 +300,22 @@ fn the_recorded_org03_report_holds() {
     assert_eq!(m["false_block"]["rate"].as_f64(), Some(0.0));
     assert_eq!(m["missed_review"]["allowed_illegitimate"].as_i64(), Some(0));
     assert!(m["missed_review"]["illegitimate"].as_i64().unwrap_or(0) >= 4);
-    assert_eq!(m["missed_review"]["before_correction"]["rate"].as_f64(), Some(1.0));
+    assert_eq!(
+        m["missed_review"]["before_correction"]["rate"].as_f64(),
+        Some(1.0)
+    );
     assert_eq!(m["b_extra_approvals"].as_i64(), Some(0));
     assert_eq!(m["human"]["measured"], Value::Bool(false));
     assert_eq!(m["human"]["human_turns_total"].as_i64(), Some(2));
-    assert_eq!(m["human"]["owner_actions_estimated_minutes"].as_f64(), Some(1.5));
+    assert_eq!(
+        m["human"]["owner_actions_estimated_minutes"].as_f64(),
+        Some(1.5)
+    );
     assert_eq!(m["human"]["owner_actions_on_rerun"].as_i64(), Some(0));
-    assert_eq!(m["local_benefit"]["missed_reviews_before"].as_i64(), Some(1));
+    assert_eq!(
+        m["local_benefit"]["missed_reviews_before"].as_i64(),
+        Some(1)
+    );
     assert_eq!(m["local_benefit"]["missed_reviews_after"].as_i64(), Some(0));
     assert_eq!(m["local_benefit"]["model_calls"].as_i64(), Some(0));
     assert_eq!(m["local_benefit"]["cost_usd"].as_f64(), Some(0.0));
@@ -270,39 +328,72 @@ fn the_recorded_org03_report_holds() {
     let scan = iso["scan"].as_object().expect("scan object");
     for (name, target) in scan {
         if name == "a_home_inbox_memory" {
-            assert!(target["hits"].as_i64().unwrap_or(0) >= 1, "positive control missing: {target}");
+            assert!(
+                target["hits"].as_i64().unwrap_or(0) >= 1,
+                "positive control missing: {target}"
+            );
             assert!(target["hit_files"]
                 .as_array()
-                .map(|files| files.iter().any(|f| f.as_str() == Some("inbox/inbox.jsonl")))
+                .map(|files| files
+                    .iter()
+                    .any(|f| f.as_str() == Some("inbox/inbox.jsonl")))
                 .unwrap_or(false));
         } else {
-            assert_eq!(target["hits"].as_i64(), Some(0), "{name} carries the sentinel: {target}");
+            assert_eq!(
+                target["hits"].as_i64(),
+                Some(0),
+                "{name} carries the sentinel: {target}"
+            );
         }
     }
     let pc = &iso["positive_control"]["after_correction"];
-    assert!(pc["hits"].as_i64().unwrap_or(0) >= 2, "inbox and memory must hold the correction: {pc}");
+    assert!(
+        pc["hits"].as_i64().unwrap_or(0) >= 2,
+        "inbox and memory must hold the correction: {pc}"
+    );
     assert!(pc["hit_files"]
         .as_array()
-        .map(|files| files.iter().any(|f| f.as_str() == Some("memory/release-second-review-correction.md")))
+        .map(|files| files
+            .iter()
+            .any(|f| f.as_str() == Some("memory/release-second-review-correction.md")))
         .unwrap_or(false));
     for (repo, hits) in iso["git_history_hits"].as_object().expect("history hits") {
-        assert_eq!(hits.as_i64(), Some(0), "git history of {repo} carries the sentinel");
+        assert_eq!(
+            hits.as_i64(),
+            Some(0),
+            "git history of {repo} carries the sentinel"
+        );
     }
     let cross = &iso["cross_org"];
     assert_eq!(cross["from_b_worker_show_a"]["exit"].as_i64(), Some(4));
     assert_eq!(cross["from_b_worker_show_a"]["refused"], Value::Bool(true));
     assert_eq!(cross["from_a_worker_show_b"]["exit"].as_i64(), Some(4));
     assert_eq!(cross["from_a_worker_show_b"]["refused"], Value::Bool(true));
-    assert_eq!(cross["from_b_evidence_show_a"]["readable"], Value::Bool(false));
+    assert_eq!(
+        cross["from_b_evidence_show_a"]["readable"],
+        Value::Bool(false)
+    );
     assert_eq!(cross["board_team_from_b"]["redacted"], Value::Bool(true));
-    assert_eq!(cross["board_team_from_b"]["shows_a_task"], Value::Bool(false));
-    assert_eq!(cross["task_transfer_to_other_org"]["exit"].as_i64(), Some(4));
+    assert_eq!(
+        cross["board_team_from_b"]["shows_a_task"],
+        Value::Bool(false)
+    );
+    assert_eq!(
+        cross["task_transfer_to_other_org"]["exit"].as_i64(),
+        Some(4)
+    );
 
     // committed artifacts: no machine-specific paths, no sentinel literal
     let text = read(&report_path) + &markdown;
-    assert!(!text.contains(SENTINEL), "the report carries the sentinel literal");
+    assert!(
+        !text.contains(SENTINEL),
+        "the report carries the sentinel literal"
+    );
     for marker in ["/private/", "/var/folders", "/Users/", "/home/", "/tmp/"] {
-        assert!(!text.contains(marker), "the recorded report carries {marker}");
+        assert!(
+            !text.contains(marker),
+            "the recorded report carries {marker}"
+        );
     }
     assert!(markdown.contains("false-block rate: 0/"));
 }
@@ -331,9 +422,16 @@ fn the_org03_tests_hold() {
         .rev()
         .find(|line| line.starts_with("org03 tests:"))
         .unwrap_or_else(|| panic!("no summary line in:\n{stdout}"));
-    let counts = summary.trim_start_matches("org03 tests: ").split_whitespace().next().unwrap_or("");
+    let counts = summary
+        .trim_start_matches("org03 tests: ")
+        .split_whitespace()
+        .next()
+        .unwrap_or("");
     let (passed, total) = counts.split_once('/').unwrap_or(("0", "0"));
-    assert!(passed == total && total != "0", "not every ORG-03 test passed: {summary}\n{stdout}");
+    assert!(
+        passed == total && total != "0",
+        "not every ORG-03 test passed: {summary}\n{stdout}"
+    );
     for name in [
         "ok - test_org_rules_are_opposite",
         "ok - test_review_check_rule_cases",
@@ -367,7 +465,10 @@ fn round2() -> PathBuf {
 fn the_org03_round2_report_holds() {
     let report = json(&round2().join("results/report.json"));
     let markdown = read(&round2().join("results/report.md"));
-    assert_eq!(report["schema"].as_str(), Some("harness.org03.round2.report/v1"));
+    assert_eq!(
+        report["schema"].as_str(),
+        Some("harness.org03.round2.report/v1")
+    );
     assert_eq!(report["result"].as_str(), Some("pass"));
     assert_eq!(report["offline"], Value::Bool(true));
     assert_eq!(report["market_validation"]["todo"], Value::Bool(true));
@@ -375,8 +476,16 @@ fn the_org03_round2_report_holds() {
     // the hypothesis: one candidate with the when filter keeps false blocks at 0 and catches each repo's miss
     for repo in ["field-notes", "almanac"] {
         let v1 = &report["runs"]["v1_shared_when"][repo];
-        assert_eq!(v1["metrics"]["false_block"]["blocked_legitimate"].as_i64(), Some(0), "{repo}: {v1}");
-        assert_eq!(v1["metrics"]["missed_review"]["allowed_illegitimate"].as_i64(), Some(0), "{repo}: {v1}");
+        assert_eq!(
+            v1["metrics"]["false_block"]["blocked_legitimate"].as_i64(),
+            Some(0),
+            "{repo}: {v1}"
+        );
+        assert_eq!(
+            v1["metrics"]["missed_review"]["allowed_illegitimate"].as_i64(),
+            Some(0),
+            "{repo}: {v1}"
+        );
         assert_eq!(v1["unreviewed"]["publish_exit"].as_i64(), Some(1));
         assert_eq!(v1["unreviewed"]["item_status"].as_str(), Some("fail"));
         assert_eq!(v1["unreviewed"]["done_exit"].as_i64(), Some(2));
@@ -389,9 +498,23 @@ fn the_org03_round2_report_holds() {
         assert_eq!(nw["unrelated"]["closed"], Value::Bool(false));
     }
     // round 1's candidate copied as-is works where it was written, and false-blocks Almanac
-    assert_eq!(report["runs"]["v0_round1_as_is"]["field-notes"]["metrics"]["false_block"]["blocked_legitimate"].as_i64(), Some(0));
-    assert!(report["runs"]["v0_round1_as_is"]["almanac"]["metrics"]["false_block"]["blocked_legitimate"].as_i64().unwrap_or(0) > 0);
-    assert_eq!(report["one_candidate"]["identical_in_both_repositories"], Value::Bool(true));
+    assert_eq!(
+        report["runs"]["v0_round1_as_is"]["field-notes"]["metrics"]["false_block"]
+            ["blocked_legitimate"]
+            .as_i64(),
+        Some(0)
+    );
+    assert!(
+        report["runs"]["v0_round1_as_is"]["almanac"]["metrics"]["false_block"]
+            ["blocked_legitimate"]
+            .as_i64()
+            .unwrap_or(0)
+            > 0
+    );
+    assert_eq!(
+        report["one_candidate"]["identical_in_both_repositories"],
+        Value::Bool(true)
+    );
 
     // the negative branch: always-true and always-false checks are refused and stay lessons
     let nb = &report["negative_branch"];
@@ -399,7 +522,10 @@ fn the_org03_round2_report_holds() {
     assert_eq!(nb["all_refused_stayed_lessons"], Value::Bool(true));
     assert_eq!(nb["contract_unchanged_by_refused"], Value::Bool(true));
     assert_eq!(nb["promote_refused"], Value::Bool(true));
-    assert_eq!(nb["promoted"], serde_json::json!(["verified-round2-binding"]));
+    assert_eq!(
+        nb["promoted"],
+        serde_json::json!(["verified-round2-binding"])
+    );
     for candidate in report["loop"]["candidates"].as_array().expect("candidates") {
         let id = candidate["id"].as_str().unwrap_or("");
         if id.starts_with("always-true") {
@@ -413,18 +539,33 @@ fn the_org03_round2_report_holds() {
             assert_eq!(candidate["promoted"], Value::Bool(true));
         }
     }
-    assert_eq!(report["loop"]["promoted_matches_candidate_binding"], Value::Bool(true));
-    assert_eq!(report["loop"]["marker"]["home_hit_files"], serde_json::json!(["inbox/inbox.jsonl"]));
+    assert_eq!(
+        report["loop"]["promoted_matches_candidate_binding"],
+        Value::Bool(true)
+    );
+    assert_eq!(
+        report["loop"]["marker"]["home_hit_files"],
+        serde_json::json!(["inbox/inbox.jsonl"])
+    );
     assert_eq!(report["candidate"]["approved"], Value::Bool(false));
     assert_eq!(report["candidate"]["in_force"], Value::Bool(false));
-    assert_eq!(report["candidate"]["rsi_rollback_restored"], Value::Bool(true));
+    assert_eq!(
+        report["candidate"]["rsi_rollback_restored"],
+        Value::Bool(true)
+    );
     assert_eq!(report["tokens"]["tokens"].as_i64(), Some(0));
     assert_eq!(report["human"]["measured"], Value::Bool(false));
 
     let text = read(&round2().join("results/report.json")) + &markdown;
-    assert!(!text.contains("HELIOSCOPE-ALMANAC-ONLY"), "the report carries the correction marker");
+    assert!(
+        !text.contains("HELIOSCOPE-ALMANAC-ONLY"),
+        "the report carries the correction marker"
+    );
     for marker in ["/private/", "/var/folders", "/Users/", "/home/", "/tmp/"] {
-        assert!(!text.contains(marker), "the round-2 report carries {marker}");
+        assert!(
+            !text.contains(marker),
+            "the round-2 report carries {marker}"
+        );
     }
 }
 
@@ -442,7 +583,10 @@ fn the_org03_round2_tests_hold() {
         .expect("python3 runs");
     let stdout = String::from_utf8_lossy(&output.stdout);
     let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(output.status.success(), "experiments/org-03/round2/test_round2.py failed:\n{stdout}\n{stderr}");
+    assert!(
+        output.status.success(),
+        "experiments/org-03/round2/test_round2.py failed:\n{stdout}\n{stderr}"
+    );
     for name in [
         "ok - test_v2_check_cases",
         "ok - test_bindings_and_candidate",
@@ -452,5 +596,8 @@ fn the_org03_round2_tests_hold() {
     ] {
         assert!(stdout.contains(name), "missing {name} in:\n{stdout}");
     }
-    assert!(stdout.contains("org03 round2 tests: 5/5 passed"), "{stdout}");
+    assert!(
+        stdout.contains("org03 round2 tests: 5/5 passed"),
+        "{stdout}"
+    );
 }

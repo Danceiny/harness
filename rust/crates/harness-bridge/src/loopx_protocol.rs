@@ -83,7 +83,10 @@ pub fn repository_identity_from_url(url: &str) -> String {
             (host, path)
         } else if let Some((port_host, path)) = rest.split_once('/') {
             // `host:22/owner/repo`
-            let host = port_host.rsplit_once(':').map(|(h, _)| h).unwrap_or(port_host);
+            let host = port_host
+                .rsplit_once(':')
+                .map(|(h, _)| h)
+                .unwrap_or(port_host);
             (host, path)
         } else {
             return String::new();
@@ -170,7 +173,9 @@ pub fn status_from_response(data: &Value, todo_id: &str) -> Option<String> {
     if todo.get("todo_id").and_then(Value::as_str) != Some(todo_id) {
         return None;
     }
-    todo.get("status").and_then(Value::as_str).map(str::to_string)
+    todo.get("status")
+        .and_then(Value::as_str)
+        .map(str::to_string)
 }
 
 #[cfg(test)]
@@ -228,12 +233,18 @@ mod tests {
 
     #[test]
     fn response_parsers_read_todo_id_and_status() {
-        assert_eq!(todo_id_from_response(&json!({"todo_id": "todo_1"})), "todo_1");
+        assert_eq!(
+            todo_id_from_response(&json!({"todo_id": "todo_1"})),
+            "todo_1"
+        );
         assert_eq!(todo_id_from_response(&json!({"todo_id": 9})), "9");
         // The shape LoopX 2.3.0 and 2.4.5 answer an exact read with, cut to what is read here.
         let found = json!({"ok": true, "command": "list", "status_filter": null, "matched": true,
             "todo": {"todo_id": "todo_1", "status": "done", "archive_state": "archive"}});
-        assert_eq!(status_from_response(&found, "todo_1").as_deref(), Some("done"));
+        assert_eq!(
+            status_from_response(&found, "todo_1").as_deref(),
+            Some("done")
+        );
         assert_eq!(status_from_response(&found, "todo_2"), None);
         let unknown = json!({"ok": true, "command": "list", "matched": false, "todo_count": 0});
         assert_eq!(status_from_response(&unknown, "todo_1"), None);

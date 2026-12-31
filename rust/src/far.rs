@@ -36,31 +36,58 @@ pub fn host(segment: &Segment) -> String {
 /// Whether a command only looks. What is not known to only look counts as a change.
 fn looks(segment: &Segment) -> bool {
     let writes = segment.redirects.iter().any(|(operator, target)| {
-        operator.contains('>') && target != "/dev/null" && !target.starts_with('&') && target.parse::<u32>().is_err()
+        operator.contains('>')
+            && target != "/dev/null"
+            && !target.starts_with('&')
+            && target.parse::<u32>().is_err()
     });
     let args = segment.args();
-    let has = |flags: &[&str]| args.iter().any(|word| flags.iter().any(|flag| word == flag || word.starts_with(&format!("{flag}="))));
-    let words: Vec<&str> = args.iter().map(String::as_str).filter(|word| !word.starts_with('-')).collect();
+    let has = |flags: &[&str]| {
+        args.iter().any(|word| {
+            flags
+                .iter()
+                .any(|flag| word == flag || word.starts_with(&format!("{flag}=")))
+        })
+    };
+    let words: Vec<&str> = args
+        .iter()
+        .map(String::as_str)
+        .filter(|word| !word.starts_with('-'))
+        .collect();
     let word = |at: usize| words.get(at).copied().unwrap_or_default();
     if writes {
         return false;
     }
     match segment.name() {
-        "cat" | "head" | "tail" | "less" | "grep" | "egrep" | "fgrep" | "rg" | "zgrep" | "zcat" | "wc" | "ls" | "stat" | "file"
-        | "diff" | "cmp" | "md5sum" | "sha256sum" | "jq" | "cut" | "uniq" | "nl" | "od" | "xxd" | "strings" | "test" | "["
-        | "[[" | "echo" | "printf" | "readlink" | "realpath" | "basename" | "dirname" | "du" | "df" | "tr" | "cd" | "true"
-        | "uptime" | "ps" | "pgrep" | "pwd" | "whoami" | "id" | "uname" | "free" | "ss" | "netstat" | "lsof" | "env"
-        | "which" | "last" | "w" => true,
+        "cat" | "head" | "tail" | "less" | "grep" | "egrep" | "fgrep" | "rg" | "zgrep" | "zcat"
+        | "wc" | "ls" | "stat" | "file" | "diff" | "cmp" | "md5sum" | "sha256sum" | "jq"
+        | "cut" | "uniq" | "nl" | "od" | "xxd" | "strings" | "test" | "[" | "[[" | "echo"
+        | "printf" | "readlink" | "realpath" | "basename" | "dirname" | "du" | "df" | "tr"
+        | "cd" | "true" | "uptime" | "ps" | "pgrep" | "pwd" | "whoami" | "id" | "uname"
+        | "free" | "ss" | "netstat" | "lsof" | "env" | "which" | "last" | "w" => true,
         "sort" => !has(&["-o", "--output"]),
         "date" => !has(&["-s", "--set"]),
-        "journalctl" => !args.iter().any(|word| word.starts_with("--vacuum") || word.starts_with("--rotate")),
-        "sed" => !args.iter().any(|word| word.starts_with("-i") || word.starts_with("--in-place")),
-        "find" => !args.iter().any(|word| word.starts_with("-exec") || word.starts_with("-ok") || word.starts_with("-fprint") || word == "-delete"),
-        "systemctl" => matches!(word(0), "status" | "is-active" | "is-enabled" | "is-failed" | "show" | "cat" | "list-units"),
+        "journalctl" => !args
+            .iter()
+            .any(|word| word.starts_with("--vacuum") || word.starts_with("--rotate")),
+        "sed" => !args
+            .iter()
+            .any(|word| word.starts_with("-i") || word.starts_with("--in-place")),
+        "find" => !args.iter().any(|word| {
+            word.starts_with("-exec")
+                || word.starts_with("-ok")
+                || word.starts_with("-fprint")
+                || word == "-delete"
+        }),
+        "systemctl" => matches!(
+            word(0),
+            "status" | "is-active" | "is-enabled" | "is-failed" | "show" | "cat" | "list-units"
+        ),
         "service" => word(1) == "status",
         "git" => matches!(word(0), "status" | "log" | "diff" | "show" | "rev-parse"),
         "docker" | "podman" => match word(0) {
-            "ps" | "inspect" | "logs" | "images" | "stats" | "top" | "version" | "info" | "diff" => true,
+            "ps" | "inspect" | "logs" | "images" | "stats" | "top" | "version" | "info"
+            | "diff" => true,
             "compose" => matches!(word(1), "ps" | "logs" | "images" | "config"),
             _ => false,
         },
@@ -70,7 +97,21 @@ fn looks(segment: &Segment) -> bool {
 
 /// Whether a command says something about the machine it runs on. `true` changes nothing and shows nothing.
 fn shows(segment: &Segment) -> bool {
-    looks(segment) && !matches!(segment.name(), "true" | "echo" | "printf" | "cd" | "test" | "[" | "[[" | "basename" | "dirname" | "whoami" | "date")
+    looks(segment)
+        && !matches!(
+            segment.name(),
+            "true"
+                | "echo"
+                | "printf"
+                | "cd"
+                | "test"
+                | "["
+                | "[["
+                | "basename"
+                | "dirname"
+                | "whoami"
+                | "date"
+        )
 }
 
 /// Every machine a line changes something on, or may.
@@ -87,8 +128,11 @@ pub fn changes(segments: &[Segment]) -> Vec<String> {
 
 /// What a line runs on `on`, however it is wrapped on this side.
 fn mark(segments: &[Segment], on: &str) -> String {
-    let there: Vec<String> =
-        segments.iter().filter(|segment| host(segment) == on).map(|segment| format!("{}\0{}", segment.full(), segment.stdin)).collect();
+    let there: Vec<String> = segments
+        .iter()
+        .filter(|segment| host(segment) == on)
+        .map(|segment| format!("{}\0{}", segment.full(), segment.stdin))
+        .collect();
     util::digest(&there.join("\0\0"), 16)
 }
 
@@ -102,7 +146,10 @@ pub fn rehearsal(project: Option<&Project>, request: &Value, run: &str) -> Resul
     let meta = &evidence::load_intact(project, run)?;
     let segments = auth::read(&meta.command, &meta.cwd);
     let asked = auth::read(field(request, "command"), &meta.cwd);
-    for on in field(request, "remote").split(", ").filter(|on| !on.is_empty()) {
+    for on in field(request, "remote")
+        .split(", ")
+        .filter(|on| !on.is_empty())
+    {
         if !segments.iter().any(|segment| host(segment) == on) {
             crate::bail!("{run} did not run on {on}: a rehearsal runs where the change will");
         }
@@ -118,7 +165,9 @@ pub fn rehearsal(project: Option<&Project>, request: &Value, run: &str) -> Resul
         .as_ref()
         .map(|path| evidence::tail(&PathBuf::from(path).join("output.log"), SHOWN_LINES))
         .unwrap_or_default();
-    Ok(json!({"run": run, "command": util::one_line(&meta.command, 300), "exit": meta.exit_code, "at": meta.started, "output": output}))
+    Ok(
+        json!({"run": run, "command": util::one_line(&meta.command, 300), "exit": meta.exit_code, "at": meta.started, "output": output}),
+    )
 }
 
 // --- a run nobody knows the result of --------------------------------------------------------------
@@ -148,7 +197,11 @@ pub fn unknown(meta: &evidence::Evidence) -> Option<&'static str> {
     if !far(&meta.command) {
         return None;
     }
-    let why = lost(meta.exit_code, meta.timed_out, meta.tail.as_deref().unwrap_or_default())?;
+    let why = lost(
+        meta.exit_code,
+        meta.timed_out,
+        meta.tail.as_deref().unwrap_or_default(),
+    )?;
     (!changes(&auth::read(&meta.command, &meta.cwd)).is_empty()).then_some(why)
 }
 
@@ -166,22 +219,42 @@ fn field<'a>(value: &'a Value, name: &str) -> &'a str {
 }
 
 fn entries() -> Vec<Value> {
-    util::read_json_or(&file(), json!({"runs": []})).ok().and_then(|state| state["runs"].as_array().cloned()).unwrap_or_default()
+    util::read_json_or(&file(), json!({"runs": []}))
+        .ok()
+        .and_then(|state| state["runs"].as_array().cloned())
+        .unwrap_or_default()
 }
 
 /// A command ended. What it leaves open is remembered; a look at a host settles what was open there.
 /// Returns what to tell the agent.
-pub fn ended(project: Option<&Project>, command: &str, cwd: &str, exit: i32, timed_out: bool, output: &str) -> Result<Option<String>> {
+pub fn ended(
+    project: Option<&Project>,
+    command: &str,
+    cwd: &str,
+    exit: i32,
+    timed_out: bool,
+    output: &str,
+) -> Result<Option<String>> {
     if !far(command) {
         return Ok(None);
     }
     let segments = auth::read(command, cwd);
     let changed = changes(&segments);
-    let mut looked: Vec<String> = segments.iter().filter(|segment| shows(segment)).map(host).filter(|on| !on.is_empty() && !changed.contains(on)).collect();
+    let mut looked: Vec<String> = segments
+        .iter()
+        .filter(|segment| shows(segment))
+        .map(host)
+        .filter(|on| !on.is_empty() && !changed.contains(on))
+        .collect();
     looked.dedup();
     let why = lost(exit, timed_out, output);
     let open = entries();
-    let concerns = |run: &Value| looked.iter().chain(&changed).any(|on| on == field(run, "host"));
+    let concerns = |run: &Value| {
+        looked
+            .iter()
+            .chain(&changed)
+            .any(|on| on == field(run, "host"))
+    };
     if (why.is_none() && !open.iter().any(concerns)) || (why.is_some() && changed.is_empty()) {
         return Ok(None);
     }
@@ -193,7 +266,8 @@ pub fn ended(project: Option<&Project>, command: &str, cwd: &str, exit: i32, tim
         for mut run in runs {
             let on = field(&run, "host").to_string();
             let same = field(&run, "mark") == mark(&segments, &on);
-            let old = util::parse_iso(field(&run, "at")).map_or(true, |at| (now - at).num_days() >= KEEP_DAYS);
+            let old = util::parse_iso(field(&run, "at"))
+                .map_or(true, |at| (now - at).num_days() >= KEEP_DAYS);
             // It ran again: whatever came of that is what counts now.
             if old || (same && changed.contains(&on)) {
                 continue;
@@ -213,7 +287,15 @@ pub fn ended(project: Option<&Project>, command: &str, cwd: &str, exit: i32, tim
     })?;
     let Some(why) = why else { return Ok(None) };
     let hosts = changed.join(", ");
-    journal::log("remote.unknown", project, vec![("host", json!(hosts)), ("what", json!(line)), ("why", json!(why))]);
+    journal::log(
+        "remote.unknown",
+        project,
+        vec![
+            ("host", json!(hosts)),
+            ("what", json!(line)),
+            ("why", json!(why)),
+        ],
+    );
     Ok(Some(format!(
         "Result unknown on {hosts}: {why}. `{line}` may have run, in part or in full. Do not run it again yet: look at {hosts} \
          first (`ssh {} '<a command that only reads>'`), then say what you found.",
@@ -229,7 +311,8 @@ pub fn held(segments: &[Segment], asks: &[String]) -> Option<String> {
     }
     let run = entries().into_iter().find(|run| {
         let on = field(run, "host");
-        field(run, "looked").is_empty() && (asks.iter().any(|host| host == on) || field(run, "mark") == mark(segments, on))
+        field(run, "looked").is_empty()
+            && (asks.iter().any(|host| host == on) || field(run, "mark") == mark(segments, on))
     })?;
     let on = field(&run, "host");
     Some(format!(
@@ -247,9 +330,16 @@ pub fn again(segments: &[Segment]) -> Vec<String> {
     }
     entries()
         .iter()
-        .filter(|run| !field(run, "looked").is_empty() && field(run, "mark") == mark(segments, field(run, "host")))
+        .filter(|run| {
+            !field(run, "looked").is_empty()
+                && field(run, "mark") == mark(segments, field(run, "host"))
+        })
         .map(|run| {
-            format!("ran before, result unknown: the connection broke at {}; looked at since with `{}`", field(run, "at"), field(run, "looked"))
+            format!(
+                "ran before, result unknown: the connection broke at {}; looked at since with `{}`",
+                field(run, "at"),
+                field(run, "looked")
+            )
         })
         .collect()
 }

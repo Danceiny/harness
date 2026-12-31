@@ -86,7 +86,10 @@ fn the_ver02_tests_hold() {
         "test_committed_drill_applies_then_rolls_back",
         "test_committed_summary_reports_rollback_ok",
     ] {
-        assert!(stdout.contains(name), "missing VER-02 test {name} in:\n{stdout}");
+        assert!(
+            stdout.contains(name),
+            "missing VER-02 test {name} in:\n{stdout}"
+        );
     }
 }
 
@@ -115,13 +118,34 @@ fn the_ver02_replay_runs_end_to_end() {
         last.starts_with("ver02-replay-ok "),
         "the replay's last line must be assertable: {last:?}\n{stdout}"
     );
-    assert!(last.contains("tests=54/54"), "unexpected test count: {last}");
-    assert!(last.contains("candidates=5"), "unexpected candidate count: {last}");
-    assert!(last.contains("accepted=1"), "unexpected accepted count: {last}");
-    assert!(last.contains("rejected=4"), "unexpected rejected count: {last}");
-    assert!(last.contains("rollback_ok=true"), "rollback drill must restore: {last}");
-    assert!(stdout.contains("ok - old errors=4 missed=2 false_reject=2"), "{stdout}");
-    assert!(stdout.contains("ok - cand-fix errors=0 missed=0 false_reject=0"), "{stdout}");
+    assert!(
+        last.contains("tests=54/54"),
+        "unexpected test count: {last}"
+    );
+    assert!(
+        last.contains("candidates=5"),
+        "unexpected candidate count: {last}"
+    );
+    assert!(
+        last.contains("accepted=1"),
+        "unexpected accepted count: {last}"
+    );
+    assert!(
+        last.contains("rejected=4"),
+        "unexpected rejected count: {last}"
+    );
+    assert!(
+        last.contains("rollback_ok=true"),
+        "rollback drill must restore: {last}"
+    );
+    assert!(
+        stdout.contains("ok - old errors=4 missed=2 false_reject=2"),
+        "{stdout}"
+    );
+    assert!(
+        stdout.contains("ok - cand-fix errors=0 missed=0 false_reject=0"),
+        "{stdout}"
+    );
     assert!(
         stdout.contains("ok - regenerated results match the shipped experiments/ver-02/results"),
         "the replay must compare its output with the tracked results:\n{stdout}"

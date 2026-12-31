@@ -17,7 +17,9 @@ struct Place(PathBuf);
 
 impl Place {
     fn new(name: &str) -> Self {
-        let place = Self(std::env::temp_dir().join(format!("harness-lesson-text-{name}-{}", std::process::id())));
+        let place = Self(
+            std::env::temp_dir().join(format!("harness-lesson-text-{name}-{}", std::process::id())),
+        );
         let _ = std::fs::remove_dir_all(&place.0);
         std::fs::create_dir_all(place.0.join("repo")).unwrap();
         place.run(&["setup", "--name", "ada"]);
@@ -40,8 +42,13 @@ impl Place {
     }
 
     fn run(&self, args: &[&str]) -> String {
-        let out = self.command(env!("CARGO_BIN_EXE_harness")).args(args).output().unwrap();
-        let said = String::from_utf8_lossy(&out.stdout).into_owned() + &String::from_utf8_lossy(&out.stderr);
+        let out = self
+            .command(env!("CARGO_BIN_EXE_harness"))
+            .args(args)
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&out.stdout).into_owned()
+            + &String::from_utf8_lossy(&out.stderr);
         assert!(out.status.success(), "{args:?}: {said}");
         said
     }
@@ -70,7 +77,10 @@ impl Place {
         for line in std::fs::read_to_string(&path).unwrap().lines() {
             let row: serde_json::Value = serde_json::from_str(line).unwrap();
             if row["ev"] == "add" {
-                found.push((row["id"].as_str().unwrap().to_string(), row["text"].as_str().unwrap().to_string()));
+                found.push((
+                    row["id"].as_str().unwrap().to_string(),
+                    row["text"].as_str().unwrap().to_string(),
+                ));
             }
         }
         found
@@ -92,8 +102,14 @@ fn a_lesson_of_exactly_the_cap_is_stored_as_it_was_given() {
     let said = place.add(&given);
     let stored = place.stored();
     assert_eq!(stored.len(), 1, "{said}");
-    assert_eq!(stored[0].1, given, "a lesson that fits must round-trip unchanged");
-    assert!(!said.contains("was cut") && !said.contains("Kept to"), "nothing was cut: {said}");
+    assert_eq!(
+        stored[0].1, given,
+        "a lesson that fits must round-trip unchanged"
+    );
+    assert!(
+        !said.contains("was cut") && !said.contains("Kept to"),
+        "nothing was cut: {said}"
+    );
 }
 
 /// The filed defect: the command reported a plain success for half a lesson.
@@ -101,7 +117,10 @@ fn a_lesson_of_exactly_the_cap_is_stored_as_it_was_given() {
 fn a_lesson_longer_than_the_cap_is_reported_as_cut() {
     let place = Place::new("reported");
     // No collapsible whitespace, so the count here is the count the command reports.
-    let given = format!("{} rule: name the tree a gate figure belongs to.", "the gate was run on a stale tree.".repeat(13));
+    let given = format!(
+        "{} rule: name the tree a gate figure belongs to.",
+        "the gate was run on a stale tree.".repeat(13)
+    );
     let whole = given.chars().count();
     assert!(whole > CAP, "the lesson must reach past the cap");
     let said = place.add(&given);
@@ -109,12 +128,18 @@ fn a_lesson_longer_than_the_cap_is_reported_as_cut() {
         said.contains(&format!("Kept to {CAP} of {whole} characters")),
         "the command must say what it kept and of how much: {said}"
     );
-    assert!(said.contains("the rule"), "it must say which half the cut takes: {said}");
+    assert!(
+        said.contains("the rule"),
+        "it must say which half the cut takes: {said}"
+    );
     // And the store really did lose the rule, which is why the line has to be there.
     let stored = place.stored();
     assert_eq!(stored.len(), 1);
     assert_ne!(stored[0].1, given, "the cap did cut this lesson");
-    assert!(!stored[0].1.contains("name the tree"), "the rule is the half that went");
+    assert!(
+        !stored[0].1.contains("name the tree"),
+        "the rule is the half that went"
+    );
 }
 
 /// Part 2 of the defect, through the binary: a repeat that never happened is evidence `lesson promote`
@@ -122,16 +147,28 @@ fn a_lesson_longer_than_the_cap_is_reported_as_cut() {
 #[test]
 fn two_lessons_differing_only_past_the_cap_are_both_stored() {
     let place = Place::new("collapse");
-    let shared = "the worktree was left locked after the run timed out and the next run blocked on it.".repeat(5);
-    assert!(shared.chars().count() > CAP, "the diagnosis must reach past the cap");
+    let shared =
+        "the worktree was left locked after the run timed out and the next run blocked on it."
+            .repeat(5);
+    assert!(
+        shared.chars().count() > CAP,
+        "the diagnosis must reach past the cap"
+    );
     let first = format!("{shared} rule: release the lock in a guard.");
     let second = format!("{shared} rule: give every run a deadline of its own.");
 
     place.add(&first);
     let said = place.add(&second);
-    assert!(!said.contains("came back"), "a different rule is not a recurrence: {said}");
+    assert!(
+        !said.contains("came back"),
+        "a different rule is not a recurrence: {said}"
+    );
 
     let stored = place.stored();
-    assert_eq!(stored.len(), 2, "both lessons must be in the store, not one with a count of two");
+    assert_eq!(
+        stored.len(),
+        2,
+        "both lessons must be in the store, not one with a count of two"
+    );
     assert_ne!(stored[0].0, stored[1].0, "each must have an id of its own");
 }

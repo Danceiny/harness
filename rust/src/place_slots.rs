@@ -16,13 +16,17 @@
 //! A holder whose process is gone and whose group is gone is an orphan and is reclaimed.
 //! A waiter that stops heartbeating past the TTL is dropped.
 //!
+//! A holder that is told to stop, or whose time is over, ends its gate first ([`crate::stop`]). One that is killed
+//! cannot: the gate goes on, and the recorded group is how the queue knows.
+//!
 //! A gate in line looks often and writes seldom. Looking takes no lock: the file is only ever replaced by a
 //! rename, so a reader has one whole version of it. The lock is for joining the line, for a heartbeat and for
 //! taking a slot, and somebody else having it is one more reason to wait, not a reason for the gate to fail.
 
 use std::cell::Cell;
+use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Command;
 use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
@@ -30,6 +34,7 @@ use serde_json::{json, Value};
 use crate::bail;
 use crate::lineage;
 use crate::paths;
+use crate::stop;
 use crate::util::{self, Result};
 
 /// How many heavy gates one place runs at once when nothing overrides it.
@@ -66,12 +71,15 @@ thread_local! {
     static HELD_PLACE: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
 }
 
+/// What the file is called that holds one place's queue.
+const STATE: &str = "gate-slots.json";
+
 /// The file that holds one place's queue.
 pub fn state_path(root: &Path) -> PathBuf {
     paths::home()
         .join("places")
         .join(paths::place(root))
-        .join("gate-slots.json")
+        .join(STATE)
 }
 
 /// Slots in force: `HARNESS_PLACE_SLOTS` when it is an integer from 1 to 32, else [`DEFAULT_SLOTS`].
@@ -96,15 +104,6 @@ fn pgid() -> u32 {
     unsafe { libc::getpgrp() as u32 }
 }
 
-fn group_alive(group: u32) -> bool {
-    if group == 0 {
-        return false;
-    }
-    // SAFETY: signal 0 asks whether any process in the group can be signalled.
-    let asked = unsafe { libc::kill(-(group as libc::pid_t), 0) };
-    asked == 0 || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
-}
-
 /// Whether the process that wrote an entry still runs.
 fn writer_runs(entry: &Value) -> bool {
     let since = util::parse_iso(field_str(entry, "since")).ok();
@@ -126,7 +125,7 @@ const UNDATED_GATE: chrono::Duration = chrono::Duration::days(1);
 /// by now, and may never end. So it counts for a limited time only.
 fn gate_runs(entry: &Value) -> bool {
     let (group, start) = (field_u32(entry, "group"), field_str(entry, "group_start"));
-    if !group_alive(group) {
+    if !stop::alive(group) {
         return false;
     }
     if start.is_empty() {
@@ -294,10 +293,7 @@ pub fn note_group(group: u32) {
     if place.is_empty() {
         return;
     }
-    let path = paths::home()
-        .join("places")
-        .join(&place)
-        .join("gate-slots.json");
+    let path = paths::home().join("places").join(&place).join(STATE);
     let start = lineage::start_of(group).unwrap_or_default();
     let _ = util::update_json(&path, blank(), util::DEFAULT_MODE, |value| {
         let mut holders = holders_of(value);
@@ -310,6 +306,33 @@ pub fn note_group(group: u32) {
         value["holders"] = Value::Array(holders);
         Ok(())
     });
+}
+
+/// The process groups of the gates that a `harness queue run` in process group `group` has started since `since`, in
+/// whichever place.
+///
+/// The system gives the numbers out again, so what is on record may be the number of a stranger by now. The time
+/// tells this `group` from an earlier one. [`gate_runs`] tells the gate from a later one, and knows it also when its
+/// first process is gone and the others are not. An older `queue run` did not write down when its gate started: there
+/// the session tells a gate of ours from what another session runs.
+pub fn started_in(group: u32, since: &str) -> Vec<u32> {
+    // SAFETY: getsid only answers.
+    let session = |pid: u32| unsafe { libc::getsid(pid as libc::pid_t) };
+    let places = std::fs::read_dir(paths::home().join("places"));
+    places
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|place| util::read_json(&place.path().join(STATE)).ok()?)
+        .flat_map(|value| holders_of(&value))
+        .filter(|entry| field_u32(entry, "pgid") == group && field_str(entry, "since") >= since)
+        .filter(gate_runs)
+        .filter(|entry| {
+            !field_str(entry, "group_start").is_empty()
+                || session(field_u32(entry, "group")) == session(0)
+        })
+        .map(|entry| field_u32(&entry, "group"))
+        .collect()
 }
 
 /// Who this process is in the queue, as a waiter or a holder.
@@ -542,37 +565,40 @@ pub fn run_command(root: &Path, label: &str, command: &[String]) -> Result<i32> 
     if command.is_empty() {
         bail!("give the command after `--`: harness queue run -- <command> [args]");
     }
-    let nested = already_held(root);
-    let guard = if nested {
-        None
-    } else {
-        Some(admit(root, label, "")?)
-    };
+    let cannot_start = |error| util::HarnessError::new(format!("{}: {error}", command[0]));
     let mut child = Command::new(&command[0]);
-    child
-        .args(&command[1..])
-        .current_dir(root)
-        .stdin(Stdio::inherit())
-        .stdout(Stdio::inherit())
-        .stderr(Stdio::inherit());
-    if let Some(guard) = guard.as_ref() {
-        for (key, value) in guard.child_env() {
-            child.env(key, value);
-        }
+    child.args(&command[1..]).current_dir(root);
+    if already_held(root) {
+        // The command takes this process's place, and stays in the group that the slot has on record: who stops the
+        // gate stops it too, and who looks for the gate finds it.
+        return Err(cannot_start(child.exec()));
     }
-    // Own group: orphan recovery can see the gate after this process is killed.
-    #[cfg(unix)]
-    {
-        use std::os::unix::process::CommandExt;
-        child.process_group(0);
-    }
+    let guard = admit(root, label, "")?;
+    let watch = stop::Watch::new();
     let mut spawned = child
+        .envs(guard.child_env())
+        // Own group: orphan recovery can see the gate after this process is killed.
+        .process_group(0)
         .spawn()
-        .map_err(|error| util::HarnessError::new(format!("{}: {error}", command[0])))?;
-    if guard.is_some() {
-        note_group(spawned.id());
-    }
-    let status = spawned.wait()?;
+        .map_err(cannot_start)?;
+    note_group(spawned.id());
+    let mut nap = Duration::from_millis(1);
+    let status = loop {
+        if let Some(signal) = watch.told() {
+            // In that group the gate hears neither a Ctrl-C nor the timeout of whoever runs this process. Over this
+            // one there may be a run that was told to stop, and over that one the run whose time is over.
+            stop::group(spawned.id(), signal, stop::grace(2), || {
+                let _ = spawned.try_wait();
+            });
+            drop(guard);
+            watch.end();
+        }
+        if let Some(status) = spawned.try_wait()? {
+            break status;
+        }
+        std::thread::sleep(nap);
+        nap = (nap * 2).min(Duration::from_millis(50));
+    };
     Ok(status.code().unwrap_or(1))
 }
 

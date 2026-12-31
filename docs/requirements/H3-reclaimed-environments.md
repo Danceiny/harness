@@ -33,9 +33,17 @@ Out of scope: queueing heavy work ([#103](https://github.com/Danceiny/harness/is
   What a hook registered does not hold it.
 - `harness gc` gives back what expired, what belongs to a closed task and what is already gone. A path is
   deleted only inside the workspace, the harness home or a temporary directory. A worktree goes through
-  `git worktree remove`, which keeps one with uncommitted changes. Content `.gitignore` names does not hold a
+  `git worktree remove` in the repository that worktree belongs to, which keeps one with uncommitted changes.
+  A lock that names a reason keeps it; a leftover lock with no reason, or `initializing` on a formed tree, is
+  unlocked first. A clean tree that holds submodules is removed with one `--force` after harness has shown
+  the submodules themselves hold no work. Content `.gitignore` names does not hold a
   worktree back and goes with it; the release says how many such paths went. Keeping on ignored content would
   free nothing on a checkout that has built, and its shape does not tell a build directory from a `.env`.
+  A worktree holding an initialised submodule is refused by `git worktree remove` even when clean; after the
+  same proof that nothing would be lost (the superproject and each initialised submodule read on their own),
+  the removal is repeated with `--force`; a dirty submodule holds the worktree and is named. A git lock with a
+  recorded reason holds it too, the reason and the `git worktree unlock` way out named; a bare lock with no
+  reason on a clean leased worktree is released first and the release says so (#763).
 - `harness gc` also **names, without touching, the worktrees of the checkout it stands in that no lease covers**
   — what each holds, and, when its directory is gone, that `git worktree prune` clears the record. Leases,
   expired evidence and stale session records are the three books `gc` reclaims from; a worktree an engineer or
@@ -160,6 +168,8 @@ around it, which is what the earlier reading matched.
 | Negative: a pid was reused by another program | Left alone, the record is dropped. Holds today |
 | Negative: `ps` does not answer | Nothing that may still run is given back. Holds today |
 | Negative: a worktree with uncommitted changes | Kept, with the reason. Holds today |
+| Negative: a worktree locked with a reason | Kept, the reason named. Holds today |
+| A leftover lock and a clean tree that holds submodules | Given back. Holds today |
 | A worktree dirtied only by ignored content | Given back, the release naming how many ignored paths went. Measured, holds today |
 | Negative: a lease on process 1, run as root | Refused, no signal. Holds |
 | A process of a sibling session | Not registered, not touched |

@@ -228,32 +228,73 @@ fn version_in(path: &str, text: &str) -> Option<String> {
         })
     };
     let found = match path.rsplit('/').next()? {
-        "Cargo.toml" => toml(&[&["package", "version"], &["workspace", "package", "version"]]),
+        "Cargo.toml" => toml(&[
+            &["package", "version"],
+            &["workspace", "package", "version"],
+        ]),
         "pyproject.toml" => toml(&[&["project", "version"], &["tool", "poetry", "version"]]),
         "package.json" | "plugin.json" | "manifest.json" | "composer.json" => {
-            serde_json::from_str::<serde_json::Value>(text).ok()?.get("version")?.as_str().map(String::from)
+            serde_json::from_str::<serde_json::Value>(text)
+                .ok()?
+                .get("version")?
+                .as_str()
+                .map(String::from)
         }
-        "pubspec.yaml" | "Chart.yaml" | "gradle.properties" | "setup.cfg" | "build.gradle" | "build.gradle.kts" => LINE
-            .get_or_init(|| Regex::new(r#"(?m)^\s*version(?:Name)?\s*[:= ]\s*["']?([^"'\s#]+)"#).expect("version lines"))
+        "pubspec.yaml" | "Chart.yaml" | "gradle.properties" | "setup.cfg" | "build.gradle"
+        | "build.gradle.kts" => LINE
+            .get_or_init(|| {
+                Regex::new(r#"(?m)^\s*version(?:Name)?\s*[:= ]\s*["']?([^"'\s#]+)"#)
+                    .expect("version lines")
+            })
             .captures(text)
             .map(|found| found[1].to_string()),
         "VERSION" => Some(text.trim().to_string()),
         _ => None,
     }?;
-    let released = RELEASED.get_or_init(|| Regex::new(r"^v?\d+(?:\.\d+)+(?:[-+.]?[0-9A-Za-z.]+)*$").expect("versions"));
+    let released = RELEASED.get_or_init(|| {
+        Regex::new(r"^v?\d+(?:\.\d+)+(?:[-+.]?[0-9A-Za-z.]+)*$").expect("versions")
+    });
     let lower = found.to_lowercase();
-    (released.is_match(&found) && !["snapshot", "dev"].iter().any(|mark| lower.contains(mark))).then_some(found)
+    (released.is_match(&found) && !["snapshot", "dev"].iter().any(|mark| lower.contains(mark)))
+        .then_some(found)
 }
 
 fn is_package(path: &str) -> bool {
-    let names = ["Cargo.toml", "pyproject.toml", "package.json", "plugin.json", "manifest.json", "composer.json", "pubspec.yaml", "Chart.yaml", "gradle.properties", "setup.cfg", "build.gradle", "build.gradle.kts", "VERSION"];
-    path.rsplit('/').next().is_some_and(|name| names.contains(&name)) && !is_sample(path) && !is_made(path)
+    let names = [
+        "Cargo.toml",
+        "pyproject.toml",
+        "package.json",
+        "plugin.json",
+        "manifest.json",
+        "composer.json",
+        "pubspec.yaml",
+        "Chart.yaml",
+        "gradle.properties",
+        "setup.cfg",
+        "build.gradle",
+        "build.gradle.kts",
+        "VERSION",
+    ];
+    path.rsplit('/')
+        .next()
+        .is_some_and(|name| names.contains(&name))
+        && !is_sample(path)
+        && !is_made(path)
 }
 
 /// A package that only stands in for one: a fixture, an example.
 pub(crate) fn is_sample(path: &str) -> bool {
-    let folders = ["test", "tests", "__tests__", "testdata", "fixtures", "example", "examples"];
-    path.split('/').any(|part| folders.contains(&part.to_lowercase().as_str()))
+    let folders = [
+        "test",
+        "tests",
+        "__tests__",
+        "testdata",
+        "fixtures",
+        "example",
+        "examples",
+    ];
+    path.split('/')
+        .any(|part| folders.contains(&part.to_lowercase().as_str()))
 }
 
 /// Fetched or generated: nobody wrote it for this change.
@@ -268,15 +309,21 @@ pub fn release(task: &Task, changed: &[String]) -> Option<String> {
     if !changed.iter().any(|path| is_package(path)) {
         return None;
     }
-    crate::loosened::edited(std::path::Path::new(&task.root), task, is_package).into_iter().find_map(|(path, before, now)| {
-        let (before, now) = (version_in(&path, &before?)?, version_in(&path, &now)?);
-        (before != now).then(|| format!("this releases {now}, {before} before ({path})"))
-    })
+    crate::loosened::edited(std::path::Path::new(&task.root), task, is_package)
+        .into_iter()
+        .find_map(|(path, before, now)| {
+            let (before, now) = (version_in(&path, &before?)?, version_in(&path, &now)?);
+            (before != now).then(|| format!("this releases {now}, {before} before ({path})"))
+        })
 }
 
 /// What in a change costs more than a revert when it is wrong.
 pub fn weights(changed: &[String], core: &[String]) -> Vec<String> {
-    changed.iter().filter_map(|path| weight(path, core)).map(|(_, why)| why).collect()
+    changed
+        .iter()
+        .filter_map(|path| weight(path, core))
+        .map(|(_, why)| why)
+        .collect()
 }
 
 /// The changed file the project itself names as high-risk (`[risk.high]`), tests and prose left out.
@@ -284,9 +331,24 @@ fn risky(task: &Task, changed: &[String]) -> Option<String> {
     let read = |path: &&String| !is_prose(path) && !crate::loosened::is_test(path);
     crate::claims::projects(task).iter().find_map(|project| {
         let (_, high) = crate::contract::risk(project);
-        let at = project.root.strip_prefix(&task.root).unwrap_or(std::path::Path::new("")).to_string_lossy().into_owned();
-        let within = |path: &&String| if at.is_empty() { true } else { path.starts_with(&format!("{at}/")) };
-        let hit = changed.iter().filter(read).filter(within).find(|path| high.covers(path[at.len()..].trim_start_matches('/')))?;
+        let at = project
+            .root
+            .strip_prefix(&task.root)
+            .unwrap_or(std::path::Path::new(""))
+            .to_string_lossy()
+            .into_owned();
+        let within = |path: &&String| {
+            if at.is_empty() {
+                true
+            } else {
+                path.starts_with(&format!("{at}/"))
+            }
+        };
+        let hit = changed
+            .iter()
+            .filter(read)
+            .filter(within)
+            .find(|path| high.covers(path[at.len()..].trim_start_matches('/')))?;
         Some(format!("{hit} is high-risk in this project"))
     })
 }
@@ -298,7 +360,11 @@ fn asked_at(layer: &str) -> Vec<&'static str> {
         let from = asked_from(position, known.id, known.from);
         !from.is_empty() && layer_rank(layer) >= layer_rank(from)
     };
-    FUNDAMENTALS.iter().filter(asked).map(|known| known.id).collect()
+    FUNDAMENTALS
+        .iter()
+        .filter(asked)
+        .map(|known| known.id)
+        .collect()
 }
 
 fn is_code(path: &str) -> bool {
@@ -310,15 +376,28 @@ fn is_code(path: &str) -> bool {
 /// The changed files a reviewer reads, as they stand: a later edit of one is read again.
 fn digest(task: &Task, changed: &[String]) -> String {
     let mut seen = String::new();
-    for path in changed.iter().filter(|path| !is_prose(path) && !crate::loosened::is_test(path)) {
+    for path in changed
+        .iter()
+        .filter(|path| !is_prose(path) && !crate::loosened::is_test(path))
+    {
         let held = std::fs::read(std::path::Path::new(&task.root).join(path)).unwrap_or_default();
-        seen.push_str(&format!("{}\0{}\0", path, crate::util::digest(&String::from_utf8_lossy(&held), 32)));
+        seen.push_str(&format!(
+            "{}\0{}\0",
+            path,
+            crate::util::digest(&String::from_utf8_lossy(&held), 32)
+        ));
     }
     crate::util::digest(&seen, 16)
 }
 
 /// Record that somebody other than the author read the change. `human`: this process is the human.
-pub fn review(task: &mut Task, project: &crate::paths::Project, evidence: &str, given: &str, human: bool) -> crate::util::Result<()> {
+pub fn review(
+    task: &mut Task,
+    project: &crate::paths::Project,
+    evidence: &str,
+    given: &str,
+    human: bool,
+) -> crate::util::Result<()> {
     let root = std::path::PathBuf::from(&task.root);
     if let Some(reason) = crate::own_change::empty_review(task) {
         crate::bail!("{reason}");
@@ -332,7 +411,11 @@ pub fn review(task: &mut Task, project: &crate::paths::Project, evidence: &str, 
         crate::bail!("say what was read and what was looked for, with --evidence");
     }
     let by = crate::loosened::somebody_else(task, project, evidence, human)?;
-    if let Some((clause, _)) = by.starts_with("the human,").then(|| crate::requirements::denial(&by, "")).flatten() {
+    if let Some((clause, _)) = by
+        .starts_with("the human,")
+        .then(|| crate::requirements::denial(&by, ""))
+        .flatten()
+    {
         crate::bail!("the message says \u{201c}{clause}\u{201d}: that is not a yes");
     }
     task.change_review = Some(crate::loosened::Looked {
@@ -349,10 +432,14 @@ fn nobody(line: &str) -> bool {
     static TASK: OnceLock<Regex> = OnceLock::new();
     static ELSE: OnceLock<Regex> = OnceLock::new();
     let named = TASK.get_or_init(|| Regex::new(r"\bT-[\w.-]*\w").expect("task ids"));
-    let other = ELSE.get_or_init(|| Regex::new(r"#\d+|https?://|\b[A-Z][A-Z0-9]+-\d+\b").expect("issues"));
+    let other =
+        ELSE.get_or_init(|| Regex::new(r"#\d+|https?://|\b[A-Z][A-Z0-9]+-\d+\b").expect("issues"));
     !other.is_match(line)
         && named.is_match(line)
-        && !named.find_iter(line).any(|id| crate::tasks::load(id.as_str()).is_ok_and(|task| crate::tasks::OPEN_STATES.contains(&task.state.as_str())))
+        && !named.find_iter(line).any(|id| {
+            crate::tasks::load(id.as_str())
+                .is_ok_and(|task| crate::tasks::OPEN_STATES.contains(&task.state.as_str()))
+        })
 }
 
 /// Lines the change adds that leave something for later and name neither a task nor an issue.
@@ -360,10 +447,14 @@ fn unowned(task: &Task) -> Vec<String> {
     static MARK: OnceLock<Regex> = OnceLock::new();
     static OWNED: OnceLock<Regex> = OnceLock::new();
     let mark = MARK.get_or_init(|| Regex::new(r"(?:^|\s)(?://|#|/\*|\*|--|<!--|;).*?(?:\b(?:TODO|FIXME|HACK|XXX)\b|\bTEMPORARY\(|临时方案|临时处理)").expect("markers"));
-    let owned = OWNED.get_or_init(|| Regex::new(r"\bT-[\w-]+|#\d+|https?://|\b[A-Z][A-Z0-9]+-\d+\b").expect("owners"));
+    let owned = OWNED.get_or_init(|| {
+        Regex::new(r"\bT-[\w-]+|#\d+|https?://|\b[A-Z][A-Z0-9]+-\d+\b").expect("owners")
+    });
     crate::loosened::added_lines(std::path::Path::new(&task.root), task, is_code)
         .into_iter()
-        .filter(|(_, line)| mark.is_match(line) && !owned.is_match(line) || mark.is_match(line) && nobody(line))
+        .filter(|(_, line)| {
+            mark.is_match(line) && !owned.is_match(line) || mark.is_match(line) && nobody(line)
+        })
         .map(|(file, line)| format!("{}: {}", file, crate::util::one_line(&line, 80)))
         .collect()
 }
@@ -371,17 +462,32 @@ fn unowned(task: &Task) -> Vec<String> {
 /// A run of this task that passed and, by its name, went further than a unit test.
 fn integration_run(task: &Task) -> Option<String> {
     static FURTHER: OnceLock<Regex> = OnceLock::new();
-    let further = FURTHER.get_or_init(|| Regex::new(r"(?i)integration|e2e|end.to.end|migrat|contract|\bapi\b|集成|端到端|接口|迁移").expect("levels"));
-    crate::claims::projects(task).iter().flat_map(|project| crate::evidence::entries(project, 0, &task.id)).rev().find_map(|row| {
-        let text = |field: &str| row.get(field).and_then(serde_json::Value::as_str).unwrap_or("").to_string();
-        let passed = row.get("exit_code").and_then(serde_json::Value::as_i64) == Some(0);
-        (passed && further.is_match(&format!("{} {}", text("command"), text("label")))).then(|| text("id"))
-    })
+    let further = FURTHER.get_or_init(|| {
+        Regex::new(r"(?i)integration|e2e|end.to.end|migrat|contract|\bapi\b|集成|端到端|接口|迁移")
+            .expect("levels")
+    });
+    crate::claims::projects(task)
+        .iter()
+        .flat_map(|project| crate::evidence::entries(project, 0, &task.id))
+        .rev()
+        .find_map(|row| {
+            let text = |field: &str| {
+                row.get(field)
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or("")
+                    .to_string()
+            };
+            let passed = row.get("exit_code").and_then(serde_json::Value::as_i64) == Some(0);
+            (passed && further.is_match(&format!("{} {}", text("command"), text("label"))))
+                .then(|| text("id"))
+        })
 }
 
 pub(crate) fn is_prose(path: &str) -> bool {
     let name = path.to_lowercase();
-    [".md", ".mdx", ".rst", ".adoc", ".txt"].iter().any(|end| name.ends_with(end))
+    [".md", ".mdx", ".rst", ".adoc", ".txt"]
+        .iter()
+        .any(|end| name.ends_with(end))
         && !name.ends_with("requirements.txt")
         && !name.ends_with("cmakelists.txt")
 }
@@ -432,8 +538,15 @@ fn gain(task: &Task) -> Option<String> {
         return Some("the title promises a gain".to_string());
     }
     let text = std::fs::read_to_string(handoff::path_for(task)).ok()?;
-    let line = text.lines().map(str::trim).filter(|line| !line.starts_with(['_', '#'])).find(|line| number.is_match(line))?;
-    Some(format!("the handoff says \u{201c}{}\u{201d}", crate::util::one_line(line, 80)))
+    let line = text
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.starts_with(['_', '#']))
+        .find(|line| number.is_match(line))?;
+    Some(format!(
+        "the handoff says \u{201c}{}\u{201d}",
+        crate::util::one_line(line, 80)
+    ))
 }
 
 /// Two runs of one benchmark: on the commit the task began at, and on the tree as it stands. Or what is missing.
@@ -446,29 +559,61 @@ fn compared(task: &Task) -> Result<String, String> {
         // A benchmark needs its starting commit even before there is a diff to review.
         let pieces = crate::own_change::raw_pieces(&project.root, task);
         // Once the work is merged, what is not committed yet starts from commits that hold the rest of it.
-        let began = |run: &crate::evidence::Evidence| pieces.iter().any(|piece| piece.from == run.head && (piece.to.is_some() || pieces.len() == 1));
+        let began = |run: &crate::evidence::Evidence| {
+            pieces
+                .iter()
+                .any(|piece| piece.from == run.head && (piece.to.is_some() || pieces.len() == 1))
+        };
         let runs: Vec<crate::evidence::Evidence> = crate::evidence::entries(&project, 0, &task.id)
             .iter()
             .filter_map(|row| crate::evidence::load(&project, row.get("id")?.as_str()?).ok())
-            .filter(|run| run.exit_code == 0 && !run.timed_out && named.is_match(&format!("{} {}", run.label, run.command)))
+            .filter(|run| {
+                run.exit_code == 0
+                    && !run.timed_out
+                    && named.is_match(&format!("{} {}", run.label, run.command))
+            })
             .collect();
         if runs.is_empty() {
             continue;
         }
-        let before: Vec<_> = runs.iter().filter(|run| run.dirty == Some(false) && !run.head.is_empty() && began(run)).collect();
-        let after: Vec<_> = runs.iter().filter(|run| (!began(run) || run.dirty != Some(false)) && crate::claims::stale(run, &project).is_none()).collect();
+        let before: Vec<_> = runs
+            .iter()
+            .filter(|run| run.dirty == Some(false) && !run.head.is_empty() && began(run))
+            .collect();
+        let after: Vec<_> = runs
+            .iter()
+            .filter(|run| {
+                (!began(run) || run.dirty != Some(false))
+                    && crate::claims::stale(run, &project).is_none()
+            })
+            .collect();
         why = match (before.last(), after.last()) {
             (None, _) => format!("no benchmark ran on the commit the task began at: {how}"),
             (_, None) => format!("no benchmark ran on the tree as it stands: {how}"),
             (Some(one), Some(other)) => {
-                let pair = after.iter().rev().find_map(|after| Some((before.iter().rev().find(|before| before.command == after.command && before.platform == after.platform)?, after)));
+                let pair = after.iter().rev().find_map(|after| {
+                    Some((
+                        before.iter().rev().find(|before| {
+                            before.command == after.command && before.platform == after.platform
+                        })?,
+                        after,
+                    ))
+                });
                 if let Some((before, after)) = pair {
                     return Ok(format!(
                         "`{}` before: {} ({:.2}s), after: {} ({:.2}s), on {}",
-                        crate::util::one_line(&after.command, 60), before.id, before.duration_s, after.id, after.duration_s, after.platform
+                        crate::util::one_line(&after.command, 60),
+                        before.id,
+                        before.duration_s,
+                        after.id,
+                        after.duration_s,
+                        after.platform
                     ));
                 }
-                format!("{} and {} cannot be compared: the command and the machine have to be the same", one.id, other.id)
+                format!(
+                    "{} and {} cannot be compared: the command and the machine have to be the same",
+                    one.id, other.id
+                )
             }
         };
     }
@@ -480,7 +625,9 @@ fn failed_then_passed(task: &Task) -> Option<String> {
     let mut red = std::collections::BTreeSet::new();
     for project in crate::claims::projects(task) {
         for row in crate::evidence::entries(&project, 0, &task.id) {
-            let Some(command) = row.get("command").and_then(serde_json::Value::as_str) else { continue };
+            let Some(command) = row.get("command").and_then(serde_json::Value::as_str) else {
+                continue;
+            };
             let passed = row.get("exit_code").and_then(serde_json::Value::as_i64) == Some(0);
             if passed && red.contains(command) {
                 return Some(command.to_string());
@@ -494,7 +641,15 @@ fn failed_then_passed(task: &Task) -> Option<String> {
 }
 
 /// Why this basic is asked of this task, or None when it is not.
-fn because(known: &Fundamental, task: &Task, changed: &Option<Vec<String>>, core: &[String], position: Option<&Position>, release: Option<&String>, risky: Option<&String>) -> Option<String> {
+fn because(
+    known: &Fundamental,
+    task: &Task,
+    changed: &Option<Vec<String>>,
+    core: &[String],
+    position: Option<&Position>,
+    release: Option<&String>,
+    risky: Option<&String>,
+) -> Option<String> {
     if matches!(known.id, "timeline" | "aftermath") {
         return is_incident(task).then(|| "this is an incident".to_string());
     }
@@ -502,20 +657,56 @@ fn because(known: &Fundamental, task: &Task, changed: &Option<Vec<String>>, core
     // Prose alone is decided on and agreed; it is not run, so there is nothing to roll back or watch.
     if let Some(paths) = changed {
         let runs = paths.iter().any(|path| !is_prose(path));
-        if paths.is_empty() || (!runs && matches!(known.id, "scope" | "rollout" | "rollback" | "observed" | "adoption" | "tested" | "reviewed" | "accepted" | "versions")) {
+        if paths.is_empty()
+            || (!runs
+                && matches!(
+                    known.id,
+                    "scope"
+                        | "rollout"
+                        | "rollback"
+                        | "observed"
+                        | "adoption"
+                        | "tested"
+                        | "reviewed"
+                        | "accepted"
+                        | "versions"
+                ))
+        {
             return None;
         }
     }
     if known.id == "reproduced" {
-        let code = changed.as_ref().is_some_and(|paths| paths.iter().any(|path| !is_prose(path)));
-        return (code && is_fix(task)).then(|| if task.defect.is_empty() { "this fixes a defect".to_string() } else { format!("{} reports a defect", task.defect) });
+        let code = changed
+            .as_ref()
+            .is_some_and(|paths| paths.iter().any(|path| !is_prose(path)));
+        return (code && is_fix(task)).then(|| {
+            if task.defect.is_empty() {
+                "this fixes a defect".to_string()
+            } else {
+                format!("{} reports a defect", task.defect)
+            }
+        });
     }
     if known.id == "measured" {
-        return changed.iter().flatten().any(|path| !is_prose(path)).then(|| gain(task)).flatten();
+        return changed
+            .iter()
+            .flatten()
+            .any(|path| !is_prose(path))
+            .then(|| gain(task))
+            .flatten();
     }
     let code = |paths: &Vec<String>| paths.iter().any(|path| is_product_code(path));
-    let weights: Vec<(Weight, String)> = changed.iter().flatten().filter_map(|path| weight(path, core)).collect();
-    let heavy = |wanted: &[Weight]| weights.iter().find(|(weight, _)| wanted.contains(weight)).map(|(_, why)| why.clone());
+    let weights: Vec<(Weight, String)> = changed
+        .iter()
+        .flatten()
+        .filter_map(|path| weight(path, core))
+        .collect();
+    let heavy = |wanted: &[Weight]| {
+        weights
+            .iter()
+            .find(|(weight, _)| wanted.contains(weight))
+            .map(|(_, why)| why.clone())
+    };
     match known.id {
         "debt" | "parts" => return None, // read from the lines and the parts themselves, in `results`
         "tested" => {
@@ -554,14 +745,40 @@ fn because(known: &Fundamental, task: &Task, changed: &Option<Vec<String>>, core
 }
 
 /// The basics this task owes, each with its verdict.
-pub fn results(task: &Task, changed: &Option<Vec<String>>, others: &[Task], core: &[String], position: Option<&Position>) -> Vec<ItemResult> {
+pub fn results(
+    task: &Task,
+    changed: &Option<Vec<String>>,
+    others: &[Task],
+    core: &[String],
+    position: Option<&Position>,
+) -> Vec<ItemResult> {
     let mut found = Vec::new();
     let release = changed.as_ref().and_then(|changed| release(task, changed));
     let risky = changed.as_ref().and_then(|changed| risky(task, changed));
     for known in &FUNDAMENTALS {
-        let unowned = if known.id == "debt" && changed.iter().flatten().any(|path| is_code(path)) { unowned(task) } else { Vec::new() };
-        let why = if unowned.is_empty() { because(known, task, changed, core, position, release.as_ref(), risky.as_ref()) } else { Some(unowned.join("; ")) };
-        let split = if known.id == "parts" { crate::breakdown::verdict(task, others) } else { None };
+        let unowned = if known.id == "debt" && changed.iter().flatten().any(|path| is_code(path)) {
+            unowned(task)
+        } else {
+            Vec::new()
+        };
+        let why = if unowned.is_empty() {
+            because(
+                known,
+                task,
+                changed,
+                core,
+                position,
+                release.as_ref(),
+                risky.as_ref(),
+            )
+        } else {
+            Some(unowned.join("; "))
+        };
+        let split = if known.id == "parts" {
+            crate::breakdown::verdict(task, others)
+        } else {
+            None
+        };
         if known.id == "reviewed" && changed.is_some() {
             if let Some(main) = crate::own_change::only_pulled(task) {
                 found.push(ItemResult {
@@ -575,9 +792,13 @@ pub fn results(task: &Task, changed: &Option<Vec<String>>, others: &[Task], core
                 continue;
             }
         }
-        let Some(why) = why.or_else(|| split.as_ref().map(|_| String::new())) else { continue };
-        let written = !known.section.is_empty() && handoff::section_excerpt(task, known.section).is_some();
-        let related = |other: &&Task| other.related.contains(&task.id) && other.state != "cancelled";
+        let Some(why) = why.or_else(|| split.as_ref().map(|_| String::new())) else {
+            continue;
+        };
+        let written =
+            !known.section.is_empty() && handoff::section_excerpt(task, known.section).is_some();
+        let related =
+            |other: &&Task| other.related.contains(&task.id) && other.state != "cancelled";
         let (pass, detail) = match known.id {
             "reproduced" if !written => match failed_then_passed(task) {
                 Some(command) => (true, format!("`{}` failed, then passed", crate::util::one_line(&command, 80))),
@@ -699,10 +920,16 @@ mod tests {
 
     fn owed(task: &Task, changed: &[&str]) -> Vec<(String, String)> {
         let changed = Some(changed.iter().map(|path| path.to_string()).collect());
-        results(task, &changed, &tasks::all_tasks().unwrap(), &["src/trade/**".to_string()], None)
-            .into_iter()
-            .map(|item| (item.id, item.status))
-            .collect()
+        results(
+            task,
+            &changed,
+            &tasks::all_tasks().unwrap(),
+            &["src/trade/**".to_string()],
+            None,
+        )
+        .into_iter()
+        .map(|item| (item.id, item.status))
+        .collect()
     }
 
     fn write(task: &Task, sections: &str) {
@@ -715,27 +942,73 @@ mod tests {
     fn each_layer_keeps_the_basics_below_it_and_small_work_owes_none() {
         let _home = Home::new("basics-layer-");
         let dir = crate::util::TempDir::new("basics-layer-").unwrap();
-        let mut task = tasks::create(dir.path(), Some(dir.path()), "t", "", "", None, true, &["x"], &[], &[], None).unwrap();
+        let mut task = tasks::create(
+            dir.path(),
+            Some(dir.path()),
+            "t",
+            "",
+            "",
+            None,
+            true,
+            &["x"],
+            &[],
+            &[],
+            None,
+        )
+        .unwrap();
         for (layer, ids) in [
             ("", ""),
             ("task", ""),
             ("module", "scope tested rollback"),
-            ("system", "scope tested reviewed rollback rollout decided observed"),
-            ("cross_org", "scope tested reviewed rollback rollout decided observed agreed"),
-            ("platform", "scope tested reviewed rollback rollout decided observed agreed adoption worth"),
-            ("company", "scope tested reviewed rollback rollout decided observed agreed adoption worth"),
+            (
+                "system",
+                "scope tested reviewed rollback rollout decided observed",
+            ),
+            (
+                "cross_org",
+                "scope tested reviewed rollback rollout decided observed agreed",
+            ),
+            (
+                "platform",
+                "scope tested reviewed rollback rollout decided observed agreed adoption worth",
+            ),
+            (
+                "company",
+                "scope tested reviewed rollback rollout decided observed agreed adoption worth",
+            ),
         ] {
             task.layer = layer.to_string();
             let ids: Vec<String> = ids.split_whitespace().map(str::to_string).collect();
-            let found: Vec<String> = owed(&task, &["src/a.rs"]).into_iter().map(|(id, _)| id).collect();
+            let found: Vec<String> = owed(&task, &["src/a.rs"])
+                .into_iter()
+                .map(|(id, _)| id)
+                .collect();
             assert_eq!(found, ids, "{}", layer);
         }
         assert!(owed(&task, &[]).is_empty(), "work that changed nothing");
-        let ids = |paths: &[&str]| owed(&task, paths).into_iter().map(|(id, _)| id).collect::<Vec<_>>();
-        assert_eq!(ids(&["docs/design.md"]), ["decided", "agreed", "worth"], "prose is not rolled back or watched");
-        assert_eq!(ids(&["requirements.txt"]).len(), 9, "a dependency list is not prose");
+        let ids = |paths: &[&str]| {
+            owed(&task, paths)
+                .into_iter()
+                .map(|(id, _)| id)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            ids(&["docs/design.md"]),
+            ["decided", "agreed", "worth"],
+            "prose is not rolled back or watched"
+        );
+        assert_eq!(
+            ids(&["requirements.txt"]).len(),
+            9,
+            "a dependency list is not prose"
+        );
         task.layer = String::new();
-        for (path, asked) in [("db/migrations/7_drop.sql", true), ("infra/main.tf", true), ("docs/migration.md", false), ("src/helm.rs", false)] {
+        for (path, asked) in [
+            ("db/migrations/7_drop.sql", true),
+            ("infra/main.tf", true),
+            ("docs/migration.md", false),
+            ("src/helm.rs", false),
+        ] {
             assert_eq!(!owed(&task, &[path]).is_empty(), asked, "{}", path);
         }
     }
@@ -745,10 +1018,34 @@ mod tests {
         let repo = home.dir.path().join(name);
         crate::testutil::repository(&repo);
         put(&repo, files);
-        for args in [&["add", "-A"][..], &["-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "x"]] {
+        for args in [
+            &["add", "-A"][..],
+            &[
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@example.invalid",
+                "commit",
+                "-qm",
+                "x",
+            ],
+        ] {
             assert_eq!(crate::util::git(&repo, args).0, 0);
         }
-        let task = tasks::create(&repo, Some(&repo), name, "", "", None, true, &["x"], &[], &[], Some(false)).unwrap();
+        let task = tasks::create(
+            &repo,
+            Some(&repo),
+            name,
+            "",
+            "",
+            None,
+            true,
+            &["x"],
+            &[],
+            &[],
+            Some(false),
+        )
+        .unwrap();
         (repo, task)
     }
 
@@ -763,23 +1060,78 @@ mod tests {
     fn a_new_version_is_a_release_and_owes_how_it_goes_out_whatever_the_layer() {
         let home = Home::new("basics-release-");
         for (at, (path, before, after, releases)) in [
-            ("Cargo.toml", "[package]\nname = \"a\"\nversion = \"0.2.7\"\n", "[package]\nname = \"a\"\nversion = \"0.2.8\"\n", true),
-            ("web/package.json", r#"{"version": "1.0.0"}"#, r#"{"version": "1.1.0-rc.1"}"#, true),
-            ("pyproject.toml", "[project]\nversion = \"1.0\"\n", "[project]\nversion = \"1.1\"\n", true),
-            ("app/build.gradle", "android {\n  versionName \"1.0.0\"\n}\n", "android {\n  versionName \"1.0.1\"\n}\n", true),
+            (
+                "Cargo.toml",
+                "[package]\nname = \"a\"\nversion = \"0.2.7\"\n",
+                "[package]\nname = \"a\"\nversion = \"0.2.8\"\n",
+                true,
+            ),
+            (
+                "web/package.json",
+                r#"{"version": "1.0.0"}"#,
+                r#"{"version": "1.1.0-rc.1"}"#,
+                true,
+            ),
+            (
+                "pyproject.toml",
+                "[project]\nversion = \"1.0\"\n",
+                "[project]\nversion = \"1.1\"\n",
+                true,
+            ),
+            (
+                "app/build.gradle",
+                "android {\n  versionName \"1.0.0\"\n}\n",
+                "android {\n  versionName \"1.0.1\"\n}\n",
+                true,
+            ),
             ("VERSION", "1.0.0\n", "1.0.1\n", true),
             // A dependency, a development version, a fixture and a file of the change's own are not releases.
-            ("Cargo.toml", "[package]\nversion = \"0.2.7\"\n[dependencies.b]\nversion = \"1.0\"\n", "[package]\nversion = \"0.2.7\"\n[dependencies.b]\nversion = \"2.0\"\n", false),
-            ("package.json", r#"{"version": "1.0.0", "dependencies": {"b": "1.0.0"}}"#, r#"{"version": "1.0.0", "dependencies": {"b": "2.0.0"}}"#, false),
-            ("gradle.properties", "version=1.0.0\n", "version=1.1.0-SNAPSHOT\n", false),
-            ("tests/fixtures/package.json", r#"{"version": "1.0.0"}"#, r#"{"version": "1.1.0"}"#, false),
+            (
+                "Cargo.toml",
+                "[package]\nversion = \"0.2.7\"\n[dependencies.b]\nversion = \"1.0\"\n",
+                "[package]\nversion = \"0.2.7\"\n[dependencies.b]\nversion = \"2.0\"\n",
+                false,
+            ),
+            (
+                "package.json",
+                r#"{"version": "1.0.0", "dependencies": {"b": "1.0.0"}}"#,
+                r#"{"version": "1.0.0", "dependencies": {"b": "2.0.0"}}"#,
+                false,
+            ),
+            (
+                "gradle.properties",
+                "version=1.0.0\n",
+                "version=1.1.0-SNAPSHOT\n",
+                false,
+            ),
+            (
+                "tests/fixtures/package.json",
+                r#"{"version": "1.0.0"}"#,
+                r#"{"version": "1.1.0"}"#,
+                false,
+            ),
             ("package.json", "", r#"{"version": "1.1.0"}"#, false),
-        ].into_iter().enumerate() {
-            let held = if before.is_empty() { ("a.py", "a = 1\n") } else { (path, before) };
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let held = if before.is_empty() {
+                ("a.py", "a = 1\n")
+            } else {
+                (path, before)
+            };
             let (repo, task) = begun(&home, &format!("release-{at}"), &[held]);
             put(&repo, &[(path, after)]);
             let ids: Vec<String> = owed(&task, &[path]).into_iter().map(|(id, _)| id).collect();
-            assert_eq!(ids, if releases { &["rollback", "rollout", "observed"][..] } else { &[] }, "{at} {path}");
+            assert_eq!(
+                ids,
+                if releases {
+                    &["rollback", "rollout", "observed"][..]
+                } else {
+                    &[]
+                },
+                "{at} {path}"
+            );
         }
     }
 
@@ -788,17 +1140,53 @@ mod tests {
         let home = Home::new("basics-fix-");
         let repo = home.dir.path().join("repo");
         crate::testutil::repository(&repo);
-        let new = |title: &str| tasks::create(&repo, Some(&repo), title, "", "", None, true, &["x"], &[], &[], Some(false)).unwrap();
+        let new = |title: &str| {
+            tasks::create(
+                &repo,
+                Some(&repo),
+                title,
+                "",
+                "",
+                None,
+                true,
+                &["x"],
+                &[],
+                &[],
+                Some(false),
+            )
+            .unwrap()
+        };
         let task = new("Fix the double refund");
-        let prove = |command: &str| tasks::prove(&crate::paths::Project::new(&repo), &crate::evidence::CommandSpec::Shell(command.into()), "", &task.id, None, &[]).unwrap();
-        assert_eq!(owed(&task, &["src/a.rs"]), [("reproduced".to_string(), "fail".to_string())]);
+        let prove = |command: &str| {
+            tasks::prove(
+                &crate::paths::Project::new(&repo),
+                &crate::evidence::CommandSpec::Shell(command.into()),
+                "",
+                &task.id,
+                None,
+                &[],
+            )
+            .unwrap()
+        };
+        assert_eq!(
+            owed(&task, &["src/a.rs"]),
+            [("reproduced".to_string(), "fail".to_string())]
+        );
         prove("test -f fixed");
         std::fs::write(repo.join("fixed"), "").unwrap();
         prove("test -d .");
-        assert_eq!(owed(&task, &["src/a.rs"])[0].1, "fail", "another command passing shows nothing");
+        assert_eq!(
+            owed(&task, &["src/a.rs"])[0].1,
+            "fail",
+            "another command passing shows nothing"
+        );
         prove("test -f fixed");
         assert_eq!(owed(&task, &["src/a.rs"])[0].1, "pass");
-        for title in ["Fix a typo in the refund page", "Add refunds", "修复文案错别字"] {
+        for title in [
+            "Fix a typo in the refund page",
+            "Add refunds",
+            "修复文案错别字",
+        ] {
             assert!(owed(&new(title), &["src/a.rs"]).is_empty(), "{}", title);
         }
         assert_eq!(owed(&new("修复重复退款"), &["src/a.rs"]).len(), 1);
@@ -809,39 +1197,85 @@ mod tests {
     fn a_gain_is_measured_with_one_command_before_and_after() {
         let home = Home::new("basics-gain-");
         let (repo, task) = begun(&home, "gain", &[("src/list.py", "slow\n")]);
-        let titled = |title: &str| Task { title: title.to_string(), ..task.clone() };
+        let titled = |title: &str| Task {
+            title: title.to_string(),
+            ..task.clone()
+        };
         for (title, asked) in [
-            ("Speed up the order list", true), ("Cut the memory of the importer", true), ("perf: batch the lookups", true),
-            ("优化订单列表的查询性能", true), ("缩短启动耗时", true),
-            ("Show the latency on the dashboard", false), ("Improve the wording", false), ("优化文案", false), ("Add a performance page", false),
+            ("Speed up the order list", true),
+            ("Cut the memory of the importer", true),
+            ("perf: batch the lookups", true),
+            ("优化订单列表的查询性能", true),
+            ("缩短启动耗时", true),
+            ("Show the latency on the dashboard", false),
+            ("Improve the wording", false),
+            ("优化文案", false),
+            ("Add a performance page", false),
         ] {
-            assert_eq!(owed(&titled(title), &["src/list.py"]).iter().any(|(id, _)| id == "measured"), asked, "{title}");
+            assert_eq!(
+                owed(&titled(title), &["src/list.py"])
+                    .iter()
+                    .any(|(id, _)| id == "measured"),
+                asked,
+                "{title}"
+            );
         }
-        assert!(owed(&titled("Speed up the guide"), &["guide.md"]).is_empty(), "prose is not timed");
+        assert!(
+            owed(&titled("Speed up the guide"), &["guide.md"]).is_empty(),
+            "prose is not timed"
+        );
         let task = titled("Speed up the order list");
         let detail = || {
             let changed = Some(vec!["src/list.py".to_string()]);
-            let found = results(&task, &changed, &[], &[], None).into_iter().find(|item| item.id == "measured").unwrap();
+            let found = results(&task, &changed, &[], &[], None)
+                .into_iter()
+                .find(|item| item.id == "measured")
+                .unwrap();
             (found.status, found.detail)
         };
         let project = crate::paths::Project::new(&repo);
-        let prove = |command: &str, label: &str| tasks::prove(&project, &crate::evidence::CommandSpec::Shell(command.into()), label, &task.id, None, &[]).unwrap();
+        let prove = |command: &str, label: &str| {
+            tasks::prove(
+                &project,
+                &crate::evidence::CommandSpec::Shell(command.into()),
+                label,
+                &task.id,
+                None,
+                &[],
+            )
+            .unwrap()
+        };
         assert!(detail().1.contains("no benchmark is on record"));
         prove("test -d src", "unit");
-        assert!(detail().1.contains("no benchmark is on record"), "a test is no benchmark");
+        assert!(
+            detail().1.contains("no benchmark is on record"),
+            "a test is no benchmark"
+        );
         let before = prove("cat src/list.py", "bench");
-        assert!(detail().1.contains("no benchmark ran on the tree as it stands"), "{:?}", detail());
+        assert!(
+            detail()
+                .1
+                .contains("no benchmark ran on the tree as it stands"),
+            "{:?}",
+            detail()
+        );
         put(&repo, &[("src/list.py", "fast\n")]);
         std::thread::sleep(std::time::Duration::from_millis(20));
         prove("cat src/list.py | head -1", "bench");
         assert!(detail().1.contains("cannot be compared"), "{:?}", detail());
         let after = prove("cat src/list.py", "bench");
         let (status, said) = detail();
-        assert!(status == "pass" && said.contains(&before.id) && said.contains(&after.id), "{said}");
+        assert!(
+            status == "pass" && said.contains(&before.id) && said.contains(&after.id),
+            "{said}"
+        );
         std::thread::sleep(std::time::Duration::from_millis(20));
         put(&repo, &[("src/list.py", "faster\n")]);
         assert_eq!(detail().0, "fail", "the tree moved on");
-        write(&task, "## Measurements\np99 from 900 ms to 210 ms in production, 40k orders\n");
+        write(
+            &task,
+            "## Measurements\np99 from 900 ms to 210 ms in production, 40k orders\n",
+        );
         assert_eq!(detail().0, "pass");
     }
 
@@ -852,10 +1286,24 @@ mod tests {
         let main = home.dir.path().join("main");
         let git = |at: &std::path::Path, words: &str| {
             let words = format!("-c user.name=t -c user.email=t@example.invalid {words}");
-            assert_eq!(crate::util::git(at, &words.split(' ').collect::<Vec<_>>()).0, 0, "{words}");
+            assert_eq!(
+                crate::util::git(at, &words.split(' ').collect::<Vec<_>>()).0,
+                0,
+                "{words}"
+            );
         };
         let project = crate::paths::Project::new(&repo);
-        let bench = || tasks::prove(&project, &crate::evidence::CommandSpec::Shell("cat src/list.py".into()), "bench", &task.id, None, &[]).unwrap();
+        let bench = || {
+            tasks::prove(
+                &project,
+                &crate::evidence::CommandSpec::Shell("cat src/list.py".into()),
+                "bench",
+                &task.id,
+                None,
+                &[],
+            )
+            .unwrap()
+        };
         git(&repo, "switch -q -c feat");
         put(&repo, &[("src/list.py", "fast\n")]);
         git(&repo, "commit -q -a -m fast");
@@ -866,21 +1314,32 @@ mod tests {
         put(&repo, &[("note.txt", "x\n")]);
         bench();
         let missing = compared(&task).unwrap_err();
-        assert!(missing.contains("no benchmark ran on the commit the task began at"), "{missing}");
+        assert!(
+            missing.contains("no benchmark ran on the commit the task began at"),
+            "{missing}"
+        );
         std::fs::remove_file(repo.join("note.txt")).unwrap();
         git(&repo, &format!("switch -q --detach {}", task.base));
         let before = bench();
         git(&repo, "switch -q feat");
         let after = bench();
         let said = compared(&task).unwrap();
-        assert!(said.contains(&before.id) && said.contains(&after.id), "{said}");
+        assert!(
+            said.contains(&before.id) && said.contains(&after.id),
+            "{said}"
+        );
     }
 
     #[test]
     fn a_number_in_the_handoff_is_a_gain_to_measure() {
         let home = Home::new("basics-gain-said-");
         let (_, task) = begun(&home, "Batch the lookups", &[("src/list.py", "slow\n")]);
-        let ids = || owed(&task, &["src/list.py"]).into_iter().map(|(id, _)| id).collect::<Vec<_>>();
+        let ids = || {
+            owed(&task, &["src/list.py"])
+                .into_iter()
+                .map(|(id, _)| id)
+                .collect::<Vec<_>>()
+        };
         assert!(ids().is_empty());
         write(&task, "## Notes\nThe list endpoint is 3x faster now.\n");
         assert_eq!(ids(), ["measured"]);
@@ -891,8 +1350,20 @@ mod tests {
         let home = Home::new("basics-risky-");
         let contract = "[project]\nid = \"demo\"\n[gates]\nverify = \"true\"\n[risk.high]\npath = \"engine/**\"\nrun = \"true\"\n";
         let (_, task) = begun(&home, "risky", &[(".harness/project.toml", contract)]);
-        for (path, ids) in [("engine/run.py", &["reviewed"][..]), ("engine/tests/test_run.py", &[]), ("engine/README.md", &[]), ("web/a.py", &[])] {
-            assert_eq!(owed(&task, &[path]).into_iter().map(|(id, _)| id).collect::<Vec<_>>(), ids, "{path}");
+        for (path, ids) in [
+            ("engine/run.py", &["reviewed"][..]),
+            ("engine/tests/test_run.py", &[]),
+            ("engine/README.md", &[]),
+            ("web/a.py", &[]),
+        ] {
+            assert_eq!(
+                owed(&task, &[path])
+                    .into_iter()
+                    .map(|(id, _)| id)
+                    .collect::<Vec<_>>(),
+                ids,
+                "{path}"
+            );
         }
     }
 
@@ -900,9 +1371,25 @@ mod tests {
     fn what_a_change_touches_decides_what_it_owes() {
         let _home = Home::new("basics-weight-");
         let dir = crate::util::TempDir::new("basics-weight-").unwrap();
-        let task = tasks::create(dir.path(), Some(dir.path()), "t", "", "", None, true, &["x"], &[], &[], None).unwrap();
+        let task = tasks::create(
+            dir.path(),
+            Some(dir.path()),
+            "t",
+            "",
+            "",
+            None,
+            true,
+            &["x"],
+            &[],
+            &[],
+            None,
+        )
+        .unwrap();
         for (path, ids) in [
-            ("db/migrations/7_add.sql", "tested reviewed rollback decided"),
+            (
+                "db/migrations/7_add.sql",
+                "tested reviewed rollback decided",
+            ),
             ("prisma/schema.prisma", "tested reviewed decided"),
             ("api/openapi.yaml", "reviewed decided"),
             ("proto/order.proto", "reviewed decided"),
@@ -930,14 +1417,35 @@ mod tests {
         // Many people set this, and it is what broke the debt walk: with it, `git grep --untracked`
         // exits 128 unless the walk says `--no-recurse-submodules`. Set here so the case holds
         // wherever it runs, not only on a machine whose own config says it.
-        assert_eq!(crate::util::git(&repo, &["config", "submodule.recurse", "true"]).0, 0);
+        assert_eq!(
+            crate::util::git(&repo, &["config", "submodule.recurse", "true"]).0,
+            0
+        );
         let project = crate::paths::Project::new(&repo);
-        let mut task = tasks::create(&repo, Some(&repo), "Partial refund", "", "", None, true, &["x"], &[], &[], None).unwrap();
+        let mut task = tasks::create(
+            &repo,
+            Some(&repo),
+            "Partial refund",
+            "",
+            "",
+            None,
+            true,
+            &["x"],
+            &[],
+            &[],
+            None,
+        )
+        .unwrap();
         task.session = "author".into();
         tasks::save(&mut task).unwrap();
         let verdict = |task: &Task, id: &str| {
-            let found = tasks::evaluate(&repo, task, false).unwrap().into_iter().find(|item| item.id == id);
-            found.map(|item| (item.status, item.detail)).unwrap_or_default()
+            let found = tasks::evaluate(&repo, task, false)
+                .unwrap()
+                .into_iter()
+                .find(|item| item.id == id);
+            found
+                .map(|item| (item.status, item.detail))
+                .unwrap_or_default()
         };
         let put = |path: &str, text: &str| {
             std::fs::create_dir_all(repo.join(path).parent().unwrap()).unwrap();
@@ -945,24 +1453,58 @@ mod tests {
         };
         put("src/refund.py", "def refund(): pass  # TODO round down\n");
         assert!(verdict(&task, "debt").1.contains("TODO round down"));
-        let debt = tasks::debt(&task, "Round down", "30d", crate::debt::Debt { cost: "a cent off now and then".into(), ..Default::default() }).unwrap();
+        let debt = tasks::debt(
+            &task,
+            "Round down",
+            "30d",
+            crate::debt::Debt {
+                cost: "a cent off now and then".into(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
         // An id that no task has is not an owner.
-        put("src/refund.py", "def refund(): pass  # TODO(T-20260101-nobody) round down\n");
+        put(
+            "src/refund.py",
+            "def refund(): pass  # TODO(T-20260101-nobody) round down\n",
+        );
         assert!(verdict(&task, "debt").1.contains("T-20260101-nobody"));
-        put("src/refund.py", "def refund(): pass  # TEMPORARY(until 2026-03-01): round down\n");
+        put(
+            "src/refund.py",
+            "def refund(): pass  # TEMPORARY(until 2026-03-01): round down\n",
+        );
         assert!(verdict(&task, "debt").1.contains("TEMPORARY"));
-        put("src/refund.py", &format!("def refund(): pass  # TODO({}) round down\n", debt.id));
+        put(
+            "src/refund.py",
+            &format!("def refund(): pass  # TODO({}) round down\n", debt.id),
+        );
         assert_eq!(verdict(&task, "debt").0, "");
         // The debt is paid when a commit took its marker out.
         let git = |args: &[&str]| {
-            let who = ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false"];
-            assert_eq!(crate::util::git(&repo, &[&who[..], args].concat()).0, 0, "{:?}", args);
+            let who = [
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@example.invalid",
+                "-c",
+                "commit.gpgsign=false",
+            ];
+            assert_eq!(
+                crate::util::git(&repo, &[&who[..], args].concat()).0,
+                0,
+                "{:?}",
+                args
+            );
         };
         git(&["add", "-A"]);
         git(&["commit", "-qm", "refund"]);
         let paid = |id: &str| {
             let results = tasks::evaluate(&repo, &tasks::load(id).unwrap(), true).unwrap();
-            results.into_iter().find(|item| item.id == "repaid").unwrap().status
+            results
+                .into_iter()
+                .find(|item| item.id == "repaid")
+                .unwrap()
+                .status
         };
         assert_eq!(paid(&debt.id), "fail");
         put("src/refund.py", "def refund(): pass\n");
@@ -971,29 +1513,69 @@ mod tests {
         assert_eq!(paid(&debt.id), "pass");
 
         assert_eq!(verdict(&task, "tested").0, "fail");
-        put("tests/test_refund.py", "def test_refund():\n    assert True\n");
+        put(
+            "tests/test_refund.py",
+            "def test_refund():\n    assert True\n",
+        );
         assert_eq!(verdict(&task, "tested").0, "pass");
 
         let shown = |task: &Task| {
             let detail = verdict(task, "reviewed").1;
-            detail.split("--review ").nth(1).unwrap().split(' ').next().unwrap().to_string()
+            detail
+                .split("--review ")
+                .nth(1)
+                .unwrap()
+                .split(' ')
+                .next()
+                .unwrap()
+                .to_string()
         };
         let digest = shown(&task);
-        let said = |text: &str| crate::inbox::add(&project, text, "author", "prompt").unwrap().unwrap().id;
-        assert!(review(&mut task, &project, "I read it", &digest, false).is_err(), "nobody but the author");
-        assert!(review(&mut task, &project, &said("还没看"), &digest, false).is_err(), "not a yes");
+        let said = |text: &str| {
+            crate::inbox::add(&project, text, "author", "prompt")
+                .unwrap()
+                .unwrap()
+                .id
+        };
+        assert!(
+            review(&mut task, &project, "I read it", &digest, false).is_err(),
+            "nobody but the author"
+        );
+        assert!(
+            review(&mut task, &project, &said("还没看"), &digest, false).is_err(),
+            "not a yes"
+        );
         let yes = said("看过了，可以");
-        assert!(review(&mut task, &project, &yes, "0000", false).is_err(), "another change");
+        assert!(
+            review(&mut task, &project, &yes, "0000", false).is_err(),
+            "another change"
+        );
         review(&mut task, &project, &yes, &digest, false).unwrap();
         assert_eq!(verdict(&task, "reviewed").0, "pass");
         put("tests/test_refund.py", "def test_refund():\n    assert 1\n");
-        assert_eq!(verdict(&task, "reviewed").0, "pass", "a test is not what was read");
+        assert_eq!(
+            verdict(&task, "reviewed").0,
+            "pass",
+            "a test is not what was read"
+        );
         put("src/refund.py", "def refund(): return 1\n");
-        assert!(verdict(&task, "reviewed").1.contains("changed after it was read"));
+        assert!(verdict(&task, "reviewed")
+            .1
+            .contains("changed after it was read"));
 
         put("db/migrations/1_add.sql", "alter table t add c int;\n");
-        assert!(verdict(&task, "tested").1.contains("unit test does not show"));
-        tasks::prove(&project, &crate::evidence::CommandSpec::Shell("test -d .".into()), "integration", &task.id, None, &[]).unwrap();
+        assert!(verdict(&task, "tested")
+            .1
+            .contains("unit test does not show"));
+        tasks::prove(
+            &project,
+            &crate::evidence::CommandSpec::Shell("test -d .".into()),
+            "integration",
+            &task.id,
+            None,
+            &[],
+        )
+        .unwrap();
         assert_eq!(verdict(&task, "tested").0, "pass");
     }
 
@@ -1001,26 +1583,71 @@ mod tests {
     fn a_basic_is_met_by_what_is_written_or_by_a_task_that_answers() {
         let _home = Home::new("basics-met-");
         let dir = crate::util::TempDir::new("basics-met-").unwrap();
-        let new = |title: &str| tasks::create(dir.path(), Some(dir.path()), title, "", "", None, true, &["x"], &[], &[], Some(false)).unwrap();
+        let new = |title: &str| {
+            tasks::create(
+                dir.path(),
+                Some(dir.path()),
+                title,
+                "",
+                "",
+                None,
+                true,
+                &["x"],
+                &[],
+                &[],
+                Some(false),
+            )
+            .unwrap()
+        };
         let mut task = new("ship refunds");
         task.layer = "system".into();
         tasks::save(&mut task).unwrap();
-        let open = |task: &Task| owed(task, &["src/a.rs"]).into_iter().filter(|(_, status)| status == "fail").map(|(id, _)| id).collect::<Vec<_>>();
-        assert_eq!(open(&task), ["scope", "tested", "reviewed", "rollback", "rollout", "decided", "observed"]);
-        write(&task, "## Scope\nFor buyers; refunds settle within a day; no exchange orders.\n");
-        write(&task, "## Rollback\nFlag `partial_refund` off; refunds already paid stay paid.\n");
+        let open = |task: &Task| {
+            owed(task, &["src/a.rs"])
+                .into_iter()
+                .filter(|(_, status)| status == "fail")
+                .map(|(id, _)| id)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            open(&task),
+            ["scope", "tested", "reviewed", "rollback", "rollout", "decided", "observed"]
+        );
+        write(
+            &task,
+            "## Scope\nFor buyers; refunds settle within a day; no exchange orders.\n",
+        );
+        write(
+            &task,
+            "## Rollback\nFlag `partial_refund` off; refunds already paid stay paid.\n",
+        );
         tasks::watch(&task, "refund complaints under 5 a day", "7d").unwrap();
-        assert_eq!(open(&task), ["tested", "reviewed", "rollout", "decided"], "the placeholder of a section is not an answer");
+        assert_eq!(
+            open(&task),
+            ["tested", "reviewed", "rollout", "decided"],
+            "the placeholder of a section is not an answer"
+        );
 
         let mut incident = new("refunds fail");
         incident.severity = "incident".into();
         tasks::save(&mut incident).unwrap();
-        write(&incident, "## Timeline\n16:02 errors start (metric)\n## Temporary changes\nnone\n");
+        write(
+            &incident,
+            "## Timeline\n16:02 errors start (metric)\n## Temporary changes\nnone\n",
+        );
         tasks::watch(&incident, "errors under 0.1%", "1d").unwrap();
-        assert_eq!(open(&incident), ["aftermath"], "a look at the number does not own the cause");
+        assert_eq!(
+            open(&incident),
+            ["aftermath"],
+            "a look at the number does not own the cause"
+        );
         let mut cause = new("Root cause: refunds fail");
         tasks::relate(&mut cause, &incident.id).unwrap();
-        assert_eq!(open(&incident), ["aftermath"], "an owner with no date is nobody's next week");
+        assert_eq!(
+            open(&incident),
+            ["aftermath"],
+            "an owner with no date is nobody's next week"
+        );
         crate::lifecycle::improve(&incident, "a refund is rehearsed on staging", "14d").unwrap();
         assert!(open(&incident).is_empty());
     }

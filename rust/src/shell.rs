@@ -146,12 +146,17 @@ fn with_name(name: &str, rest: &[String]) -> Vec<String> {
 
 /// Whether a program's name is Python's, with a version or without: `python3.12`. Any numeral will do.
 pub fn is_python(name: &str) -> bool {
-    name.strip_prefix("python").is_some_and(|version| version.chars().all(|c| c.is_numeric() || c == '.'))
+    name.strip_prefix("python")
+        .is_some_and(|version| version.chars().all(|c| c.is_numeric() || c == '.'))
 }
 
 /// `'a b'` — the word written the way a shell would have to write it.
 pub fn quote(word: &str) -> String {
-    if !word.is_empty() && word.chars().all(|c| c.is_ascii_alphanumeric() || "_@%+=:,./~^[]{}*?!$-".contains(c)) {
+    if !word.is_empty()
+        && word
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "_@%+=:,./~^[]{}*?!$-".contains(c))
+    {
         return word.to_string();
     }
     format!("'{}'", word.replace('\'', "'\\''"))
@@ -1264,10 +1269,22 @@ fn command(
             let runs = rest.iter().position(|word| word == "--").filter(|at| {
                 let words: Vec<&str> = rest[..*at].iter().map(String::as_str).collect();
                 words.contains(&"prove")
-                    || words.windows(2).any(|two| matches!(two, ["secret" | "resource" | "queue", "run"]))
+                    || words
+                        .windows(2)
+                        .any(|two| matches!(two, ["secret" | "resource" | "queue", "run"]))
             });
             if let Some(at) = runs.filter(|at| at + 1 < rest.len()) {
-                emit(values.clone(), &program, &env, &redirects, &stdin, &inputs, scope, out, &mut made);
+                emit(
+                    values.clone(),
+                    &program,
+                    &env,
+                    &redirects,
+                    &stdin,
+                    &inputs,
+                    scope,
+                    out,
+                    &mut made,
+                );
                 values = rest[at + 1..].to_vec();
                 continue;
             }
@@ -1350,7 +1367,8 @@ fn command(
                     nested(&stdin, Some(&host), scope, out, depth);
                 }
             }
-        } else if name == "layerfs" && rest.len() > 3 && rest[0] == "workspace" && rest[1] == "exec" {
+        } else if name == "layerfs" && rest.len() > 3 && rest[0] == "workspace" && rest[1] == "exec"
+        {
             workspace_script(&rest[2..], scope, out, depth);
         } else if name == "kubectl"
             && rest.iter().any(|word| word == "exec")
@@ -1969,13 +1987,30 @@ mod tests {
     fn plain_words_and_pythons_are_told_as_the_expressions_told_them() {
         let plain = Regex::new(r"^[A-Za-z0-9_@%+=:,./~^\[\]{}*?!$-]+$").unwrap();
         let python = Regex::new(r"^python[\d.]*$").unwrap();
-        let mut words: Vec<String> = (0..0x3000).filter_map(char::from_u32).flat_map(|c| [format!("{c}"), format!("a{c}b")]).collect();
+        let mut words: Vec<String> = (0..0x3000)
+            .filter_map(char::from_u32)
+            .flat_map(|c| [format!("{c}"), format!("a{c}b")])
+            .collect();
         words.extend(["", "a b", "a\n", "it's", "--x=[1]", "支付"].map(str::to_string));
         for word in &words {
             assert_eq!(quote(word) == *word, plain.is_match(word), "{word:?}");
         }
-        assert!(is_python("python²") && !python.is_match("python²"), "the one difference: more is taken for Python");
-        for name in ["python", "python3", "python3.12", "python\u{663}", "python3-x", "python3\n", "xpython", "pythonw", "Python", ""] {
+        assert!(
+            is_python("python²") && !python.is_match("python²"),
+            "the one difference: more is taken for Python"
+        );
+        for name in [
+            "python",
+            "python3",
+            "python3.12",
+            "python\u{663}",
+            "python3-x",
+            "python3\n",
+            "xpython",
+            "pythonw",
+            "Python",
+            "",
+        ] {
             assert_eq!(is_python(name), python.is_match(name), "{name:?}");
         }
     }

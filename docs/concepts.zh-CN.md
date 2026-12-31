@@ -152,6 +152,8 @@ reads = ["**", "!web/**"]
 一个检出里第一次 `harness verify` 运行 `make verify`，通过后每个部分都算通过。此后，只有当某部分读取的文件与它上次通过时不同，它才会再次运行。`harness verify`、`harness dod check` 和 `harness done` 都这样判断。比较的是内容，不是与某个分支的差异。
 
 - 有变化的文件不属于任何部分时，运行整条命令；改动涉及所有部分时也一样。
+- `harness verify` 的输出会写明运行了哪些部分、各自读取到的变化文件，以及哪些部分沿用了之前的通过记录。改为运行整条命令时，它会说明原因：当前检出中还没有任何部分通过过（新工作树没有通过记录）、树或声明输入读不出来、改动涉及所有部分或被某个部分都不读取的路径、某个部分本身运行的就是整条命令、存在人尚未接受的契约变更（按仍然生效的条款运行整条门禁，绝不在待确认契约下只跑某个部分），或显式要求了 `--whole`。没有声明任何部分的项目保持原来的输出不变。
+- `harness verify --part ID` 显示为开发检查 `check`，开发检查永远不会成为 `harness verify`、`harness dod check` 或 `harness done` 的验证凭据。
 - `reads` 必须写全会影响该部分结果的文件，包括共用代码和测试数据。harness 无法替你检查这一点。建议从 `**` 开始，再用 `!` 排除确定无关的文件。
 - git 忽略的文件和仓库之外的工具不在比较范围内（在挂载的 [LayerFS Workspace](integrations.zh-CN.md#layerfs--工作区身份) 里，被忽略的文件会被比较）。`harness verify --whole` 运行全部；如果失败，会丢弃为这棵代码树记住的结果。CI 里请保留整条命令。
 - 新增或修改部分会让门禁少跑一些检查，所以和其他削弱一样，要先问人。
@@ -300,7 +302,7 @@ harness task import payment-retry.task.json            # here; --to <engineer> f
 
 **推进队列的请求只对本轮有效。** 开启 `[stop] advance_queue` 且手头没有任务时，单独发出“继续推进队列”，停止检查会拦一次并点名下一项可执行的任务。仅询问队列情况、引用该指令或只要求交付一项工作时，无关任务不会打断答复。既不发送提问也不附带答复的宿主保留原有的一次提醒。
 
-**列出的未完成事项要去做。** 最终消息列出尚未完成的事项（「TODO」「遗留」「待办」「remaining」「pending」「follow-up」）时会被拒绝，直到做完。没有标签的列表项只在同时有结果断言时计入。事项只有在同一行引用阻塞任务（先 `harness ask add` 和 `harness ask send`，再 `harness task block --reason "…" --need "…" --why-human "…" --ask <id>`）或待批的授权请求时才能留下。同一措辞的断言缺少证据只拒绝一次；之后的只计数留档。
+**列出的未完成事项要去做。** 最终消息列出尚未完成的事项（「TODO」「遗留」「待办」「remaining」「pending」「follow-up」）时会被拒绝，直到做完。没有标签的列表项只在同时有结果断言时计入。事项只有在同一行引用阻塞任务（先 `harness ask add` 和 `harness ask send`，再 `harness task block --reason "…" --need "…" --why-human "…" --ask <id>`）或待批的授权请求时才能留下。同一措辞的断言缺少证据只拒绝一次；之后的只计数留档。人暂停任务后（`harness task pause`，或把消息归类为 `--kind stop`），原先在做这个任务的会话不再被挑战：暂停把该会话记在任务上，它的后续回复放行，别的会话列出清单仍会被要求去做。
 
 本轮消息已关联同仓库另一工作区的活跃任务时，首次拦截会记住该关联。请在答复目录用原任务编号重新核对。用运行记录回应清单时，记录须在拦截后产生，属于原任务且对应答复版本。任务的焦点、关单要求和不同提交间的证据边界保持不变。
 
@@ -467,7 +469,23 @@ harness lane limit 1                    # fewer at once from now on
 - **由你或前台会话合并。** harness 不做合并，只指出被多条通道改过的文件。已完成通道的工作树会归还，分支保留；有未提交改动的工作树也保留。`harness lane drop` 按同样的规则放弃没做完的通道。git 忽略的文件会随工作树一起删除。
 - **用你自己建的工作树。** `--worktree <path>` 在已有的工作树里工作，并且从不删除它。
 
-前台会话在 Orca 里运行时，由 Orca 建工作树并在终端里显示通道（[集成](integrations.zh-CN.md#orca-与-cc-switch--coexist)）。
+**并行通道优先用 LayerFS。** 新通道默认采用 `auto`。一次启动至少四个任务，或当前检出目录已有三条活跃通道时，优先挂载。指定的工作树和已有通道优先。没有匹配的本地基线，或读不到基线时沿用 Git。开始分叉后若失败，该任务停止，重试前先核对提示中的归属记录。
+
+为当前提交准备经过审查、与本机工具链兼容的目录，只放 Git 忽略的 `node_modules` 或 `target`，不要包含凭据或整个仓库。将 LayerFS 2.0.1 加入 PATH，使用本机私有的 `dev` 存储，每份基线取新项目名。在仓库里执行以下命令。
+
+```sh
+layerfs project init dev/warm1 /absolute/path/to/reviewed-seed --json
+# 将 COMMIT 替换为上一步输出的完整 LayerFS 提交号。
+git config --local harness.layerfsBase "$(git rev-parse HEAD) dev/warm1 COMMIT"
+```
+
+`HARNESS_LANE_BACKEND=git` 关闭自动挂载，`HARNESS_LANE_BACKEND=layerfs` 要求单条新通道也必须挂载。Git 提交、工具链或 ABI 变化后重新准备并绑定。程序校验提交号，ABI 由准备者核对。
+
+每个分叉的 `work` 下有独立、锁定的 Git 工作树。Claude Code 和 Codex 在其中运行，Orca 按完整路径打开终端，无法打开时改用后台进程。不改变其他应用自行创建的工作树。
+
+后端中断可能丢失未提交写入，请及时提交。通道移除和 GC 会保留这些挂载。回收前核对挂载外的 `owner.json` 与工作区列表，确认没有进程或客户端继续使用，保存需要的忽略文件。在前台仓库用 Git 解锁并移除干净的关联工作树，再用 LayerFS 回收对应的挂载和分支。归属不明时禁止丢弃数据。磁盘预算需包含共享存储和保留的挂载。
+
+普通 Git 通道的前台会话在 Orca 里运行时，由 Orca 建工作树并在终端里显示通道（[集成](integrations.zh-CN.md#orca-与-cc-switch--coexist)）。
 
 **存活检测、确认退出后接管与告警。** 进程死掉或长时间不动的通道，要等下一次查看才显示为中断——你不在时没有任何告警。 [`experiments/rec-08/`](../experiments/rec-08/README.md) 给出反向的离线分类器与看门狗：只用真实信号——pid 存活、lane 记录的 standing 与更新时间、Claude Code 的 `result.is_error`、退出码与最近进展时刻——把一个执行实例判成正常完成、明确报错、进程死亡、长时间无进展或仍在运行。交付证明只来自通过的检查、已记录的交付或 lane 的 `done` standing，工具调用量不算证明。失联实例只告警一次；只有旧进程确认结束、退避已过、代次预算尚有余量，才把同一工作项交给下一代次，并带上上轮记录，任何时刻最多一个代次可写。退出未确认、进程仍存活、人工停止或预算耗尽都只升级、不抢占。纯 Rust 镜像在 `rust/src/liveness.rs`，由 `cargo test --test rec_08` 与 Python 模型对拍；没有改动任何产品命令。
 
@@ -658,6 +676,10 @@ harness gc --task T-20260301-load-test      # stop and remove what that task hol
 harness gc                                  # everything expired or orphaned, plus evidence past retention
 ```
 
+**归还任务自己的工作树。** 如果手工登记了未结束任务的根工作树，且未指定清理命令，结束任务前可运行 `harness lease release <id>`。
+工作树干净且有远端跟踪分支或标签包含 HEAD 时，只解除租约，保留目录供任务最后检查，含子模块也一样。之后再单独退役该工作树。
+额外工作树仍由 Git 正常删除，Git 拒绝删除时保留租约。
+
 **hook 只登记能证明归属的东西。** 每条命令返回后，以及每个回合结束时，harness 会把会话留下的东西登记到手头任务名下，并在命令返回后告诉 Agent：
 
 - 进程：环境里带有本会话的 `HARNESS_SESSION`，并且仍在 Agent 之下运行，或由它的 shell 留下。自行转为守护进程的（构建服务、`tmux`）可能还在为别人服务，`harness lease list` 把它列为未知（`unknown`），harness 不去动它；
@@ -667,7 +689,7 @@ harness gc                                  # everything expired or orphaned, pl
 
 所以会话的命令发现你自己建的工作树或容器已经在那里时，它们仍然是你的。在 Claude Code 里，命令等你批准时你做的也算你的，只有批准前的最后三秒除外；其他工具不说明等了多久，等待的时间会算进命令的运行期间。命令运行期间你或另一个会话做的，和命令自己做的看起来一样，会算成它的。有两种情况能看出不是它做的：git 说没有建成工作树（`fatal: …`），或者 Claude Code 说命令失败了。
 
-**会话结束时归还。** hook 在后台启动 `harness gc --auto`，同时处理你登记的、已到期或任务已关闭的进程、容器和工作树。会话崩溃时它的 Agent 进程已经不在，之后任何会话的下一次 hook 都会补上。容器会连同写在里面的数据一起删除。工作树有未提交的改动、有不在任何分支上的提交，或有未关闭的任务或进程在里面工作时会保留，`harness lease list` 写明原因，一小时后再试。还没 `git add` 的新文件也算未提交的改动，哪怕你的 git 设置成不显示它们（`status.showUntrackedFiles = no`）。**仓库让 git 忽略的内容不会拦住工作树，会随它一起删除**：`.gitignore` 点名的 `target/`、`node_modules/` 或 `.env` 都随其余部分一起删除，归还时会说明有多少条这样的路径一并没了（`worktree removed (2.0 KB, with 1 path git ignores)`）。这是有意的决定，不是疏漏。若让被忽略的内容拦住工作树，任何构建过的检出都再也回收不到任何东西；而仅从被忽略路径的形态上，也分不出陈旧的构建目录和手写的 `.env`——所以 harness 听你自己的 `.gitignore`，不去猜，但会说明删掉了什么。想保留的被忽略内容，就提交它、把它挪出工作树，或者给这个工作树单独登记一条租约。在这之前手动运行 `harness gc --auto`，会列出还留着什么、为什么、何时再试。路径以及带 `--cleanup` 命令的租约仍要等 `harness gc`。想让某样东西在会话结束后继续存在，就自己登记：`harness lease add process <pid> --ttl 3d`。`[resources] auto_reclaim = false` 关闭自动归还。
+**会话结束时归还。** hook 在后台启动 `harness gc --auto`，同时处理你登记的、已到期或任务已关闭的进程、容器和工作树。会话崩溃时它的 Agent 进程已经不在，之后任何会话的下一次 hook 都会补上。容器会连同写在里面的数据一起删除。工作树有未提交的改动、有不在任何分支上的提交、有写了原因的 git 锁、有会随工作树一起丢掉的子模块改动或历史，或有未关闭的任务或进程在里面工作时会保留，`harness lease list` 写明原因，一小时后再试。没有写原因的锁，以及树已经成形后仍留着的 `initializing` 锁，会先解开再按同样的规则检查。干净且含子模块的树随后会被删除：git 不加 `--force` 会拒绝，harness 只在上述检查通过后使用一次 `--force`，不会用它去解开写了原因的锁。删除问的是这棵工作树自己所属的仓库，所以租约里记下的根目录已经不在、或记成了父仓，也不能因此留住它。还没 `git add` 的新文件也算未提交的改动，哪怕你的 git 设置成不显示它们（`status.showUntrackedFiles = no`）。**仓库让 git 忽略的内容不会拦住工作树，会随它一起删除**：`.gitignore` 点名的 `target/`、`node_modules/` 或 `.env` 都随其余部分一起删除，归还时会说明有多少条这样的路径一并没了（`worktree removed (2.0 KB, with 1 path git ignores)`）。这是有意的决定，不是疏漏。若让被忽略的内容拦住工作树，任何构建过的检出都再也回收不到任何东西；而仅从被忽略路径的形态上，也分不出陈旧的构建目录和手写的 `.env`——所以 harness 听你自己的 `.gitignore`，不去猜，但会说明删掉了什么。想保留的被忽略内容，就提交它、把它挪出工作树，或者给这个工作树单独登记一条租约。在这之前手动运行 `harness gc --auto`，会列出还留着什么、为什么、何时再试。路径以及带 `--cleanup` 命令的租约仍要等 `harness gc`。想让某样东西在会话结束后继续存在，就自己登记：`harness lease add process <pid> --ttl 3d`。`[resources] auto_reclaim = false` 关闭自动归还。
 
 把进程和会话联系起来的是环境变量，目前只有 Claude Code 会把它传给自己运行的命令。在其他工具里什么也找不到，仍要用 `harness lease add`。macOS 会隐藏系统自带程序的环境变量。以上都是在 Linux 上用替身代替 Agent 工具运行的，还没有在真实会话里跑过。
 
@@ -680,7 +702,7 @@ harness gc                                  # everything expired or orphaned, pl
 
 `leases` 项在任务仍持有你登记的东西时让任务保持打开，所以清理是完成的一部分，而不是人情。
 
-**没有租约覆盖的东西。** `harness gc` 还会读自己所站检出的工作树清单，点名每一个在所有租约之外的工作树——它占了多少，以及目录已经不在时说明 `git worktree prune` 能清掉那条记录。只点名，到此为止：harness 没有登记过的工作树，可能是另一个会话的检出，也可能就是你正待着的那个。其它没有人登记的东西——进程、容器、临时目录——它仍然看不见，并且照直这么说。
+**没有租约覆盖的东西。** `harness gc` 还会读自己所站检出的工作树清单，点名每一个在所有租约之外的工作树——它占了多少，有没有被锁以及锁的原因（带原因的锁显示为 `locked: <reason>`，无原因的裸锁显示为 `locked, with no reason recorded`），以及目录已经不在时说明 `git worktree prune` 能清掉那条记录。只点名，到此为止：harness 没有登记过的工作树，可能是另一个会话的检出，也可能就是你正待着的那个，锁也是别人的决定。要让它被 `gc` 归还，先解锁（`git worktree unlock <path>`），再用 `harness lease add worktree <path>` 登记租约。其它没有人登记的东西——进程、容器、临时目录——它仍然看不见，并且照直这么说。
 
 租约属于任务、检出（`root`），以及用 `--env` 记录的环境。`dev` 里占 `:8080` 的开发服务器和 `staging` 里的
 `:8080` 是两条租约，不是一条；浏览器 profile 目录的路径里带着任务与环境，因此 Cookie 不会在两者之间共享：

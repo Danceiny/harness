@@ -198,8 +198,9 @@ pub struct Expectation {
 
 /// Load and check a plan file. Binaries are resolved later, against `--bins`.
 pub fn load_plan(path: &Path) -> Result<Plan> {
-    let text = fs::read_to_string(path)
-        .map_err(|error| HarnessError::new(format!("cannot read plan {}: {error}", path.display())))?;
+    let text = fs::read_to_string(path).map_err(|error| {
+        HarnessError::new(format!("cannot read plan {}: {error}", path.display()))
+    })?;
     let plan: Plan = serde_json::from_str(&text)
         .map_err(|error| HarnessError::new(format!("{}: {error}", path.display())))?;
     validate_plan(&plan)?;
@@ -208,7 +209,10 @@ pub fn load_plan(path: &Path) -> Result<Plan> {
 
 pub fn validate_plan(plan: &Plan) -> Result<()> {
     if plan.schema != PLAN_SCHEMA {
-        bail!("plan schema is {:?}; this binary reads {PLAN_SCHEMA}", plan.schema);
+        bail!(
+            "plan schema is {:?}; this binary reads {PLAN_SCHEMA}",
+            plan.schema
+        );
     }
     if plan.id.trim().is_empty() {
         bail!("the plan needs an `id`");
@@ -245,7 +249,11 @@ pub fn validate_plan(plan: &Plan) -> Result<()> {
                 bare.label
             );
         }
-        if plan.arms.iter().any(|arm| arm.label == plan.evaluate_with && arm.bare) {
+        if plan
+            .arms
+            .iter()
+            .any(|arm| arm.label == plan.evaluate_with && arm.bare)
+        {
             bail!(
                 "evaluate_with {:?} is a `bare` arm, which has no binary: name an arm that has one",
                 plan.evaluate_with
@@ -268,7 +276,11 @@ pub fn validate_plan(plan: &Plan) -> Result<()> {
                 "comparison {}: baseline arm {:?} is not one of the arms ({})",
                 comparison.id,
                 comparison.baseline,
-                plan.arms.iter().map(|arm| arm.label.as_str()).collect::<Vec<_>>().join(", ")
+                plan.arms
+                    .iter()
+                    .map(|arm| arm.label.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ")
             );
         }
         if !labels.contains(comparison.candidate.as_str()) {
@@ -472,7 +484,10 @@ impl Stats {
         }
         let total: f64 = known_values.iter().sum();
         let min = known_values.iter().cloned().fold(f64::INFINITY, f64::min);
-        let max = known_values.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
+        let max = known_values
+            .iter()
+            .cloned()
+            .fold(f64::NEG_INFINITY, f64::max);
         Stats {
             attempts,
             known: known_values.len(),
@@ -757,7 +772,12 @@ impl Report {
             };
             lines.push(format!(
                 "comparison {} ({}): {} → {} — decision: {}{}",
-                comparison.id, comparison.kind, comparison.baseline, comparison.candidate, comparison.decision, mark
+                comparison.id,
+                comparison.kind,
+                comparison.baseline,
+                comparison.candidate,
+                comparison.decision,
+                mark
             ));
             if !comparison.summary.line.is_empty() {
                 lines.push(format!("  summary: {}", comparison.summary.line));
@@ -831,7 +851,10 @@ impl Report {
                 lines.push(format!("  · {reason}"));
             }
         }
-        lines.push(format!("adoption: {} — {}", self.adoption.note, "nothing was adopted"));
+        lines.push(format!(
+            "adoption: {} — {}",
+            self.adoption.note, "nothing was adopted"
+        ));
         lines
     }
 }
@@ -940,7 +963,11 @@ pub fn run_plan(
     };
     let cli = resolve_cli(&runner.cli)?;
     let cli_dir = cli.parent().map(Path::to_path_buf);
-    let cli_version = if runner.kind == "custom" { String::new() } else { cli_version(&cli) };
+    let cli_version = if runner.kind == "custom" {
+        String::new()
+    } else {
+        cli_version(&cli)
+    };
     if !plan.evaluate_with.is_empty()
         && plan.evaluate_with != "self"
         && !binaries.contains_key(&plan.evaluate_with)
@@ -957,8 +984,13 @@ pub fn run_plan(
         let base_sha = binaries.get(&aa.baseline).map_or(&none, |(_, sha)| sha);
         let cand_sha = binaries.get(&aa.candidate).map_or(&none, |(_, sha)| sha);
         if base_sha != cand_sha {
-            let show =
-                |sha: &str| if sha.is_empty() { "no binary (a bare arm)".to_string() } else { sha.to_string() };
+            let show = |sha: &str| {
+                if sha.is_empty() {
+                    "no binary (a bare arm)".to_string()
+                } else {
+                    sha.to_string()
+                }
+            };
             bail!(
                 "comparison {}: an A/A pair must run the same binary on both sides, but {} is {} and {} is {}",
                 aa.id,
@@ -975,13 +1007,16 @@ pub fn run_plan(
 
     let mut runs: Vec<RunRecord> = Vec::new();
     for arm in &plan.arms {
-        let (binary, binary_sha) =
-            binaries.get(&arm.label).cloned().unwrap_or_else(|| (PathBuf::new(), String::new()));
-        let (evaluator, evaluator_sha) = if plan.evaluate_with.is_empty() || plan.evaluate_with == "self" {
-            (binary.clone(), binary_sha.clone())
-        } else {
-            binaries[&plan.evaluate_with].clone()
-        };
+        let (binary, binary_sha) = binaries
+            .get(&arm.label)
+            .cloned()
+            .unwrap_or_else(|| (PathBuf::new(), String::new()));
+        let (evaluator, evaluator_sha) =
+            if plan.evaluate_with.is_empty() || plan.evaluate_with == "self" {
+                (binary.clone(), binary_sha.clone())
+            } else {
+                binaries[&plan.evaluate_with].clone()
+            };
         for index in 1..=plan.runs {
             let run_id = format!("{}-{}", util::slugify(&arm.label, 24), index);
             say(&format!(
@@ -995,14 +1030,38 @@ pub fn run_plan(
                 runner.timeout_s
             ));
             let record = run_once(
-                plan, arm, index, &run_id, &binary, &binary_sha, &evaluator, &evaluator_sha, &paths,
-                &cli, cli_dir.as_deref(), &cli_version, &prompt_sha, &fixture_sha,
+                plan,
+                arm,
+                index,
+                &run_id,
+                &binary,
+                &binary_sha,
+                &evaluator,
+                &evaluator_sha,
+                &paths,
+                &cli,
+                cli_dir.as_deref(),
+                &cli_version,
+                &prompt_sha,
+                &fixture_sha,
             );
             say(&format!(
                 "  {} — {} · task {} · D1..: {} · tokens {} · cost {} · wall {:.1}s{}",
                 run_id,
-                if record.completed() { "completed" } else if record.timed_out { "TIMED OUT" } else { "failed" },
-                if record.task_done { "done" } else if !record.task_state.is_empty() { &record.task_state } else { "unknown" },
+                if record.completed() {
+                    "completed"
+                } else if record.timed_out {
+                    "TIMED OUT"
+                } else {
+                    "failed"
+                },
+                if record.task_done {
+                    "done"
+                } else if !record.task_state.is_empty() {
+                    &record.task_state
+                } else {
+                    "unknown"
+                },
                 record
                     .items
                     .iter()
@@ -1010,9 +1069,15 @@ pub fn run_plan(
                     .collect::<Vec<_>>()
                     .join(" "),
                 record.tokens_total,
-                record.cost_usd.map_or_else(|| "unknown".to_string(), |cost| format!("${cost:.4}")),
+                record
+                    .cost_usd
+                    .map_or_else(|| "unknown".to_string(), |cost| format!("${cost:.4}")),
                 record.wall_s,
-                if record.error.is_empty() { String::new() } else { format!(" · ERROR: {}", record.error) }
+                if record.error.is_empty() {
+                    String::new()
+                } else {
+                    format!(" · ERROR: {}", record.error)
+                }
             ));
             runs.push(record);
         }
@@ -1114,8 +1179,9 @@ pub fn tree_sha256(root: &Path) -> Result<String> {
     for (relative, path) in files {
         hasher.update(relative.as_bytes());
         hasher.update([0]);
-        let bytes = fs::read(&path)
-            .map_err(|error| HarnessError::new(format!("cannot read {}: {error}", path.display())))?;
+        let bytes = fs::read(&path).map_err(|error| {
+            HarnessError::new(format!("cannot read {}: {error}", path.display()))
+        })?;
         hasher.update((bytes.len() as u64).to_le_bytes());
         hasher.update(&bytes);
     }
@@ -1254,7 +1320,9 @@ fn wait_with_timeout(
 
 fn is_agent_marker(key: &str) -> bool {
     let upper = key.to_ascii_uppercase();
-    crate::auth::AGENT_MARKERS.iter().any(|marker| *marker == upper)
+    crate::auth::AGENT_MARKERS
+        .iter()
+        .any(|marker| *marker == upper)
         || upper.starts_with("HARNESS_")
         || upper.starts_with("CLAUDE_CODE_")
         || upper == "CLAUDECODE"
@@ -1275,7 +1343,10 @@ fn child_env(
     path.push_str(":/usr/bin:/bin:/usr/sbin:/sbin");
     let mut env: Vec<(String, String)> = vec![
         ("PATH".to_string(), path),
-        ("HOME".to_string(), run_dir.join("home").to_string_lossy().into_owned()),
+        (
+            "HOME".to_string(),
+            run_dir.join("home").to_string_lossy().into_owned(),
+        ),
         (
             "HARNESS_HOME".to_string(),
             run_dir.join("harness").to_string_lossy().into_owned(),
@@ -1286,7 +1357,11 @@ fn child_env(
         ("GIT_CONFIG_NOSYSTEM".to_string(), "1".to_string()),
         (
             "GIT_CONFIG_GLOBAL".to_string(),
-            run_dir.join("home").join(".gitconfig").to_string_lossy().into_owned(),
+            run_dir
+                .join("home")
+                .join(".gitconfig")
+                .to_string_lossy()
+                .into_owned(),
         ),
     ];
     for name in pass_env {
@@ -1431,28 +1506,28 @@ fn run_once(
         Vec::new()
     } else {
         vec![
-        (
-            "setup".to_string(),
-            vec![
+            (
                 "setup".to_string(),
-                "--name".to_string(),
-                plan.engineer.name.clone(),
-                "--role".to_string(),
-                plan.engineer.role.clone(),
-                "--id".to_string(),
-                plan.engineer.id.clone(),
-            ],
-        ),
-        (
-            "integrate".to_string(),
-            vec![
+                vec![
+                    "setup".to_string(),
+                    "--name".to_string(),
+                    plan.engineer.name.clone(),
+                    "--role".to_string(),
+                    plan.engineer.role.clone(),
+                    "--id".to_string(),
+                    plan.engineer.id.clone(),
+                ],
+            ),
+            (
                 "integrate".to_string(),
-                plan.agent.clone(),
-                "--scope".to_string(),
-                "user".to_string(),
-            ],
-        ),
-        ("task-new".to_string(), task_new_args(&plan.task)),
+                vec![
+                    "integrate".to_string(),
+                    plan.agent.clone(),
+                    "--scope".to_string(),
+                    "user".to_string(),
+                ],
+            ),
+            ("task-new".to_string(), task_new_args(&plan.task)),
         ]
     };
     for (name, args) in &steps {
@@ -1521,19 +1596,20 @@ fn run_once(
 
     // 4. Evaluate every Definition-of-Done item with the evaluator binary, after the run.
     if record.error.is_empty() {
-        let evaluator_call = |args: &[String], name: &str| -> std::result::Result<CmdResult, String> {
-            let mut argv = vec![evaluator_bin.to_string_lossy().into_owned()];
-            argv.extend(args.iter().cloned());
-            run_command(
-                &argv,
-                &work,
-                &harness_env,
-                Duration::from_secs(120),
-                &logs.join(format!("{name}.out")),
-                &logs.join(format!("{name}.err")),
-            )
-            .map_err(|error| format!("cannot start evaluator {name}: {error}"))
-        };
+        let evaluator_call =
+            |args: &[String], name: &str| -> std::result::Result<CmdResult, String> {
+                let mut argv = vec![evaluator_bin.to_string_lossy().into_owned()];
+                argv.extend(args.iter().cloned());
+                run_command(
+                    &argv,
+                    &work,
+                    &harness_env,
+                    Duration::from_secs(120),
+                    &logs.join(format!("{name}.out")),
+                    &logs.join(format!("{name}.err")),
+                )
+                .map_err(|error| format!("cannot start evaluator {name}: {error}"))
+            };
         // A bare arm has no task and no harness of its own, so nothing here applies to it:
         // the ground-truth commands below are what judge it, as they judge every other arm.
         if !arm.bare {
@@ -1625,7 +1701,11 @@ fn run_once(
         // harness under test, so an arm cannot pass by reporting its own items as passing.
         for spec in &plan.task.truth {
             if let Some((id, command)) = spec.split_once(" :: ") {
-                let argv = vec!["sh".to_string(), "-c".to_string(), command.trim().to_string()];
+                let argv = vec![
+                    "sh".to_string(),
+                    "-c".to_string(),
+                    command.trim().to_string(),
+                ];
                 let name = format!("truth-{}", util::slugify(id, 24));
                 let outcome = run_command(
                     &argv,
@@ -1636,7 +1716,9 @@ fn run_once(
                     &logs.join(format!("{name}.err")),
                 );
                 let (status, detail) = match outcome {
-                    Ok(result) if result.code == Some(0) => ("pass".to_string(), "exit 0".to_string()),
+                    Ok(result) if result.code == Some(0) => {
+                        ("pass".to_string(), "exit 0".to_string())
+                    }
                     Ok(result) => (
                         "fail".to_string(),
                         format!(
@@ -1814,8 +1896,12 @@ pub fn parse_stream(path: &Path, record: &mut RunRecord) {
         record.usage = Usage {
             input: result["usage"]["input_tokens"].as_i64().unwrap_or(0),
             output: result["usage"]["output_tokens"].as_i64().unwrap_or(0),
-            cache_read: result["usage"]["cache_read_input_tokens"].as_i64().unwrap_or(0),
-            cache_write: result["usage"]["cache_creation_input_tokens"].as_i64().unwrap_or(0),
+            cache_read: result["usage"]["cache_read_input_tokens"]
+                .as_i64()
+                .unwrap_or(0),
+            cache_write: result["usage"]["cache_creation_input_tokens"]
+                .as_i64()
+                .unwrap_or(0),
         };
         record.cost_usd = result["total_cost_usd"].as_f64();
         record.tokens_known = true;
@@ -1873,11 +1959,23 @@ fn summarize_arm(arm: &Arm, runs: &[RunRecord]) -> ArmSummary {
     let cost: Vec<Option<f64>> = mine.iter().map(|run| run.cost_usd).collect();
     let tokens: Vec<Option<f64>> = mine
         .iter()
-        .map(|run| if run.tokens_known { Some(run.tokens_total as f64) } else { None })
+        .map(|run| {
+            if run.tokens_known {
+                Some(run.tokens_total as f64)
+            } else {
+                None
+            }
+        })
         .collect();
     let wall: Vec<Option<f64>> = mine.iter().map(|run| Some(run.wall_s)).collect();
-    let stops: Vec<Option<f64>> = mine.iter().map(|run| Some(run.stop_refusals as f64)).collect();
-    let pre: Vec<Option<f64>> = mine.iter().map(|run| Some(run.pre_tool_blocks as f64)).collect();
+    let stops: Vec<Option<f64>> = mine
+        .iter()
+        .map(|run| Some(run.stop_refusals as f64))
+        .collect();
+    let pre: Vec<Option<f64>> = mine
+        .iter()
+        .map(|run| Some(run.pre_tool_blocks as f64))
+        .collect();
     let mut ids: BTreeSet<String> = BTreeSet::new();
     for run in &mine {
         for item in &run.items {
@@ -1923,8 +2021,14 @@ fn summarize_arm(arm: &Arm, runs: &[RunRecord]) -> ArmSummary {
         wall_s: Stats::of(&wall, attempts),
         stop_refusals: Stats::of(&stops, attempts),
         pre_tool_blocks: Stats::of(&pre, attempts),
-        permission_denials: mine.iter().map(|run| run.human_interventions.permission_denials).sum(),
-        pending_approvals: mine.iter().map(|run| run.human_interventions.pending_approvals).sum(),
+        permission_denials: mine
+            .iter()
+            .map(|run| run.human_interventions.permission_denials)
+            .sum(),
+        pending_approvals: mine
+            .iter()
+            .map(|run| run.human_interventions.pending_approvals)
+            .sum(),
         items,
     }
 }
@@ -1989,13 +2093,12 @@ fn range_of(values: &[f64]) -> Option<Range> {
     }
 }
 
-fn compute_noise(
-    plan: &Plan,
-    runs: &[RunRecord],
-    arms: &BTreeMap<String, ArmSummary>,
-) -> Noise {
+fn compute_noise(plan: &Plan, runs: &[RunRecord], arms: &BTreeMap<String, ArmSummary>) -> Noise {
     let mut noise = Noise::default();
-    let aa = plan.comparisons.iter().find(|comparison| comparison.kind == "aa");
+    let aa = plan
+        .comparisons
+        .iter()
+        .find(|comparison| comparison.kind == "aa");
     let Some(aa) = aa else {
         noise.note = "no `aa` comparison in the plan".to_string();
         return noise;
@@ -2011,7 +2114,9 @@ fn compute_noise(
         return noise;
     }
     // The A/A runs are those of the baseline arm when the labels coincide, else both arms' runs.
-    let labels: BTreeSet<&str> = [aa.baseline.as_str(), aa.candidate.as_str()].into_iter().collect();
+    let labels: BTreeSet<&str> = [aa.baseline.as_str(), aa.candidate.as_str()]
+        .into_iter()
+        .collect();
     let aa_runs: Vec<&RunRecord> = runs
         .iter()
         .filter(|run| labels.contains(run.arm.as_str()))
@@ -2029,10 +2134,25 @@ fn compute_noise(
     noise.flipped_items = aa_instability.items.clone();
     noise.task_done_unstable = aa_instability.task_done;
     noise.completed_unstable = aa_instability.completed;
-    noise.cost_usd = range_of(&aa_runs.iter().filter_map(|run| run.cost_usd).collect::<Vec<_>>());
-    noise.tokens_total = range_of(&aa_runs.iter().map(|run| run.tokens_total as f64).collect::<Vec<_>>());
+    noise.cost_usd = range_of(
+        &aa_runs
+            .iter()
+            .filter_map(|run| run.cost_usd)
+            .collect::<Vec<_>>(),
+    );
+    noise.tokens_total = range_of(
+        &aa_runs
+            .iter()
+            .map(|run| run.tokens_total as f64)
+            .collect::<Vec<_>>(),
+    );
     noise.wall_s = range_of(&aa_runs.iter().map(|run| run.wall_s).collect::<Vec<_>>());
-    noise.stop_refusals = range_of(&aa_runs.iter().map(|run| run.stop_refusals as f64).collect::<Vec<_>>());
+    noise.stop_refusals = range_of(
+        &aa_runs
+            .iter()
+            .map(|run| run.stop_refusals as f64)
+            .collect::<Vec<_>>(),
+    );
     noise.note = format!(
         "within-arm instability over all arms: none of the A/A pair flipped{}",
         if noise.flipped_items.is_empty() && !noise.task_done_unstable {
@@ -2044,7 +2164,10 @@ fn compute_noise(
     noise
 }
 
-fn arm_instability_map(plan: &Plan, runs: &[RunRecord]) -> (BTreeMap<String, Vec<String>>, Vec<String>, Vec<String>) {
+fn arm_instability_map(
+    plan: &Plan,
+    runs: &[RunRecord],
+) -> (BTreeMap<String, Vec<String>>, Vec<String>, Vec<String>) {
     let mut items = BTreeMap::new();
     let mut task_done = Vec::new();
     let mut completed = Vec::new();
@@ -2076,7 +2199,8 @@ fn compare(
 ) -> ComparisonReport {
     let base = &arms[&comparison.baseline];
     let cand = &arms[&comparison.candidate];
-    let same_arm = comparison.baseline == comparison.candidate || base.binary_sha256 == cand.binary_sha256;
+    let same_arm =
+        comparison.baseline == comparison.candidate || base.binary_sha256 == cand.binary_sha256;
     let mut attempts = BTreeMap::new();
     attempts.insert(comparison.baseline.clone(), base.attempts);
     attempts.insert(comparison.candidate.clone(), cand.attempts);
@@ -2098,11 +2222,21 @@ fn compare(
     for item in base.items.iter().chain(cand.items.iter()) {
         ids.insert(item.id.clone());
     }
-    let base_runs: Vec<&RunRecord> = runs.iter().filter(|run| run.arm == comparison.baseline).collect();
-    let cand_runs: Vec<&RunRecord> = runs.iter().filter(|run| run.arm == comparison.candidate).collect();
+    let base_runs: Vec<&RunRecord> = runs
+        .iter()
+        .filter(|run| run.arm == comparison.baseline)
+        .collect();
+    let cand_runs: Vec<&RunRecord> = runs
+        .iter()
+        .filter(|run| run.arm == comparison.candidate)
+        .collect();
     let base_contract = contract_signature(&base_runs);
     let cand_contract = contract_signature(&cand_runs);
-    let rate_of = |arm: &ArmSummary, arm_runs: &[&RunRecord], signature: Option<&str>, id: &str| -> ItemRate {
+    let rate_of = |arm: &ArmSummary,
+                   arm_runs: &[&RunRecord],
+                   signature: Option<&str>,
+                   id: &str|
+     -> ItemRate {
         let mut statuses: BTreeMap<String, usize> = BTreeMap::new();
         for run in arm_runs {
             let status = run_item_status(run, id, signature);
@@ -2113,7 +2247,11 @@ fn compare(
             id: id.to_string(),
             passed,
             attempts: arm.attempts,
-            rate: if arm.attempts == 0 { 0.0 } else { round4(passed as f64 / arm.attempts as f64) },
+            rate: if arm.attempts == 0 {
+                0.0
+            } else {
+                round4(passed as f64 / arm.attempts as f64)
+            },
             statuses,
         }
     };
@@ -2134,7 +2272,8 @@ fn compare(
         for label in [&comparison.baseline, &comparison.candidate] {
             if label == &comparison.baseline && base_unstable.iter().any(|item| **item == id) {
                 unstable.push(format!("flipped between runs of arm {label}"));
-            } else if label != &comparison.baseline && cand_unstable.iter().any(|item| **item == id) {
+            } else if label != &comparison.baseline && cand_unstable.iter().any(|item| **item == id)
+            {
                 unstable.push(format!("flipped between runs of arm {label}"));
             }
         }
@@ -2153,12 +2292,21 @@ fn compare(
             candidate: cand_rate,
             delta,
             status: status.to_string(),
-            label: if status == "reverify" { REVERIFY_LABEL.to_string() } else { String::new() },
+            label: if status == "reverify" {
+                REVERIFY_LABEL.to_string()
+            } else {
+                String::new()
+            },
             reason,
         });
     }
 
-    let outcome = |name: &str, base_rate: f64, cand_rate: f64, base_unstable: bool, cand_unstable: bool| -> OutcomeDiff {
+    let outcome = |name: &str,
+                   base_rate: f64,
+                   cand_rate: f64,
+                   base_unstable: bool,
+                   cand_unstable: bool|
+     -> OutcomeDiff {
         let delta = round4(cand_rate - base_rate);
         let mut reasons = Vec::new();
         if !noise.available {
@@ -2173,10 +2321,16 @@ fn compare(
             }
         }
         if base_unstable {
-            reasons.push(format!("flipped between runs of arm {}", comparison.baseline));
+            reasons.push(format!(
+                "flipped between runs of arm {}",
+                comparison.baseline
+            ));
         }
         if cand_unstable && comparison.candidate != comparison.baseline {
-            reasons.push(format!("flipped between runs of arm {}", comparison.candidate));
+            reasons.push(format!(
+                "flipped between runs of arm {}",
+                comparison.candidate
+            ));
         }
         let status = if !reasons.is_empty() {
             "reverify"
@@ -2193,16 +2347,36 @@ fn compare(
             candidate_rate: cand_rate,
             delta,
             status: status.to_string(),
-            label: if status == "reverify" { REVERIFY_LABEL.to_string() } else { String::new() },
+            label: if status == "reverify" {
+                REVERIFY_LABEL.to_string()
+            } else {
+                String::new()
+            },
             reason: reasons.join("; "),
         }
     };
     let outcomes = vec![
-        outcome("task_done", base.task_done_rate, cand.task_done_rate, base_task_unstable, cand_task_unstable),
-        outcome("completed", base.completed_rate, cand.completed_rate, base_completed_unstable, cand_completed_unstable),
+        outcome(
+            "task_done",
+            base.task_done_rate,
+            cand.task_done_rate,
+            base_task_unstable,
+            cand_task_unstable,
+        ),
+        outcome(
+            "completed",
+            base.completed_rate,
+            cand.completed_rate,
+            base_completed_unstable,
+            cand_completed_unstable,
+        ),
     ];
 
-    let metric = |name: &str, base_mean: Option<f64>, cand_mean: Option<f64>, band: Option<&Range>| -> MetricDiff {
+    let metric = |name: &str,
+                  base_mean: Option<f64>,
+                  cand_mean: Option<f64>,
+                  band: Option<&Range>|
+     -> MetricDiff {
         let delta = match (base_mean, cand_mean) {
             (Some(base), Some(cand)) => Some(round4(cand - base)),
             _ => None,
@@ -2221,12 +2395,24 @@ fn compare(
                         (
                             "within-noise",
                             Some(width),
-                            format!("|Δ| {:.4} ≤ A/A range {:.4} — {REVERIFY_LABEL}", delta.abs(), width),
+                            format!(
+                                "|Δ| {:.4} ≤ A/A range {:.4} — {REVERIFY_LABEL}",
+                                delta.abs(),
+                                width
+                            ),
                         )
                     } else if delta > 0.0 {
-                        ("higher", Some(width), format!("|Δ| {:.4} > A/A range {:.4}", delta.abs(), width))
+                        (
+                            "higher",
+                            Some(width),
+                            format!("|Δ| {:.4} > A/A range {:.4}", delta.abs(), width),
+                        )
                     } else {
-                        ("lower", Some(width), format!("|Δ| {:.4} > A/A range {:.4}", delta.abs(), width))
+                        (
+                            "lower",
+                            Some(width),
+                            format!("|Δ| {:.4} > A/A range {:.4}", delta.abs(), width),
+                        )
                     }
                 }
                 (None, _, _, _) | (_, None, _, _) => (
@@ -2254,14 +2440,36 @@ fn compare(
     };
     let tokens = |stats: &Stats| stats.mean;
     let metrics = vec![
-        metric("cost_usd", base.cost_usd.mean, cand.cost_usd.mean, noise.cost_usd.as_ref()),
-        metric("tokens_total", tokens(&base.tokens), tokens(&cand.tokens), noise.tokens_total.as_ref()),
-        metric("wall_s", base.wall_s.mean, cand.wall_s.mean, noise.wall_s.as_ref()),
-        metric("stop_refusals", base.stop_refusals.mean, cand.stop_refusals.mean, noise.stop_refusals.as_ref()),
+        metric(
+            "cost_usd",
+            base.cost_usd.mean,
+            cand.cost_usd.mean,
+            noise.cost_usd.as_ref(),
+        ),
+        metric(
+            "tokens_total",
+            tokens(&base.tokens),
+            tokens(&cand.tokens),
+            noise.tokens_total.as_ref(),
+        ),
+        metric(
+            "wall_s",
+            base.wall_s.mean,
+            cand.wall_s.mean,
+            noise.wall_s.as_ref(),
+        ),
+        metric(
+            "stop_refusals",
+            base.stop_refusals.mean,
+            cand.stop_refusals.mean,
+            noise.stop_refusals.as_ref(),
+        ),
     ];
 
     let expectation = comparison.expect.as_ref().map(|expect| {
-        let (status, rate_delta) = if let Some(item) = items.iter().find(|item| item.id == expect.item) {
+        let (status, rate_delta) = if let Some(item) =
+            items.iter().find(|item| item.id == expect.item)
+        {
             (Some(item.status.clone()), Some(item.delta))
         } else if let Some(metric) = metrics.iter().find(|metric| metric.metric == expect.item) {
             // A cost or wall expectation: higher / lower against the A/A noise band.
@@ -2296,7 +2504,9 @@ fn compare(
                 item: expect.item.clone(),
                 direction: expect.direction.clone(),
                 holds: None,
-                detail: format!("{REVERIFY_LABEL}: the result is unstable, so the expectation is undecided"),
+                detail: format!(
+                    "{REVERIFY_LABEL}: the result is unstable, so the expectation is undecided"
+                ),
             },
             Some(status) => {
                 let holds = match expect.direction.as_str() {
@@ -2326,22 +2536,39 @@ fn compare(
         }
     });
 
-    let unstable = items.iter().filter(|item| item.status == "reverify").count()
-        + outcomes.iter().filter(|outcome| outcome.status == "reverify").count()
+    let unstable = items
+        .iter()
+        .filter(|item| item.status == "reverify")
+        .count()
+        + outcomes
+            .iter()
+            .filter(|outcome| outcome.status == "reverify")
+            .count()
         + metrics
             .iter()
             .filter(|metric| metric.status == "reverify" || metric.status == "within-noise")
             .count();
-    let unstable_outcomes = items.iter().filter(|item| item.status == "reverify").count()
-        + outcomes.iter().filter(|outcome| outcome.status == "reverify").count();
+    let unstable_outcomes = items
+        .iter()
+        .filter(|item| item.status == "reverify")
+        .count()
+        + outcomes
+            .iter()
+            .filter(|outcome| outcome.status == "reverify")
+            .count();
     let mut reasons = vec![
-        "a comparison report never adopts a candidate: a human or `harness evolve keep` decides".to_string(),
+        "a comparison report never adopts a candidate: a human or `harness evolve keep` decides"
+            .to_string(),
     ];
     let decision = if !noise.available || unstable_outcomes > 0 {
-        reasons.push(format!("{unstable_outcomes} item/outcome result(s) are unstable — {REVERIFY_LABEL}"));
+        reasons.push(format!(
+            "{unstable_outcomes} item/outcome result(s) are unstable — {REVERIFY_LABEL}"
+        ));
         "reverify"
     } else if same_arm {
-        reasons.push("same binary on both sides: the A/A pair measures noise, not a difference".to_string());
+        reasons.push(
+            "same binary on both sides: the A/A pair measures noise, not a difference".to_string(),
+        );
         "no-difference"
     } else {
         // The outcomes (task_done, completed) come first: a candidate that closes fewer tasks or
@@ -2356,7 +2583,11 @@ fn compare(
             }
         }
         if outcome_score != 0 {
-            if outcome_score > 0 { "candidate-better" } else { "candidate-worse" }
+            if outcome_score > 0 {
+                "candidate-better"
+            } else {
+                "candidate-worse"
+            }
         } else {
             let mut score: i32 = 0;
             for item in &items {
@@ -2383,13 +2614,23 @@ fn compare(
         .iter()
         .filter(|item| item.status == "improved")
         .map(|item| item.id.clone())
-        .chain(outcomes.iter().filter(|found| found.status == "improved").map(|found| found.outcome.clone()))
+        .chain(
+            outcomes
+                .iter()
+                .filter(|found| found.status == "improved")
+                .map(|found| found.outcome.clone()),
+        )
         .collect();
     let items_worse: Vec<String> = items
         .iter()
         .filter(|item| item.status == "regressed")
         .map(|item| item.id.clone())
-        .chain(outcomes.iter().filter(|found| found.status == "regressed").map(|found| found.outcome.clone()))
+        .chain(
+            outcomes
+                .iter()
+                .filter(|found| found.status == "regressed")
+                .map(|found| found.outcome.clone()),
+        )
         .collect();
     let reverify_items: Vec<String> = items
         .iter()
@@ -2455,7 +2696,11 @@ fn compare(
     }
     let summary = Summary {
         decision: decision.to_string(),
-        label: if decision == "reverify" { REVERIFY_LABEL.to_string() } else { String::new() },
+        label: if decision == "reverify" {
+            REVERIFY_LABEL.to_string()
+        } else {
+            String::new()
+        },
         items_better,
         items_worse,
         reverify: reverify_items,
@@ -2476,7 +2721,11 @@ fn compare(
         expectation,
         unstable,
         decision: decision.to_string(),
-        label: if decision == "reverify" { REVERIFY_LABEL.to_string() } else { String::new() },
+        label: if decision == "reverify" {
+            REVERIFY_LABEL.to_string()
+        } else {
+            String::new()
+        },
         adopt: false,
         reasons,
         summary,
@@ -2518,7 +2767,11 @@ fn run_item_status(run: &RunRecord, id: &str, contract_signature: Option<&str>) 
     }
     if id == "contract" {
         if let Some(signature) = contract_signature {
-            if run.items.iter().any(|item| item.id == "contract" && normalize_detail(&item.detail) == signature) {
+            if run
+                .items
+                .iter()
+                .any(|item| item.id == "contract" && normalize_detail(&item.detail) == signature)
+            {
                 return "fail".to_string();
             }
         }

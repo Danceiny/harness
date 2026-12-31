@@ -73,7 +73,11 @@ pub fn suggest_tasks(
 }
 
 /// Tell the runtime a task closed so it can index for future semantic recall (never blocks `done`).
-pub fn index_closed_task(project: Option<&Project>, task: &Task, handoff_excerpt: &str) -> Result<()> {
+pub fn index_closed_task(
+    project: Option<&Project>,
+    task: &Task,
+    handoff_excerpt: &str,
+) -> Result<()> {
     let cfg = config::load_engineer()?.task_recall;
     let command = cfg.index.trim();
     if command.is_empty() {
@@ -260,7 +264,11 @@ pub fn handle_bridge(body: &Value) -> Result<Value> {
 
 fn bridge_index_task(body: &Value) -> Result<Value> {
     let task = body.get("task").cloned().unwrap_or(Value::Null);
-    let task_id = task.get("id").and_then(Value::as_str).unwrap_or("").to_string();
+    let task_id = task
+        .get("id")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
     if task_id.is_empty() {
         bail!("index_task needs task.id");
     }
@@ -277,7 +285,8 @@ fn bridge_index_task(body: &Value) -> Result<Value> {
     });
     let dir = corpus_path().parent().unwrap().to_path_buf();
     fs::create_dir_all(&dir).map_err(|error| HarnessError::new(error.to_string()))?;
-    let line = serde_json::to_string(&record).map_err(|error| HarnessError::new(error.to_string()))?;
+    let line =
+        serde_json::to_string(&record).map_err(|error| HarnessError::new(error.to_string()))?;
     OpenOptions::new()
         .create(true)
         .append(true)
@@ -289,7 +298,11 @@ fn bridge_index_task(body: &Value) -> Result<Value> {
 }
 
 fn bridge_suggest_tasks(body: &Value) -> Result<Value> {
-    let query = body.get("query").and_then(Value::as_str).unwrap_or("").trim();
+    let query = body
+        .get("query")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim();
     if query.is_empty() {
         bail!("suggest_tasks needs query");
     }
@@ -451,10 +464,7 @@ fn corpus_matches(query: &str, cap: usize) -> Result<Vec<(String, f64, String)>>
         let Ok(record) = serde_json::from_str::<Value>(line) else {
             continue;
         };
-        let task_id = record
-            .get("task_id")
-            .and_then(Value::as_str)
-            .unwrap_or("");
+        let task_id = record.get("task_id").and_then(Value::as_str).unwrap_or("");
         if task_id.is_empty() {
             continue;
         }
@@ -518,11 +528,14 @@ fn read_pipe<R: std::io::Read>(pipe: Option<R>) -> String {
 /// grandchild can hold a pipe open after the child is killed, and waiting there is the cost #406
 /// measured out of `util::run_timed`.
 fn run_json_bridge(command: &str, body: &Value, timeout_seconds: u64) -> Result<Value> {
-    let input = serde_json::to_string(body).map_err(|error| HarnessError::new(error.to_string()))?;
+    let input =
+        serde_json::to_string(body).map_err(|error| HarnessError::new(error.to_string()))?;
     let started = Instant::now();
     let mut child = Command::new("sh");
     child.arg("-c").arg(command);
-    child.env_remove("HARNESS_HUMAN_CHANNEL").env_remove(crate::snapshot::accept::SHOWN);
+    child
+        .env_remove("HARNESS_HUMAN_CHANNEL")
+        .env_remove(crate::snapshot::accept::SHOWN);
     child.env(
         "HARNESS_RECALL_OP",
         body.get("op").and_then(Value::as_str).unwrap_or(""),
@@ -656,12 +669,17 @@ mod tests {
     /// cannot be read is cut off in the end, and one that can is read at once.
     #[test]
     fn a_bridge_answering_with_more_than_a_pipeful_is_not_killed_for_it() {
-        let command = r#"printf '{"tasks":[],"pad":"'; yes x | head -c 200000 | tr -d '\n'; printf '"}'"#;
+        let command =
+            r#"printf '{"tasks":[],"pad":"'; yes x | head -c 200000 | tr -d '\n'; printf '"}'"#;
         let value = run_json_bridge(command, &json!({"op": "suggest"}), 2)
             .unwrap_or_else(|error| panic!("a 195 KiB answer: {error}"));
         assert_eq!(value.get("tasks"), Some(&json!([])));
         let pad = value.get("pad").and_then(Value::as_str).unwrap_or("");
-        assert!(pad.len() > 64 * 1024, "the answer was {} bytes of padding", pad.len());
+        assert!(
+            pad.len() > 64 * 1024,
+            "the answer was {} bytes of padding",
+            pad.len()
+        );
     }
 
     #[test]

@@ -21,18 +21,17 @@ Run `python3 update.test.py` from a logged-in macOS session to exercise the DMG
 and checksum. Repeat with `SIGNED=1 python3 update.test.py` for the signed ZIP.
 Each run builds a disposable copy with a unique app ID, local release fixtures
 and a scripted window and menu driver. The replacement records launches.
-On Apple silicon with Rosetta and the Intel Rust target, prefix either command
-with `ARCH=x86_64` to exercise the Intel path.
+Run these checks on Apple Silicon.
 
 ## Build
 
 Run `./package-macos.sh` in this directory with neither update key set for the
-default DMG and checksum. The **Mac disk images** workflow produces both
-architectures. Its artifacts require a separate release step.
+default DMG and checksum. The **Mac disk images** workflow produces Apple Silicon
+artifacts. Its artifacts require a separate release step.
 
 ## Optional signed ZIP channel
 
-Use one RSA key pair (at least 2048 bits) across both architectures and all releases
+Use one RSA key pair (at least 2048 bits) across all releases
 in the channel. Keep the private key in a secret store. Configure the repository
 variable `HARNESS_UPDATE_PUBLIC_KEY` with the PEM public key (`BEGIN PUBLIC KEY`)
 and the Actions secret `HARNESS_UPDATE_PRIVATE_KEY` with the matching unencrypted
@@ -58,16 +57,16 @@ Inject the private key from the secret store only for the second command.
 
 Check that the Desktop version in `tauri.conf.json` is higher than the installed
 version. Use the matching stable GitHub release tag `desktop-vX.Y.Z` on the build
-commit. Attach the DMG and checksum for each of `arm64` and `x86_64` before
-making the release public. Include both ZIPs and their signatures for all
+commit. Attach the DMG and checksum for `arm64` before
+making the release public. Include the ZIP and its signature for all
 releases serving keyed clients. Keep the CLI's separate release as the repository default.
 
-| Filename per architecture | Purpose |
+| Filename | Purpose |
 | --- | --- |
-| `Harness-ARCH.dmg` | Default update payload, first installation and manual recovery |
-| `Harness-ARCH.dmg.sha256` | Checksum of that disk image |
-| `Harness-ARCH.app.zip` | Signed update payload containing `Harness.app` |
-| `Harness-ARCH.app.zip.sig` | Binary RSA PKCS#1 v1.5 signature over the exact ZIP bytes with SHA-256 |
+| `Harness-arm64.dmg` | Default update payload, first installation and manual recovery |
+| `Harness-arm64.dmg.sha256` | Checksum of that disk image |
+| `Harness-arm64.app.zip` | Signed update payload containing `Harness.app` |
+| `Harness-arm64.app.zip.sig` | Binary RSA PKCS#1 v1.5 signature over the exact ZIP bytes with SHA-256 |
 
 Changing the public key cuts off automatic updates for clients trusting the old
 key. Plan a manual DMG migration before replacing it. The archive signature

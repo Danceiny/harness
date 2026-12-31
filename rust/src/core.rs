@@ -92,7 +92,11 @@ impl Rule {
 
     fn from(paths: &[String], patterns: &[String], chain: &[String]) -> Rule {
         let globs = |globs: &[String]| -> Vec<String> {
-            globs.iter().map(|glob| glob.trim().to_string()).filter(|glob| !glob.is_empty()).collect()
+            globs
+                .iter()
+                .map(|glob| glob.trim().to_string())
+                .filter(|glob| !glob.is_empty())
+                .collect()
         };
         Rule {
             paths: globs(paths),
@@ -101,11 +105,12 @@ impl Rule {
                 .iter()
                 .filter_map(|pattern| {
                     let pattern = pattern.trim();
-                    (!pattern.is_empty())
-                        .then(|| {
-                            let read = FancyRegex::new(pattern).ok().filter(|_| !auth::flag_ends_early(pattern));
-                            (pattern.to_string(), read)
-                        })
+                    (!pattern.is_empty()).then(|| {
+                        let read = FancyRegex::new(pattern)
+                            .ok()
+                            .filter(|_| !auth::flag_ends_early(pattern));
+                        (pattern.to_string(), read)
+                    })
                 })
                 .collect(),
         }
@@ -401,13 +406,25 @@ pub fn edit_decision(
     // `used` too, because the edit that spent it was the one that made this line part of the task.
     let uncovered: Vec<&Change> = changes
         .iter()
-        .filter(|change| !covered(change, task_id, &approvals, &decisions, honoured(change), false))
+        .filter(|change| {
+            !covered(
+                change,
+                task_id,
+                &approvals,
+                &decisions,
+                honoured(change),
+                false,
+            )
+        })
         .collect();
     if uncovered.is_empty() {
         let mut decision = Decision::new(auth::ALLOW);
         let mut used: Vec<Value> = Vec::new();
         for change in &changes {
-            if let Some(grant) = honoured(change).iter().find(|grant| grant_covers(grant, change)) {
+            if let Some(grant) = honoured(change)
+                .iter()
+                .find(|grant| grant_covers(grant, change))
+            {
                 if !used.iter().any(|known| known.get("id") == grant.get("id")) {
                     used.push(grant.clone());
                 }
@@ -422,7 +439,10 @@ pub fn edit_decision(
             decision.grants = used;
         }
         for request in &approvals {
-            if changes.iter().any(|change| approval_covers(request, change, false)) {
+            if changes
+                .iter()
+                .any(|change| approval_covers(request, change, false))
+            {
                 if let Some(ident) = request.get("id").and_then(Value::as_str) {
                     let _ = auth::spend_request(ident);
                 }
@@ -444,7 +464,9 @@ pub fn edit_decision(
             .join(", ")
     );
     if let Some(window) = uncovered.iter().find_map(|change| frozen(change)) {
-        decision.reason.push_str(&format!(". {}", window.sentence()));
+        decision
+            .reason
+            .push_str(&format!(". {}", window.sentence()));
         if uncovered
             .iter()
             .any(|change| grants.iter().any(|grant| grant_covers(grant, change)))
@@ -538,7 +560,9 @@ pub fn touched(task: &Task) -> Vec<String> {
                 .iter()
                 .map(|file| join(&one.prefix, file))
                 .filter(|file| one.rule.is_request_path(file))
-                .filter(|file| !crate::loosened::is_test(file) && !crate::fundamentals::is_prose(file)),
+                .filter(|file| {
+                    !crate::loosened::is_test(file) && !crate::fundamentals::is_prose(file)
+                }),
         );
     }
     out
@@ -585,7 +609,13 @@ fn governed(task: &Task) -> Vec<Governed> {
             .filter(|base| !base.is_empty())
             .map(|base| ancestor(&repo, &base))
             .unwrap_or_default();
-        out.push(Governed { project, rule, repo, base, prefix });
+        out.push(Governed {
+            project,
+            rule,
+            repo,
+            base,
+            prefix,
+        });
     }
     out
 }
@@ -613,7 +643,11 @@ fn owed_in(repo: &Path, base: &str, rule: &Rule, prefix: &str) -> Vec<Change> {
     files.sort();
     files.dedup();
     // A file the change brought held nothing then; one it took away holds nothing now.
-    let mut held = if base.is_empty() { HashMap::new() } else { crate::loosened::all_held_at(repo, base, files.iter()) };
+    let mut held = if base.is_empty() {
+        HashMap::new()
+    } else {
+        crate::loosened::all_held_at(repo, base, files.iter())
+    };
     let mut out = Vec::new();
     for file in files {
         let before = held.remove(&file).flatten().unwrap_or_default();
@@ -680,9 +714,9 @@ fn covered(
             && decisions.iter().any(|message| {
                 message.kind == "decision"
                     && message.task == task_id
-                    && [&message.note, &message.text]
-                        .iter()
-                        .any(|text| text.contains(&change.file) || text.contains(&file_name(&change.file)))
+                    && [&message.note, &message.text].iter().any(|text| {
+                        text.contains(&change.file) || text.contains(&file_name(&change.file))
+                    })
             }))
 }
 
@@ -770,7 +804,8 @@ pub fn owed_lines(owed: &[Owed]) -> Vec<String> {
 /// item, and the reason the stop refuses.
 pub fn detail(owed: &[Owed], task: &Task) -> String {
     let mut lines = vec![
-        "This task changes what a core path depends on, and the human has not said yes to:".to_string(),
+        "This task changes what a core path depends on, and the human has not said yes to:"
+            .to_string(),
     ];
     lines.extend(owed_lines(owed));
     lines.push(
@@ -1111,11 +1146,19 @@ mod tests {
         let shop = shop();
         let starts = |files: usize| {
             for at in 0..files {
-                fs::write(shop.repo.join(format!("src/order{at}.go")), format!("{ORDER}\treturn client.New(\"{at}\")\n}}\n")).unwrap();
+                fs::write(
+                    shop.repo.join(format!("src/order{at}.go")),
+                    format!("{ORDER}\treturn client.New(\"{at}\")\n}}\n"),
+                )
+                .unwrap();
             }
             let mut owed = 0;
             let asked = testutil::asked_of_git(shop._home.env(), &shop.repo, || {
-                owed = unapproved(&shop.task).unwrap().iter().map(|owed| owed.changes.len()).sum();
+                owed = unapproved(&shop.task)
+                    .unwrap()
+                    .iter()
+                    .map(|owed| owed.changes.len())
+                    .sum();
             });
             assert_eq!(owed, files);
             asked.len()
@@ -1437,7 +1480,8 @@ mod tests {
         )
         .unwrap();
         assert_eq!(
-            other.action, auth::ASK,
+            other.action,
+            auth::ASK,
             "a grant for one line covers that line only"
         );
     }
@@ -1476,9 +1520,17 @@ mod tests {
         let shop = shop();
         let config = shop.project.config().unwrap();
         let rule = Rule::load(&config.core);
-        let path = shop.repo.join("src/order.go").to_string_lossy().into_owned();
+        let path = shop
+            .repo
+            .join("src/order.go")
+            .to_string_lossy()
+            .into_owned();
         // Three edits, three different dependency lines, each approved once and spent.
-        for line in ["a := client.New(ctx)", "b := client.New(cfg)", "c := client.New(opts)"] {
+        for line in [
+            "a := client.New(ctx)",
+            "b := client.New(cfg)",
+            "c := client.New(opts)",
+        ] {
             let asked = edit_line(&shop, &rule, &path, line);
             assert_eq!(asked.action, auth::ASK, "{}", line);
             let (request, _) = auth::file_request(
@@ -1496,7 +1548,16 @@ mod tests {
                 "",
             )
             .unwrap();
-            auth::decide(&text_of(&request, "id"), true, "terminal", false, "", false, "").unwrap();
+            auth::decide(
+                &text_of(&request, "id"),
+                true,
+                "terminal",
+                false,
+                "",
+                false,
+                "",
+            )
+            .unwrap();
             let allowed = edit_line(&shop, &rule, &path, line);
             assert_eq!(
                 allowed.action,
@@ -1507,7 +1568,11 @@ mod tests {
         }
         // The fourth line is a fourth question: the three yeses made no project-wide grant.
         let fourth = edit_line(&shop, &rule, &path, "d := client.New(other)");
-        assert_eq!(fourth.action, auth::ASK, "three lines approved, the fourth still asks");
+        assert_eq!(
+            fourth.action,
+            auth::ASK,
+            "three lines approved, the fourth still asks"
+        );
         // Nor does the stop treat them as covered by one grant.
         shell_wrote(
             &shop,
@@ -1529,7 +1594,11 @@ mod tests {
         let shop = shop();
         let config = shop.project.config().unwrap();
         let rule = Rule::load(&config.core);
-        let path = shop.repo.join("src/order.go").to_string_lossy().into_owned();
+        let path = shop
+            .repo
+            .join("src/order.go")
+            .to_string_lossy()
+            .into_owned();
         // What older versions made by counting three approvals of different lines: a grant record
         // with `core-path@<project>` and a counting source (`auto` or `human`), written before
         // scopes named a line.
@@ -1573,7 +1642,8 @@ mod tests {
         assert_eq!(auth::grants(Some(&shop.project)).unwrap().len(), 1);
         let reach = auth::reach(&old);
         assert!(
-            reach.contains("kept and not honoured") && reach.contains("older project-wide core-path grant"),
+            reach.contains("kept and not honoured")
+                && reach.contains("older project-wide core-path grant"),
             "{}",
             reach
         );
@@ -1602,7 +1672,11 @@ mod tests {
         let shop = shop();
         let config = shop.project.config().unwrap();
         let rule = Rule::load(&config.core);
-        let path = shop.repo.join("src/order.go").to_string_lossy().into_owned();
+        let path = shop
+            .repo
+            .join("src/order.go")
+            .to_string_lossy()
+            .into_owned();
         let line = "g := client.New(ctx)";
         let asked = edit_line(&shop, &rule, &path, line);
         assert_eq!(asked.action, auth::ASK);
@@ -1624,10 +1698,22 @@ mod tests {
         // Not answered yet: neither the edit nor the stop is covered.
         shell_wrote(&shop, &[line]);
         assert_eq!(unapproved(&shop.task).unwrap().len(), 1);
-        auth::decide(&text_of(&request, "id"), true, "terminal", false, "", false, "").unwrap();
+        auth::decide(
+            &text_of(&request, "id"),
+            true,
+            "terminal",
+            false,
+            "",
+            false,
+            "",
+        )
+        .unwrap();
         // The same approval is read at the stop as at the edit.
         assert_eq!(edit_line(&shop, &rule, &path, line).action, auth::ALLOW);
-        assert!(unapproved(&shop.task).unwrap().is_empty(), "the stop accepts it too");
+        assert!(
+            unapproved(&shop.task).unwrap().is_empty(),
+            "the stop accepts it too"
+        );
         // A standing grant for this one line: both accept it.
         fs::write(
             shop.repo.join("src/order.go"),
@@ -1643,7 +1729,11 @@ mod tests {
         // The human's own triaged message naming the file: both accept it.
         let other = "h := client.New(other)";
         let asked_other = edit_line(&shop, &rule, &path, other);
-        assert_eq!(asked_other.action, auth::ASK, "another line is another question");
+        assert_eq!(
+            asked_other.action,
+            auth::ASK,
+            "another line is another question"
+        );
         let message = inbox::add(&shop.project, "the new supplier call may go in", "", "")
             .unwrap()
             .expect("a human message");
@@ -1661,7 +1751,10 @@ mod tests {
             "the edit accepts the human's triaged decision"
         );
         shell_wrote(&shop, &[line, other]);
-        assert!(unapproved(&shop.task).unwrap().is_empty(), "and so does the stop");
+        assert!(
+            unapproved(&shop.task).unwrap().is_empty(),
+            "and so does the stop"
+        );
     }
 
     #[test]
@@ -1680,27 +1773,50 @@ mod tests {
         crate::config::forget();
         auth::forget();
         let rule = Rule::load(&shop.project.config().unwrap().core);
-        let path = shop.repo.join("src/order.go").to_string_lossy().into_owned();
+        let path = shop
+            .repo
+            .join("src/order.go")
+            .to_string_lossy()
+            .into_owned();
         let line = "g := client.New(ctx)";
         let key = auth::project_key(Some(&shop.project));
         // As wide as a human can write it: the freeze suspends this one too.
         let grant = auth::add_grant(SCENARIO, LABEL, &key, "", "", "").unwrap();
-        assert_eq!(edit_line(&shop, &rule, &path, line).grant, grant, "before the freeze");
+        assert_eq!(
+            edit_line(&shop, &rule, &path, line).grant,
+            grant,
+            "before the freeze"
+        );
 
         shop._home.set_more("HARNESS_NOW", "2026-12-24T00:00:00Z");
         let asked = edit_line(&shop, &rule, &path, line);
         assert_eq!(asked.action, auth::ASK);
         assert_eq!(asked.grant, Value::Null);
         assert!(asked.freeze.is_some(), "one click is not enough");
-        for part in ["Year-end release freeze", "2026-12-26T00:00:00Z", "the freeze suspends it"] {
+        for part in [
+            "Year-end release freeze",
+            "2026-12-26T00:00:00Z",
+            "the freeze suspends it",
+        ] {
             assert!(asked.reason.contains(part), "{part}: {}", asked.reason);
         }
         shell_wrote(&shop, &[line]);
-        assert!(unapproved(&shop.task).unwrap().is_empty(), "the stop still honours the grant");
+        assert!(
+            unapproved(&shop.task).unwrap().is_empty(),
+            "the stop still honours the grant"
+        );
 
-        fs::write(shop.repo.join("src/order.go"), format!("{ORDER}\treturn 1\n}}\n")).unwrap();
+        fs::write(
+            shop.repo.join("src/order.go"),
+            format!("{ORDER}\treturn 1\n}}\n"),
+        )
+        .unwrap();
         shop._home.set_more("HARNESS_NOW", "2026-12-26T00:00:00Z");
-        assert_eq!(edit_line(&shop, &rule, &path, line).grant, grant, "it works again at the end");
+        assert_eq!(
+            edit_line(&shop, &rule, &path, line).grant,
+            grant,
+            "it works again at the end"
+        );
     }
 
     #[test]
@@ -1729,12 +1845,26 @@ mod tests {
         let shop = shop();
         shell_wrote(&shop, &["k := client.New(ctx)"]);
         let results = crate::tasks::evaluate(&shop.repo, &shop.task, false).unwrap();
-        let item = results.iter().find(|item| item.id == ITEM).expect("the item appears");
+        let item = results
+            .iter()
+            .find(|item| item.id == ITEM)
+            .expect("the item appears");
         assert_eq!(item.status, "fail");
-        assert!(item.detail.contains("src/order.go:4 adds `k := client.New(ctx)`"), "{}", item.detail);
-        assert!(item.detail.contains("harness auth request owner-decision"), "{}", item.detail);
+        assert!(
+            item.detail
+                .contains("src/order.go:4 adds `k := client.New(ctx)`"),
+            "{}",
+            item.detail
+        );
+        assert!(
+            item.detail.contains("harness auth request owner-decision"),
+            "{}",
+            item.detail
+        );
         // The human's message triaged as a decision for the task, naming the file: the item is gone.
-        let message = inbox::add(&shop.project, "go ahead", "", "").unwrap().unwrap();
+        let message = inbox::add(&shop.project, "go ahead", "", "")
+            .unwrap()
+            .unwrap();
         inbox::triage(
             &shop.project,
             &message.id,

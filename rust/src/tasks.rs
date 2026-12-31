@@ -169,6 +169,13 @@ pub struct Task {
     /// session). Kept out of the record when empty so existing records stay unchanged.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub session: String,
+    /// The session the stop gate lets go when a hold paused this task: the session that paused it
+    /// (or the one that held it before a person paused it from a terminal with no session of its
+    /// own). A held pause clears focus and the session claim, so without this the gate would treat
+    /// that session's next stop as having no task. Kept out of the record when empty so existing
+    /// records stay unchanged.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub paused_session: String,
     /// A root cause the engineer found above `layer` (P5–P10), with why and, when handed on, the
     /// ask that carries it to that layer. Absent unless someone escalated.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -285,7 +292,14 @@ pub struct Escalation {
 }
 
 /// The ownership layers a task can name, lowest first — the P5–P10 ladder of `docs/org-layers.md`.
-pub const LAYERS: [&str; 6] = ["task", "module", "system", "cross_org", "platform", "company"];
+pub const LAYERS: [&str; 6] = [
+    "task",
+    "module",
+    "system",
+    "cross_org",
+    "platform",
+    "company",
+];
 
 /// The code a layer is shown by: `task` → `P5`, `platform` → `P9`; empty for an unknown layer.
 pub fn layer_code(layer: &str) -> &'static str {
@@ -370,7 +384,11 @@ pub fn escalate(task: &mut Task, layer: &str, why: &str, ask: &str) -> Result<Es
     if why.chars().count() < 8 {
         bail!("say why the root cause lives above this task's layer: `harness task escalate --layer {layer} --why \"<the root cause>\"`");
     }
-    let current = if task.layer.is_empty() { "task" } else { task.layer.as_str() };
+    let current = if task.layer.is_empty() {
+        "task"
+    } else {
+        task.layer.as_str()
+    };
     if !layer_above(&layer, current) {
         bail!(
             "{} is at layer {}: the root cause must be above it to escalate, not {}",
@@ -455,6 +473,7 @@ impl Default for Task {
             from_session: None,
             layer: String::new(),
             session: String::new(),
+            paused_session: String::new(),
             checks_review: None,
             change_review: None,
             carries: Vec::new(),
@@ -652,7 +671,10 @@ impl Default for Sign {
 /// snapshot's digest when the item has a review. A change to any of them makes the sign-off fall.
 pub fn sign_digest(item_text: &str, signer: &str, review: Option<&Review>) -> String {
     let bound = review.map(|r| r.digest.as_str()).unwrap_or("");
-    util::digest(&format!("{}\n{}\n{}", item_text.trim(), signer.trim(), bound), 16)
+    util::digest(
+        &format!("{}\n{}\n{}", item_text.trim(), signer.trim(), bound),
+        16,
+    )
 }
 
 /// What a sign-off records as the signer when the channel vouches for no name of its own.
@@ -680,9 +702,7 @@ pub fn task_sign_state(item: &Item, root: &Path) -> SignState {
     if !sign.digest.is_empty() {
         let expected = sign_digest(&item.text, &item.signer, item.review.as_ref());
         if sign.digest != expected || sign.text != item.text.trim() {
-            return SignState::Invalid(
-                "the item's text changed since it was signed".to_string(),
-            );
+            return SignState::Invalid("the item's text changed since it was signed".to_string());
         }
         if let Some(review) = &item.review {
             if !review.current(root) {
@@ -858,7 +878,6 @@ pub fn project_dod_attest(
     let _ = evidence_text;
     Ok((signer, sign))
 }
-
 
 impl Default for Item {
     fn default() -> Self {
@@ -1233,7 +1252,10 @@ fn merge_object(
 }
 
 fn record_id(value: &Value) -> Option<&str> {
-    value.get("id").and_then(Value::as_str).filter(|id| !id.is_empty())
+    value
+        .get("id")
+        .and_then(Value::as_str)
+        .filter(|id| !id.is_empty())
 }
 
 fn merge_array(baseline: &[Value], ours: &[Value], disk: &[Value]) -> Vec<Value> {
@@ -1318,7 +1340,8 @@ impl Task {
 
 /// Human-facing reference. Only look up local task keys, never arbitrary paths.
 pub fn named_reference(id: &str) -> String {
-    let title = id.strip_prefix("T-")
+    let title = id
+        .strip_prefix("T-")
         .filter(|key| !key.is_empty() && !key.contains(['/', '\\']))
         .and_then(|_| load(id).ok())
         .map(|task| util::one_line(&task.title, 100))
@@ -1382,27 +1405,39 @@ fn save_touch(task: &mut Task, touch: bool) -> Result<()> {
         // Never let a stale background transition overwrite an interactive
         // pause, cancellation or definition change between discovery and save.
         if crate::drive_guard::scheduled()
-            && baseline.as_ref().is_some_and(|old| old["state"] != task.state)
+            && baseline
+                .as_ref()
+                .is_some_and(|old| old["state"] != task.state)
             && disk_record != baseline
         {
             bail!("task changed during scheduled transition; reload it");
         }
-        if task.state == "done" && baseline.as_ref().is_some_and(|old| old["state"] != "done")
-            && (crate::plan::registered(task) || disk_record.as_ref().is_some_and(|r| !r["plan"].is_null()))
+        if task.state == "done"
+            && baseline.as_ref().is_some_and(|old| old["state"] != "done")
+            && (crate::plan::registered(task)
+                || disk_record.as_ref().is_some_and(|r| !r["plan"].is_null()))
         {
             // Never close a different reviewed version with results gathered for the previous one.
             if disk_record != baseline {
                 bail!("task or plan changed during acceptance; rerun the checks");
             }
-            if let Some(reason) = crate::plan::problem(task) { bail!("{reason}"); }
+            if let Some(reason) = crate::plan::problem(task) {
+                bail!("{reason}");
+            }
         }
         let merged = match disk_record {
-            disk if disk != baseline && (task.state == "integrated"
-                || disk.as_ref().is_some_and(|v| v["state"] == "integrated")) => {
+            disk if disk != baseline
+                && (task.state == "integrated"
+                    || disk.as_ref().is_some_and(|v| v["state"] == "integrated")) =>
+            {
                 bail!("task changed during GitHub sync; reload it");
             }
-            disk if baseline.as_ref().is_some_and(|old| old["state"] == "blocked")
-                && task.state != "blocked" && disk != baseline => {
+            disk if baseline
+                .as_ref()
+                .is_some_and(|old| old["state"] == "blocked")
+                && task.state != "blocked"
+                && disk != baseline =>
+            {
                 bail!("blocked task changed before it could be saved");
             }
             Some(disk) => merge_task_record(baseline.as_ref(), &ours, &disk),
@@ -1447,9 +1482,8 @@ pub fn tasks_in(home: &Path) -> Result<Vec<Task>> {
             let path = child.join(TASK_FILE);
             let value = util::read_json(&path)?;
             if let Some(value) = value {
-                let mut task: Task = serde_json::from_value(value.clone()).map_err(|error| {
-                    HarnessError::new(format!("{}: {}", path.display(), error))
-                })?;
+                let mut task: Task = serde_json::from_value(value.clone())
+                    .map_err(|error| HarnessError::new(format!("{}: {}", path.display(), error)))?;
                 task.loaded = Some(value);
                 if !task.id.is_empty() {
                     found.push(task);
@@ -1637,9 +1671,16 @@ pub(crate) fn task_session() -> String {
     }
     let thread = std::env::var("CODEX_THREAD_ID").unwrap_or_default();
     let thread = thread.trim();
-    if thread.len() == 36 && thread.bytes().enumerate().all(|(i, b)| {
-        if matches!(i, 8 | 13 | 18 | 23) { b == b'-' } else { b.is_ascii_hexdigit() }
-    }) && thread != "00000000-0000-0000-0000-000000000000" {
+    if thread.len() == 36
+        && thread.bytes().enumerate().all(|(i, b)| {
+            if matches!(i, 8 | 13 | 18 | 23) {
+                b == b'-'
+            } else {
+                b.is_ascii_hexdigit()
+            }
+        })
+        && thread != "00000000-0000-0000-0000-000000000000"
+    {
         thread.to_ascii_lowercase()
     } else {
         String::new()
@@ -1700,7 +1741,8 @@ pub fn get_focus() -> String {
 pub fn set_focus_in(root: &Path, task_id: &str) -> Result<()> {
     let path = focus_file_for(root);
     let _guard = util::locked(&path, util::LOCK_TIMEOUT)?;
-    if !task_id.is_empty() && crate::drive_guard::scheduled()
+    if !task_id.is_empty()
+        && crate::drive_guard::scheduled()
         && focused_in(root).is_some_and(|t| t.id != task_id && t.state == "active")
     {
         bail!("scheduled drive cannot take an occupied focus");
@@ -1806,12 +1848,20 @@ pub fn task_root(task: &Task) -> PathBuf {
 
 /// Whether any checkout has `task` in hand.
 pub(crate) fn in_hand(task: &Task) -> bool {
-    let records = fs::read_dir(paths::tasks_dir()).into_iter().flatten().flatten();
+    let records = fs::read_dir(paths::tasks_dir())
+        .into_iter()
+        .flatten()
+        .flatten();
     let named = records.map(|entry| entry.path()).filter(|path| {
-        let name = path.file_name().and_then(|name| name.to_str()).unwrap_or_default();
+        let name = path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or_default();
         name == "focus" || (name.starts_with("focus-") && !name.ends_with(".lock"))
     });
-    named.into_iter().any(|path| read_focus_text(&path).as_deref() == Some(task.id.as_str()))
+    named
+        .into_iter()
+        .any(|path| read_focus_text(&path).as_deref() == Some(task.id.as_str()))
 }
 
 /// Take `task` out of the focus of every checkout record that names it — the task's own
@@ -1871,7 +1921,8 @@ pub(crate) fn move_to(task: &Task, root: &Path) -> Result<()> {
 pub fn resolve(reference: &str) -> Result<Task> {
     if reference.is_empty() {
         return focused().ok_or_else(|| {
-            let none = "no task in focus here: `harness task new \"...\"` or `harness task focus <id>`";
+            let none =
+                "no task in focus here: `harness task new \"...\"` or `harness task focus <id>`";
             // Made in the main checkout, looked for in the worktree the work is in.
             match crate::moves::hint_without(&cwd_root()) {
                 Some(hint) => HarnessError::new(format!("{none}. {hint}")),
@@ -1975,8 +2026,13 @@ pub fn why_text(task: &Task, moment: Option<DateTime<Utc>>) -> String {
     if task.important {
         if !task.why_important.is_empty() {
             parts.push(format!("important: {}", task.why_important));
-        } else if task.severity_evidence.is_empty() && task.critical_at.is_empty() && task.harm != "now"
-            && task.priority_support.is_none() && purpose(task).is_empty() && reason_of_whole(task).is_empty() {
+        } else if task.severity_evidence.is_empty()
+            && task.critical_at.is_empty()
+            && task.harm != "now"
+            && task.priority_support.is_none()
+            && purpose(task).is_empty()
+            && reason_of_whole(task).is_empty()
+        {
             missing.push("the task goal");
         }
     }
@@ -1985,7 +2041,9 @@ pub fn why_text(task: &Task, moment: Option<DateTime<Utc>>) -> String {
     }
     if !crate::priority::legacy_mode() {
         let d = crate::priority::evaluate(task, moment.unwrap_or_else(util::now));
-        if (parts.is_empty() || d.source != "default" || d.review) && !parts.iter().any(|part| part.contains(&d.reason)) {
+        if (parts.is_empty() || d.source != "default" || d.review)
+            && !parts.iter().any(|part| part.contains(&d.reason))
+        {
             parts.push(d.reason);
         }
     }
@@ -1997,27 +2055,50 @@ pub fn why_text(task: &Task, moment: Option<DateTime<Utc>>) -> String {
 /// which is then all that whoever takes it up has to choose by.
 pub fn reason(task: &Task) -> String {
     let own = own_reason(task);
-    if own.is_empty() { reason_of_whole(task) } else { own.to_string() }
+    if own.is_empty() {
+        reason_of_whole(task)
+    } else {
+        own.to_string()
+    }
 }
 
 /// The goal, unless it is the title once more, as `harness intake` writes a short order.
 pub fn purpose(task: &Task) -> &str {
-    if util::one_line(&task.goal, usize::MAX) == task.title.trim() { "" } else { task.goal.trim() }
+    if util::one_line(&task.goal, usize::MAX) == task.title.trim() {
+        ""
+    } else {
+        task.goal.trim()
+    }
 }
 
 /// What the task itself says about why it exists.
 pub fn own_reason(task: &Task) -> &str {
-    let said = [purpose(task), &task.why_important, &task.why_urgent, &task.severity_evidence];
-    said.into_iter().map(str::trim).find(|text| !text.is_empty()).unwrap_or("")
+    let said = [
+        purpose(task),
+        &task.why_important,
+        &task.why_urgent,
+        &task.severity_evidence,
+    ];
+    said.into_iter()
+        .map(str::trim)
+        .find(|text| !text.is_empty())
+        .unwrap_or("")
 }
 
 /// The reason of the nearest task above that has one. It comes first and the title after it, so that a
 /// line cut short loses the title. A later question about a finished task is no part of that task.
 fn reason_of_whole(task: &Task) -> String {
-    let above_of = |task: &Task| task.parent.clone().filter(|_| task.lineage_kind.as_deref() != Some("inquiry"));
+    let above_of = |task: &Task| {
+        task.parent
+            .clone()
+            .filter(|_| task.lineage_kind.as_deref() != Some("inquiry"))
+    };
     let mut seen = vec![task.id.clone()];
     let mut above = above_of(task);
-    while let Some(whole) = above.filter(|id| !seen.contains(id)).and_then(|id| load(&id).ok()) {
+    while let Some(whole) = above
+        .filter(|id| !seen.contains(id))
+        .and_then(|id| load(&id).ok())
+    {
         let why = own_reason(&whole);
         if !why.is_empty() {
             return format!("{why} (part of {})", whole.title);
@@ -2044,7 +2125,11 @@ pub fn normalize_harm(raw: &str, facts: &[&str]) -> Result<String> {
 /// Whether damage is under way: stated as such, or the task is in the ladder's highest class
 /// (`incident` by default), which means the same.
 pub fn harm_under_way(task: &Task, ladder: &[String]) -> bool {
-    task.harm == "now" || (task.harm.is_empty() && ladder.len() > 1 && !task.severity.is_empty() && severity_rank(&task.severity, ladder) == 0)
+    task.harm == "now"
+        || (task.harm.is_empty()
+            && ladder.len() > 1
+            && !task.severity.is_empty()
+            && severity_rank(&task.severity, ladder) == 0)
 }
 
 /// The precedence ladder in force for a project: `[priority] ladder` from `.harness/project.toml`
@@ -2070,7 +2155,11 @@ pub fn ladder_of(task: &Task) -> Vec<String> {
 /// Check a severity class against the ladder and its evidence rule, returning the pair to store:
 /// (class, fact). Empty (or `none`) clears both. A class not on the ladder is refused, listing the
 /// allowed ones; a class above the ladder's lowest (`hygiene` by default) is refused without a fact.
-pub fn normalize_severity(ladder: &[String], raw: &str, evidence: &str) -> Result<(String, String)> {
+pub fn normalize_severity(
+    ladder: &[String],
+    raw: &str,
+    evidence: &str,
+) -> Result<(String, String)> {
     let raw = raw.trim();
     let class = raw.to_lowercase();
     let fact = util::one_line(evidence, 300);
@@ -2177,9 +2266,7 @@ pub fn lowest_class(ladder: &[String]) -> &str {
 /// above it — those tasks block as they always did.
 pub fn severity_above_lowest(severity: &str, ladder: &[String]) -> bool {
     let class = severity.trim().to_lowercase();
-    !class.is_empty()
-        && class != lowest_class(ladder)
-        && ladder.iter().any(|known| *known == class)
+    !class.is_empty() && class != lowest_class(ladder) && ladder.iter().any(|known| *known == class)
 }
 
 /// What a blocker above the ladder's lowest class must show: at least one `--tried` path and a
@@ -2257,7 +2344,8 @@ pub fn blocked_evidence_text(blocked: &Blocked) -> String {
 pub fn block_evidence_gate_problem(task: &Task) -> Option<String> {
     let blocked = task.blocked.as_ref()?;
     let ladder = ladder_of(task);
-    let missing = block_evidence_missing(&task.severity, &ladder, &blocked.tried, &blocked.why_human);
+    let missing =
+        block_evidence_missing(&task.severity, &ladder, &blocked.tried, &blocked.why_human);
     if missing.is_empty() {
         return None;
     }
@@ -2302,7 +2390,11 @@ pub const GATE_CONFLICT_RULE: &str = "a higher class may override a lower one; a
 pub fn task_id_base(project_id: &str, title: &str, goal: &str, yyyymmdd: &str) -> String {
     const PROJECT_SLUG_MAX: usize = 16;
     let proj = util::slugify(project_id, PROJECT_SLUG_MAX);
-    let proj = if proj.is_empty() { "work".to_string() } else { proj };
+    let proj = if proj.is_empty() {
+        "work".to_string()
+    } else {
+        proj
+    };
     let slug = title_slug_for_id(title, goal);
     format!("T-{}-{}-{}", proj, yyyymmdd, slug)
 }
@@ -2789,7 +2881,11 @@ pub fn relate(task: &mut Task, reference: &str) -> Result<()> {
     task.related.push(other.id.clone());
     note(
         task,
-        &format!("related `{}` — {}", other.id, util::one_line(&other.title, 120)),
+        &format!(
+            "related `{}` — {}",
+            other.id,
+            util::one_line(&other.title, 120)
+        ),
     );
     save(task)?;
     journal::log(
@@ -2812,11 +2908,21 @@ pub fn watch(shipped: &Task, signal: &str, when: &str) -> Result<Task> {
     let title = format!("{}{}", crate::fundamentals::WATCH, signal);
     let goal = format!("See whether {} did what it was for", shipped.named());
     let mut task = create(
-        Path::new(&shipped.root), Some(Path::new(&shipped.root)), &title, &goal, when, Some(false), true,
-        &[&signal], &[], &[], Some(false),
+        Path::new(&shipped.root),
+        Some(Path::new(&shipped.root)),
+        &title,
+        &goal,
+        when,
+        Some(false),
+        true,
+        &[&signal],
+        &[],
+        &[],
+        Some(false),
     )?;
     // A later title edit must not make the observation eligible early.
-    task.rest.insert("observe_at_deadline".to_string(), Value::Bool(true));
+    task.rest
+        .insert("observe_at_deadline".to_string(), Value::Bool(true));
     relate(&mut task, &shipped.id)?;
     Ok(task)
 }
@@ -2830,14 +2936,27 @@ pub fn debt(from: &Task, what: &str, when: &str, terms: crate::debt::Debt) -> Re
     }
     let title = format!("{}{}", crate::fundamentals::DEBT, what);
     let mut task = create(
-        Path::new(&from.root), Some(Path::new(&from.root)), &title, &cost, when, None, true,
-        &[&what], &[], &[], Some(false),
+        Path::new(&from.root),
+        Some(Path::new(&from.root)),
+        &title,
+        &cost,
+        when,
+        None,
+        true,
+        &[&what],
+        &[],
+        &[],
+        Some(false),
     )?;
     if task.deadline.is_none() {
         task.deadline = Some(util::iso(util::now() + TimeDelta::days(30)));
     }
     let first_due = task.deadline.clone().unwrap_or_default();
-    task.debt = Some(crate::debt::Debt { cost, first_due, ..terms });
+    task.debt = Some(crate::debt::Debt {
+        cost,
+        first_due,
+        ..terms
+    });
     save(&mut task)?;
     relate(&mut task, &from.id)?;
     Ok(task)
@@ -2927,7 +3046,9 @@ fn spawn_lineage(
     needs: &[&str],
 ) -> Result<Task> {
     match kind {
-        LineageKind::Fork if matches!(parent.state.as_str(), "done" | "cancelled" | "integrated") => {
+        LineageKind::Fork
+            if matches!(parent.state.as_str(), "done" | "cancelled" | "integrated") =>
+        {
             bail!(
                 "cannot fork {}: parent is {} — use `harness task inquire` on closed work, or start a new task",
                 parent.id,
@@ -3072,6 +3193,7 @@ fn spawn_lineage(
         } else {
             String::new()
         },
+        paused_session: String::new(),
         escalation: None,
         checks_review: None,
         change_review: None,
@@ -3176,7 +3298,10 @@ fn spawn_lineage(
     } else {
         handoff::checkpoint(
             &child,
-            &format!("fork of `{}` — scope this thread; write back on close", parent.id),
+            &format!(
+                "fork of `{}` — scope this thread; write back on close",
+                parent.id
+            ),
         )?;
     }
     let project = Project::new(&root);
@@ -3195,7 +3320,10 @@ fn spawn_lineage(
                 "kind",
                 Value::String(child.lineage_kind.clone().unwrap_or_default()),
             ),
-            ("deadline", child.deadline.clone().map_or(Value::Null, Value::String)),
+            (
+                "deadline",
+                child.deadline.clone().map_or(Value::Null, Value::String),
+            ),
         ],
     );
     Ok(child)
@@ -3276,7 +3404,9 @@ pub fn sort_key_in(
     if !crate::priority::legacy_mode() {
         let now = moment.unwrap_or_else(util::now);
         let d = crate::priority::evaluate_in(task, now, ladder);
-        let deadline = deadline_of(task).filter(|end| *end > now).unwrap_or(DateTime::<Utc>::MAX_UTC);
+        let deadline = deadline_of(task)
+            .filter(|end| *end > now)
+            .unwrap_or(DateTime::<Utc>::MAX_UTC);
         return (
             d.level != "P0",
             d.level.as_bytes()[1] as usize,
@@ -3322,7 +3452,11 @@ pub fn closed_with(task: &str, what: &str) -> Result<Task> {
     }
     let used = resolve(task)?;
     if used.state != "done" {
-        bail!("{} is {}: name a task that was closed with it", used.id, used.state);
+        bail!(
+            "{} is {}: name a task that was closed with it",
+            used.id,
+            used.state
+        );
     }
     Ok(used)
 }
@@ -3366,7 +3500,21 @@ pub fn create(
     origin: &[&str],
     focus: Option<bool>,
 ) -> Result<Task> {
-    create_inner(cwd, root, title, goal, due, urgent, important, dod, checks, origin, focus, None, |_| {})
+    create_inner(
+        cwd,
+        root,
+        title,
+        goal,
+        due,
+        urgent,
+        important,
+        dod,
+        checks,
+        origin,
+        focus,
+        None,
+        |_| {},
+    )
 }
 
 /// Create queued work on behalf of a project's designated receiver. The caller has
@@ -3385,7 +3533,8 @@ pub(crate) fn create_reserved(
     let marker = format!("relation-dispatch:{dispatch}");
     if task_dir(task_id).join(TASK_FILE).try_exists()? {
         let existing = load(task_id)?;
-        if existing.id != task_id || !existing.origin.contains(&marker)
+        if existing.id != task_id
+            || !existing.origin.contains(&marker)
             || Path::new(&existing.root) != root
         {
             bail!("reserved task id belongs to different work");
@@ -3394,9 +3543,21 @@ pub(crate) fn create_reserved(
         index(&existing);
         return Ok(existing);
     }
-    create_inner(root, Some(root), title, goal, "", None, true,
+    create_inner(
+        root,
+        Some(root),
+        title,
+        goal,
+        "",
+        None,
+        true,
         &["Verify the requested behavior in the specified environment and version."],
-        &[], &[&marker], Some(false), Some(task_id), |_| {})
+        &[],
+        &[&marker],
+        Some(false),
+        Some(task_id),
+        |_| {},
+    )
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -3425,7 +3586,11 @@ pub(crate) fn create_inner(
     paths::settled(&chosen)?;
     let project_id = paths::find_project(Some(cwd))
         .filter(|project| project.initialized())
-        .and_then(|project| config::load_project(&project).ok().map(|cfg| cfg.project.id))
+        .and_then(|project| {
+            config::load_project(&project)
+                .ok()
+                .map(|cfg| cfg.project.id)
+        })
         .unwrap_or_else(|| "work".to_string());
     let base = task_id_base(
         &project_id,
@@ -3505,6 +3670,7 @@ pub(crate) fn create_inner(
         } else {
             String::new()
         },
+        paused_session: String::new(),
         escalation: None,
         checks_review: None,
         change_review: None,
@@ -3603,7 +3769,9 @@ fn add_item(task: &mut Task, text: &str, command: &str, when: &[String]) -> Resu
     let number = {
         // A removed item keeps its number: the history and the evidence still speak of it.
         let live = task.dod.iter().map(|item| item.id.clone());
-        let used: HashSet<String> = live.chain(task.removed.iter().map(|gone| gone.id.clone())).collect();
+        let used: HashSet<String> = live
+            .chain(task.removed.iter().map(|gone| gone.id.clone()))
+            .collect();
         let mut number = 1;
         while used.contains(&format!("D{}", number)) {
             number += 1;
@@ -3653,16 +3821,26 @@ pub fn dod_add_on(
     dod_add_from(task, "", text, command, when, on, signer)
 }
 
-pub fn dod_add_from(task: &mut Task, from: &str, text: &str, command: &str,
-    when: &[String], on: &[String], signer: &str) -> Result<Item> {
+pub fn dod_add_from(
+    task: &mut Task,
+    from: &str,
+    text: &str,
+    command: &str,
+    when: &[String],
+    on: &[String],
+    signer: &str,
+) -> Result<Item> {
     if !from.is_empty() {
         if command.trim().is_empty() || crate::claims::proves_nothing(command) || !when.is_empty() {
             bail!("--from requires an executable regression --check without --when");
         }
         let project = Project::new(Path::new(&task.root));
         let messages = inbox::messages(&project);
-        if !messages.iter().any(|m| m.id == from && crate::correction::confirmed(m, &task.id))
-            || crate::correction::withdrawn(&messages, &task.id, from) {
+        if !messages
+            .iter()
+            .any(|m| m.id == from && crate::correction::confirmed(m, &task.id))
+            || crate::correction::withdrawn(&messages, &task.id, from)
+        {
             bail!("{from} must be active feedback with a note on this task");
         }
     }
@@ -3690,7 +3868,9 @@ pub fn dod_add_from(task: &mut Task, from: &str, text: &str, command: &str,
     let mut item = add_item(task, text, command, when)?;
     if !from.is_empty() {
         let at = item_index(task, &item.id)?;
-        task.dod[at].rest.insert("correction_from".into(), Value::String(from.into()));
+        task.dod[at]
+            .rest
+            .insert("correction_from".into(), Value::String(from.into()));
         task.dod[at].text = format!("[{from}] {}", item.text);
         item = task.dod[at].clone();
     }
@@ -3734,7 +3914,11 @@ fn human_speaking() -> String {
 /// wrong answer to "this is Li's to sign". [`attest_review`] makes the same check itself, so this
 /// one only moves it earlier; it is not what holds the line.
 pub fn only_the_signer(task: &Task, item_id: &str) -> Result<()> {
-    if let Some(item) = task.dod.iter().find(|item| item.id.eq_ignore_ascii_case(item_id)) {
+    if let Some(item) = task
+        .dod
+        .iter()
+        .find(|item| item.id.eq_ignore_ascii_case(item_id))
+    {
         signer_speaking(item, &task.id, "attest it")?;
     }
     Ok(())
@@ -3796,7 +3980,10 @@ fn moved_since_sign_off(item: &Item, root: &Path) -> Option<String> {
 /// without a signer behaves exactly as it did.
 fn signer_speaking(item: &Item, task_id: &str, doing: &str) -> Result<String> {
     if crate::file_check::bound(item) && item.signer.is_empty() && item.review.is_none() {
-        bail!("{} has a frozen file check and cannot be signed off manually", item.id);
+        bail!(
+            "{} has a frozen file check and cannot be signed off manually",
+            item.id
+        );
     }
     if item.signer.is_empty() {
         return Ok(String::new());
@@ -3844,8 +4031,19 @@ fn how_to_push(root: &Path) -> String {
     if branch.is_empty() || branch == "HEAD" {
         return "HEAD is detached. Confirm the task's branch and remote with its owner.".into();
     }
-    if util::git_ask(root, &["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}"]).0 == 0 {
-        return "No remote branch contains HEAD. Check the upstream and publication approval.".into();
+    if util::git_ask(
+        root,
+        &[
+            "rev-parse",
+            "--abbrev-ref",
+            "--symbolic-full-name",
+            "@{upstream}",
+        ],
+    )
+    .0 == 0
+    {
+        return "No remote branch contains HEAD. Check the upstream and publication approval."
+            .into();
     }
     format!(
         "No remote branch contains HEAD. {} has no upstream. Confirm the destination and approval before using `git push -u`.",
@@ -4037,7 +4235,10 @@ pub fn dod_waive_with(
 /// waiver may stand under without a date.
 pub fn waiver_needs_expiry(ladder: &[String], class: &str) -> Option<String> {
     let class = class.trim().to_lowercase();
-    let lowest = ladder.last().cloned().unwrap_or_else(|| "hygiene".to_string());
+    let lowest = ladder
+        .last()
+        .cloned()
+        .unwrap_or_else(|| "hygiene".to_string());
     (!class.is_empty() && class != lowest).then_some(lowest)
 }
 
@@ -4045,7 +4246,13 @@ pub fn waiver_needs_expiry(ladder: &[String], class: &str) -> Option<String> {
 /// new expiry is later than that one. An earlier or equal date is free, as a debt's is. From the
 /// second renewal `said` must carry the human's word, and the refusal names the other road — taking
 /// the item off the list is a decision on the record, where renewing it forever is not.
-fn renewal_of(item: &Item, until: &str, why: &str, said: &str, moment: Moment) -> Result<Option<Renewal>> {
+fn renewal_of(
+    item: &Item,
+    until: &str,
+    why: &str,
+    said: &str,
+    moment: Moment,
+) -> Result<Option<Renewal>> {
     if item.status != "waived" || item.waived_until.is_empty() || until.is_empty() {
         return Ok(None);
     }
@@ -4157,7 +4364,8 @@ pub fn recheck_closed_waivers() -> Result<Vec<String>> {
     let moment = util::now();
     let mut created = Vec::new();
     for mut task in all_tasks()? {
-        let left = |item: &Item| waiver_expired(item, moment) && !item.rest.contains_key("waive_followup");
+        let left =
+            |item: &Item| waiver_expired(item, moment) && !item.rest.contains_key("waive_followup");
         if task.state == "done" && task.dod.iter().any(left) {
             created.extend(record_expired_waivers(&mut task)?);
         }
@@ -4234,9 +4442,10 @@ pub fn record_expired_waivers(task: &mut Task) -> Result<Vec<String>> {
             }
         };
         if recorded != followup_id {
-            task.dod[index]
-                .rest
-                .insert("waive_followup".to_string(), Value::String(followup_id.clone()));
+            task.dod[index].rest.insert(
+                "waive_followup".to_string(),
+                Value::String(followup_id.clone()),
+            );
             changed = true;
             journal::log(
                 "dod.waive_expired",
@@ -4283,9 +4492,11 @@ pub(crate) fn require_output(task: &mut Task, file: &Path, session: &str) -> Res
             .as_ref()
             .is_some_and(|r| !r.producer.is_empty() && Path::new(&r.file) == file)
     });
-    let at = at.or_else(|| task.dod.iter().position(|i| {
-        i.review.is_none() && i.signer.is_empty() && crate::file_check::covers(i, file)
-    }));
+    let at = at.or_else(|| {
+        task.dod.iter().position(|i| {
+            i.review.is_none() && i.signer.is_empty() && crate::file_check::covers(i, file)
+        })
+    });
     let at = if let Some(at) = at {
         at
     } else {
@@ -4392,9 +4603,16 @@ fn plan_attestation_problem(task: &Task, evidence_text: &str) -> Option<String> 
     let key = task.reviewed_plan_key();
     for id in crate::claims::cited(evidence_text) {
         if !crate::claims::run_of(&id, task).is_some_and(|run| {
-            run.id == id && run.task == task.id && run.exit_code == 0 && !run.timed_out
-                && key.is_some() && run.plan_key == key
-                && matches!(crate::seal::standing(&run), crate::seal::Standing::Verified(_))
+            run.id == id
+                && run.task == task.id
+                && run.exit_code == 0
+                && !run.timed_out
+                && key.is_some()
+                && run.plan_key == key
+                && matches!(
+                    crate::seal::standing(&run),
+                    crate::seal::Standing::Verified(_)
+                )
         }) {
             return Some(format!(
                 "{id} needs an intact passing run for this task's current reviewed plan. Review the plan and rerun the check."
@@ -4464,7 +4682,11 @@ pub fn attest_review(
         // What the signer saw, so a later change can be told from what they looked at: the commit
         // the work stood on, and for a reviewed file the digest the review was bound to.
         let text = item.text.clone();
-        let review = item.review.as_ref().map(|r| r.digest.clone()).unwrap_or_default();
+        let review = item
+            .review
+            .as_ref()
+            .map(|r| r.digest.clone())
+            .unwrap_or_default();
         item.signed = Some(Sign {
             signer: item.signer.clone(),
             by: auth::vouched_for(&signing),
@@ -4484,7 +4706,10 @@ pub fn attest_review(
             "dod.attest {}{}",
             item.id,
             match &item.signed {
-                Some(sign) => format!(" [signed off by {} as {} on {}]", sign.signer, sign.by, sign.channel),
+                Some(sign) => format!(
+                    " [signed off by {} as {} on {}]",
+                    sign.signer, sign.by, sign.channel
+                ),
                 None => String::new(),
             }
         ),
@@ -4581,7 +4806,10 @@ pub fn transfer(task: &mut Task, to: &str) -> Result<String> {
         );
     }
     if util::realpath(&target_home) == util::realpath(&paths::home()) {
-        bail!("{} is already in this engineer's home: a task is not transferred to itself", task.id);
+        bail!(
+            "{} is already in this engineer's home: a task is not transferred to itself",
+            task.id
+        );
     }
     if let Some(reason) = crate::worker::cross_org_refusal(&target_home) {
         return Err(HarnessError::refused(reason));
@@ -4605,16 +4833,16 @@ pub fn transfer(task: &mut Task, to: &str) -> Result<String> {
             task.id
         );
     }
-    fs::create_dir_all(&target_tasks).map_err(|error| {
-        HarnessError::new(format!("{}: {}", target_tasks.display(), error))
-    })?;
+    fs::create_dir_all(&target_tasks)
+        .map_err(|error| HarnessError::new(format!("{}: {}", target_tasks.display(), error)))?;
     move_dir(&source_dir, &target_dir)?;
     clear_focus_for(task)?;
     unindex_in(&paths::tasks_dir(), &task.id);
     let previous = task.owner.clone();
     task.owner = target_id.clone();
     note(task, &format!("transferred from {previous} to {to}"));
-    let value = serde_json::to_value(&*task).map_err(|error| HarnessError::new(error.to_string()))?;
+    let value =
+        serde_json::to_value(&*task).map_err(|error| HarnessError::new(error.to_string()))?;
     let moved = target_dir.join(TASK_FILE);
     {
         let _guard = util::locked(&moved, util::LOCK_TIMEOUT)?;
@@ -4704,7 +4932,10 @@ pub fn amend(task: &mut Task, what: &str, fields: &[(&str, Value)]) -> Result<()
             .expect("a task serializes to an object");
         // A latest safe start belongs to one specific deadline. A later
         // extension must not reactivate an expired emergency window.
-        if fields.iter().any(|(key, field)| *key == "deadline" && object.get("deadline") != Some(field)) {
+        if fields
+            .iter()
+            .any(|(key, field)| *key == "deadline" && object.get("deadline") != Some(field))
+        {
             object.remove("critical_at");
         }
         for (key, field) in fields {
@@ -4761,6 +4992,24 @@ pub fn set_state(
     } else if state == "active" || state == "queued" || state == "paused" {
         // Taken up again: the old cancellation reason no longer describes the record.
         task.cancel_reason.clear();
+    }
+    // A held pause belongs to the session it takes the task away from: the session running this
+    // command (`HARNESS_SESSION`, or the Codex thread), or — when a person pauses from a terminal
+    // with no session of its own — the session that had claimed the task. The stop gate reads this
+    // so that session is let go, while other sessions never see the task as theirs. A pause that
+    // is not a hold (focus moved, handed on, nothing said) records nothing, and pausing a task
+    // that already carries a hold keeps the session it was first taken from.
+    if state == "paused" && task.hold.is_some() {
+        if task.paused_session.is_empty() {
+            let pauser = task_session();
+            task.paused_session = if !pauser.is_empty() {
+                pauser
+            } else {
+                task.session.clone()
+            };
+        }
+    } else {
+        task.paused_session.clear();
     }
     if state == "done" || state == "cancelled" || state == "paused" {
         task.session.clear();
@@ -4822,7 +5071,9 @@ pub(crate) fn focus_claimed_in(root: &Path, task: &mut Task, reopen: &str) -> Re
     crate::governance::admit(&task.id)?;
     paths::settled(root)?;
     paths::settled(Path::new(&task.root))?;
-    if task.state == "done" || (matches!(task.state.as_str(), "cancelled" | "integrated") && reopen.is_empty()) {
+    if task.state == "done"
+        || (matches!(task.state.as_str(), "cancelled" | "integrated") && reopen.is_empty())
+    {
         bail!(
             "{} is {}: it cannot be taken in hand again. Follow-up work is a new task (`harness task new \"...\"`).",
             task.id,
@@ -5106,10 +5357,12 @@ pub(crate) fn only_untracked(path: &Path) -> bool {
     // Those files still need verification and a commit, even on a read-only turn.
     let project_dir = Project::new(path).dir();
     util::git_status(path).is_some_and(|entries| {
-        !entries.is_empty() && entries.iter().all(|entry| {
-            entry.code == "??" && !path.join(&entry.path).starts_with(&project_dir)
-                && entry.path != "AGENTS.md"
-        })
+        !entries.is_empty()
+            && entries.iter().all(|entry| {
+                entry.code == "??"
+                    && !path.join(&entry.path).starts_with(&project_dir)
+                    && entry.path != "AGENTS.md"
+            })
     })
 }
 
@@ -5187,7 +5440,9 @@ pub fn change_base(repo: &Path, task: &Task) -> String {
 /// so an item without a signer and every older record serialize exactly as before.
 fn with_signoff(mut verdict: ItemResult, signer: &str, sign: Option<&Sign>) -> ItemResult {
     if !signer.is_empty() {
-        verdict.rest.insert("signer".to_string(), Value::String(signer.to_string()));
+        verdict
+            .rest
+            .insert("signer".to_string(), Value::String(signer.to_string()));
     }
     if let Some(sign) = sign {
         let mut shown = Map::new();
@@ -5201,7 +5456,9 @@ fn with_signoff(mut verdict: ItemResult, signer: &str, sign: Option<&Sign>) -> I
         if !sign.digest.is_empty() {
             shown.insert("digest".to_string(), Value::String(sign.digest.clone()));
         }
-        verdict.rest.insert("signed".to_string(), Value::Object(shown));
+        verdict
+            .rest
+            .insert("signed".to_string(), Value::Object(shown));
     }
     verdict
 }
@@ -5235,16 +5492,26 @@ fn time_book(state_dir: &Path) -> PathBuf {
 }
 
 fn further_spent(state_dir: &Path, task: &str) -> chrono::TimeDelta {
-    let book = util::read_json(&time_book(state_dir)).ok().flatten().unwrap_or_default();
-    chrono::TimeDelta::milliseconds((book[task]["further_s"].as_f64().unwrap_or(0.0) * 1000.0) as i64)
+    let book = util::read_json(&time_book(state_dir))
+        .ok()
+        .flatten()
+        .unwrap_or_default();
+    chrono::TimeDelta::milliseconds(
+        (book[task]["further_s"].as_f64().unwrap_or(0.0) * 1000.0) as i64,
+    )
 }
 
 fn further_took(state_dir: &Path, task: &str, seconds: f64) -> Result<()> {
-    util::update_json(&time_book(state_dir), json!({}), util::DEFAULT_MODE, |book| {
-        let before = book[task]["further_s"].as_f64().unwrap_or(0.0);
-        book[task]["further_s"] = json!(((before + seconds) * 1000.0).round() / 1000.0);
-        Ok(())
-    })
+    util::update_json(
+        &time_book(state_dir),
+        json!({}),
+        util::DEFAULT_MODE,
+        |book| {
+            let before = book[task]["further_s"].as_f64().unwrap_or(0.0);
+            book[task]["further_s"] = json!(((before + seconds) * 1000.0).round() / 1000.0);
+            Ok(())
+        },
+    )
 }
 
 /// How long the least checks of this change usually take, in seconds, when they have not passed on this tree
@@ -5258,12 +5525,21 @@ pub fn least_over(root: &Path, task: &Task, left: f64) -> Result<Option<f64>> {
     let in_parts = !crate::verify_plan::parts(&project, &gate).is_empty();
     // What the gate usually takes here: the whole command, or the parts this tree leaves to run.
     let gate_takes = if in_parts {
-        Evaluation::new(root, task, false)?.gate_due(&project, &gate).into_iter().filter_map(|run| usual(&run)).sum()
+        Evaluation::new(root, task, false)?
+            .gate_due(&project, &gate)
+            .into_iter()
+            .filter_map(|run| usual(&run))
+            .sum()
     } else {
         usual(&gate).unwrap_or(0.0)
     };
     let (low, high) = contract::risk(&project);
-    let most: f64 = gate_takes + [low.run, high.run].concat().iter().filter_map(|command| usual(command)).sum::<f64>();
+    let most: f64 = gate_takes
+        + [low.run, high.run]
+            .concat()
+            .iter()
+            .filter_map(|command| usual(command))
+            .sum::<f64>();
     if gate.is_empty() || most <= left {
         return Ok(None);
     }
@@ -5274,14 +5550,19 @@ pub fn least_over(root: &Path, task: &Task, left: f64) -> Result<Option<f64>> {
         _ => (true, Vec::new()),
     };
     let takes: f64 = if owes_gate { gate_takes } else { 0.0 }
-        + others.iter().filter_map(|command| usual(command)).sum::<f64>();
+        + others
+            .iter()
+            .filter_map(|command| usual(command))
+            .sum::<f64>();
     if takes <= left {
         return Ok(None);
     }
     let passed = last_verdicts(root, task).is_some_and(|last| {
         let ok = |item: &Value| item["id"] != "verify" || item["status"] == "pass";
         let results = last["results"].as_array().cloned().unwrap_or_default();
-        results.iter().any(|item| item["id"] == "verify") && results.iter().all(ok) && last["content"] == content_unwritten(root, task).as_str()
+        results.iter().any(|item| item["id"] == "verify")
+            && results.iter().all(ok)
+            && last["content"] == content_unwritten(root, task).as_str()
     });
     Ok((!passed).then_some(takes))
 }
@@ -5290,11 +5571,16 @@ pub fn least_over(root: &Path, task: &Task, left: f64) -> Result<Option<f64>> {
 pub fn first_warning(root: &Path, task: &Task) -> Result<bool> {
     let deadline = json!(task.deadline);
     let mut first = false;
-    util::update_json(&time_book(&workspace_state_dir(root)), json!({}), util::DEFAULT_MODE, |book| {
-        first = book[&task.id]["warned"] != deadline;
-        book[&task.id]["warned"] = deadline.clone();
-        Ok(())
-    })?;
+    util::update_json(
+        &time_book(&workspace_state_dir(root)),
+        json!({}),
+        util::DEFAULT_MODE,
+        |book| {
+            first = book[&task.id]["warned"] != deadline;
+            book[&task.id]["warned"] = deadline.clone();
+            Ok(())
+        },
+    )?;
     Ok(first)
 }
 
@@ -5403,6 +5689,8 @@ struct Evaluation<'a> {
     altered: BTreeMap<String, Option<String>>,
     /// Remembered passes dropped because their record changed since, by cache key.
     dropped: BTreeMap<String, String>,
+    /// The project declares `[[gates.part]]` that no accepted contract in force yet uses.
+    declared_unaccepted: bool,
     /// Actual invocations only, excluding receipt hits and other producers.
     invocations: Vec<Value>,
 }
@@ -5413,7 +5701,9 @@ impl<'a> Evaluation<'a> {
         let mut appeared: Vec<String> = Vec::new();
         // "None at creation" is known history. An older or synthetic record
         // with no such history still uses the conservative legacy comparison.
-        let began_outside_git = task.history.iter()
+        let began_outside_git = task
+            .history
+            .iter()
             .any(|entry| entry.what == "created — no git repository under the root");
         if records.is_empty() && !began_outside_git {
             records = baselines(root);
@@ -5423,7 +5713,10 @@ impl<'a> Evaluation<'a> {
                     // Under the root now, not there when the task began: with no baseline to measure from,
                     // everything in it is this task's work.
                     appeared.push(path.clone());
-                    records.push(Baseline { path, ..Baseline::default() });
+                    records.push(Baseline {
+                        path,
+                        ..Baseline::default()
+                    });
                 }
             }
         }
@@ -5460,7 +5753,12 @@ impl<'a> Evaluation<'a> {
             let content_id = util::git_content_id(&path, &exclude);
             let appeared_here = appeared.contains(&record.path);
             let scope = crate::task_scope::Scope::inspect(
-                &path, task, record, &exclude, &content_id, appeared_here,
+                &path,
+                task,
+                record,
+                &exclude,
+                &content_id,
+                appeared_here,
             );
             let moved = scope.moved;
             let repo_inputs = inputs_of(&path);
@@ -5497,10 +5795,7 @@ impl<'a> Evaluation<'a> {
                             unknown: repo_inputs.unknown,
                         };
                     } else {
-                        let digest = util::digest(
-                            &format!("{}\u{0}{piece}", inputs.digest),
-                            24,
-                        );
+                        let digest = util::digest(&format!("{}\u{0}{piece}", inputs.digest), 24);
                         inputs = crate::verif_cache::Inputs {
                             digest,
                             unknown: inputs.unknown || repo_inputs.unknown,
@@ -5512,7 +5807,8 @@ impl<'a> Evaluation<'a> {
         let cache = read_state_json(root, "dod-cache.json")?
             .and_then(|value| value.as_object().cloned())
             .unwrap_or_default();
-        let generation = crate::verify_audit::epoch(&crate::verify_share::store(&Project::new(root)));
+        let generation =
+            crate::verify_audit::epoch(&crate::verify_share::store(&Project::new(root)));
         Ok(Self {
             generation,
             task,
@@ -5530,6 +5826,7 @@ impl<'a> Evaluation<'a> {
             disproved: Vec::new(),
             altered: BTreeMap::new(),
             dropped: BTreeMap::new(),
+            declared_unaccepted: false,
             invocations: Vec::new(),
         })
     }
@@ -5537,11 +5834,25 @@ impl<'a> Evaluation<'a> {
     /// A verdict cannot close another checkout state. Keep this separate from
     /// the content cache so a reused gate never certifies a different delivery.
     fn acceptance_key(&self) -> String {
-        let repos: Vec<_> = self.repos.iter().map(|repo| {
-            let scope = &repo.scope;
-            (&repo.rel, &scope.head, scope.reason, &scope.excluded, &scope.paths, &scope.conflicts)
-        }).collect();
-        util::digest(&json!([self.full_content(), repos, self.generation]).to_string(), 64)
+        let repos: Vec<_> = self
+            .repos
+            .iter()
+            .map(|repo| {
+                let scope = &repo.scope;
+                (
+                    &repo.rel,
+                    &scope.head,
+                    scope.reason,
+                    &scope.excluded,
+                    &scope.paths,
+                    &scope.conflicts,
+                )
+            })
+            .collect();
+        util::digest(
+            &json!([self.full_content(), repos, self.generation]).to_string(),
+            64,
+        )
     }
 
     /// The tree identity a reader compares: the content id, and declared inputs and submodule
@@ -5608,7 +5919,12 @@ impl<'a> Evaluation<'a> {
     /// What decides each part's answer on this tree, as a cache key, in the parts' order. A part answers
     /// for the files it reads; a file no part reads could matter to any, so it is in every key. None
     /// when the tree cannot be listed: the whole gate runs.
-    fn part_keys(&self, root: &Path, gate: &str, parts: &[config::GatePart]) -> Option<Vec<String>> {
+    fn part_keys(
+        &self,
+        root: &Path,
+        gate: &str,
+        parts: &[config::GatePart],
+    ) -> Option<Vec<String>> {
         // More than one repository has no one tree to read the parts from.
         if self.inputs.unknown
             || parts.is_empty()
@@ -5653,7 +5969,10 @@ impl<'a> Evaluation<'a> {
     /// Forget a remembered pass whose record is no longer what was written when it ran (or that
     /// arrived without its raw output): the check runs again, or stands as not run.
     fn distrust(&mut self, project: &Project, key: &str) {
-        let Some(id) = self.receipt(key).and_then(|hit| hit.get("evidence")?.as_str()) else {
+        let Some(id) = self
+            .receipt(key)
+            .and_then(|hit| hit.get("evidence")?.as_str())
+        else {
             return;
         };
         let id = id.to_string();
@@ -5697,7 +6016,11 @@ impl<'a> Evaluation<'a> {
 
     /// What one repository changed, by path from its own root. None when git cannot say.
     fn changed_in(&self, repo: &Path) -> Option<Vec<String>> {
-        self.repos.iter().find(|r| r.path == repo)?.scope.files(repo, self.task)
+        self.repos
+            .iter()
+            .find(|r| r.path == repo)?
+            .scope
+            .files(repo, self.task)
     }
 
     /// The `verify` item at the depth the change's risk asks for: the checks of a low-risk change stand in
@@ -5719,7 +6042,14 @@ impl<'a> Evaluation<'a> {
         self.distrust(project, &known);
         let low = risk.filter(|risk| risk.level == crate::risk::Level::Low);
         if let Some(risk) = low.filter(|_| !self.whole && !self.cache.contains_key(&known)) {
-            return self.checks(project, item_id, crate::risk::LOW_TEXT, risk, "low risk", minutes);
+            return self.checks(
+                project,
+                item_id,
+                crate::risk::LOW_TEXT,
+                risk,
+                "low risk",
+                minutes,
+            );
         }
         let text = "The project's verification passes on this tree";
         let mut outcome = self.gate(project, item_id, text, "generic", command, Some(minutes))?;
@@ -5730,9 +6060,13 @@ impl<'a> Evaluation<'a> {
             }
             crate::verify_audit::schedule(project, &store, &[command.to_owned()], &self.content);
         }
-        if let Some(risk) = risk.filter(|risk| risk.level == crate::risk::Level::Normal && !risk.why.is_empty()) {
+        if let Some(risk) =
+            risk.filter(|risk| risk.level == crate::risk::Level::Normal && !risk.why.is_empty())
+        {
             if outcome.status == "pass" {
-                outcome.detail.push_str(&format!("; the gate ran: {}", risk.why));
+                outcome
+                    .detail
+                    .push_str(&format!("; the gate ran: {}", risk.why));
             }
         }
         Ok(outcome)
@@ -5751,7 +6085,16 @@ impl<'a> Evaluation<'a> {
         let mut last = String::new();
         let mut failed: Option<ItemResult> = None;
         for command in &risk.run {
-            let outcome = self.command(project, item_id, text, "generic", command, Some(minutes), false, false)?;
+            let outcome = self.command(
+                project,
+                item_id,
+                text,
+                "generic",
+                command,
+                Some(minutes),
+                false,
+                false,
+            )?;
             if outcome.status == "pass" {
                 last = outcome.evidence;
             } else if failed.is_none() {
@@ -5760,7 +6103,10 @@ impl<'a> Evaluation<'a> {
                 } else {
                     outcome.detail.clone()
                 };
-                failed = Some(ItemResult { detail: format!("{level} ({}): {detail}", risk.why), ..outcome });
+                failed = Some(ItemResult {
+                    detail: format!("{level} ({}): {detail}", risk.why),
+                    ..outcome
+                });
             }
         }
         Ok(failed.unwrap_or_else(|| {
@@ -5783,21 +6129,31 @@ impl<'a> Evaluation<'a> {
         if !any_live && self.receipt(&whole).is_some() {
             return Vec::new();
         }
-        let keys = self.part_keys(&project.root, command, &parts).unwrap_or_default();
+        let keys = self
+            .part_keys(&project.root, command, &parts)
+            .unwrap_or_default();
         for key in &keys {
             self.distrust(project, key);
         }
-        let stale: Vec<usize> =
-            (0..keys.len()).filter(|&index| parts[index].live || self.receipt(&keys[index]).is_none()).collect();
-        if stale.len() == keys.len() || stale.iter().any(|&i| parts[i].run.trim() == command.trim()) {
+        let stale: Vec<usize> = (0..keys.len())
+            .filter(|&index| parts[index].live || self.receipt(&keys[index]).is_none())
+            .collect();
+        if stale.len() == keys.len() || stale.iter().any(|&i| parts[i].run.trim() == command.trim())
+        {
             return vec![command.to_string()];
         }
-        stale.into_iter().map(|index| parts[index].run.trim().to_string()).collect()
+        stale
+            .into_iter()
+            .map(|index| parts[index].run.trim().to_string())
+            .collect()
     }
 
     fn check_snapshot(&self, project: &Project) -> Result<()> {
         let current = Evaluation::new(&project.root, self.task, false)?;
-        if self.content != current.content || self.inputs != current.inputs || self.generation != current.generation {
+        if self.content != current.content
+            || self.inputs != current.inputs
+            || self.generation != current.generation
+        {
             bail!("verification inputs changed during execution; rerun verification")
         }
         Ok(())
@@ -5816,27 +6172,73 @@ impl<'a> Evaluation<'a> {
     ) -> Result<ItemResult> {
         let whole = self.command_key(command);
         let parts = crate::verify_plan::parts(project, command);
+        // Whether the project says anything about parts at all: one that declares none keeps the
+        // exact output it had before, while one with declared or accepted parts is told which
+        // check ran and why.
+        let declares_parts = project
+            .config()
+            .map(|config| !config.gates.part.is_empty())
+            .unwrap_or(false);
+        let declared = !parts.is_empty() || declares_parts;
+        self.declared_unaccepted = declares_parts && parts.is_empty();
         // A live part always runs and is never remembered, so a gate with one has no whole receipt.
         let any_live = parts.iter().any(|part| part.live);
         self.distrust(project, &whole);
-        let known = !any_live && self.receipt(&whole).is_some();
+        // A pending contract change runs the whole gate afresh: a receipt taken under the terms
+        // in force is not a reason to keep the terms whose replacement is still unanswered.
+        let disputed = if declared {
+            contract::dispute(project)
+        } else {
+            Vec::new()
+        };
+        let known = !any_live && disputed.is_empty() && self.receipt(&whole).is_some();
         if !self.run || (known && !self.whole) {
-            return self.command(project, item_id, text, source, command, timeout_minutes, any_live, self.whole);
+            let mut outcome = self.command(
+                project,
+                item_id,
+                text,
+                source,
+                command,
+                timeout_minutes,
+                any_live,
+                self.whole,
+            )?;
+            if self.run && known && declared {
+                say_selection(
+                    &mut outcome.detail,
+                    "the whole gate passed on this tree; its receipt covers every part",
+                );
+            }
+            return Ok(outcome);
         }
-        let keys = self.part_keys(&project.root, command, &parts).unwrap_or_default();
+        let keys = self
+            .part_keys(&project.root, command, &parts)
+            .unwrap_or_default();
         for key in &keys {
             self.distrust(project, key);
         }
+        let first_pass = !parts.is_empty() && keys.iter().all(|key| self.receipt(key).is_none());
+        // A contract change the human has not accepted yet runs the whole gate: no part is skipped
+        // under terms nobody agreed to.
+        let whole_run = self.whole || !disputed.is_empty();
+        let changed = if declared { self.changed() } else { None };
         // Never persist borrowed verdicts. Check membership again on every read.
-        let portable: Vec<_> = parts.iter().zip(&keys).map(|(part, key)| {
-            crate::verify_plan::portable(project, command, &parts, part, &self.sealed(key)?)
-        }).collect();
+        let portable: Vec<_> = parts
+            .iter()
+            .zip(&keys)
+            .map(|(part, key)| {
+                crate::verify_plan::portable(project, command, &parts, part, &self.sealed(key)?)
+            })
+            .collect();
         let mut pending = Vec::new();
         let mut borrowed = BTreeMap::new();
         if !self.whole {
             for (index, slot) in portable.iter().enumerate() {
                 if self.receipt(&keys[index]).is_none() {
-                    if let Some(proof) = slot.as_ref().and_then(|id| crate::verify_share::lookup(project, id)) {
+                    if let Some(proof) = slot
+                        .as_ref()
+                        .and_then(|id| crate::verify_share::lookup(project, id))
+                    {
                         borrowed.insert(index, proof);
                     }
                 }
@@ -5844,19 +6246,41 @@ impl<'a> Evaluation<'a> {
         }
         let stale: Vec<usize> = (0..keys.len())
             .filter(|&index| {
-                self.whole || parts[index].live || (self.receipt(&keys[index]).is_none() && !borrowed.contains_key(&index))
+                whole_run
+                    || parts[index].live
+                    || (self.receipt(&keys[index]).is_none() && !borrowed.contains_key(&index))
             })
             .collect();
-        if stale.len() == keys.len() || stale.iter().any(|&i| parts[i].run.trim() == command.trim()) {
+        if stale.len() == keys.len() || stale.iter().any(|&i| parts[i].run.trim() == command.trim())
+        {
             if any_live {
                 self.disprove(whole.clone());
-            } else if self.whole {
+            } else if whole_run {
                 if let Some(key) = self.sealed(&whole) {
                     self.cache.remove(&key);
                 }
             }
-            let outcome =
-                self.command(project, item_id, text, source, command, timeout_minutes, any_live, self.whole)?;
+            let mut outcome = self.command(
+                project,
+                item_id,
+                text,
+                source,
+                command,
+                timeout_minutes,
+                any_live,
+                whole_run,
+            )?;
+            if declared {
+                let why = self.whole_reason(
+                    command,
+                    &parts,
+                    &keys,
+                    first_pass,
+                    changed.as_deref(),
+                    &disputed,
+                );
+                say_selection(&mut outcome.detail, &why);
+            }
             if outcome.status == "pass" {
                 if !any_live {
                     for key in &keys {
@@ -6008,12 +6432,24 @@ impl<'a> Evaluation<'a> {
         if let Some((_, first)) = failed.first() {
             let names: Vec<&str> = failed.iter().map(|(id, _)| id.as_str()).collect();
             let detail = format!("part {}: {}", names.join(", "), first.detail);
-            return Ok(result(item_id, text, source, "fail", &detail, &first.evidence));
+            return Ok(result(
+                item_id,
+                text,
+                source,
+                "fail",
+                &detail,
+                &first.evidence,
+            ));
         }
         if !pending.is_empty() || !borrowed.is_empty() {
             self.check_snapshot(project)?;
             for (&index, receipt) in &borrowed {
-                if portable[index].as_ref().and_then(|slot| crate::verify_share::lookup(project, slot)).as_ref() != Some(receipt) {
+                if portable[index]
+                    .as_ref()
+                    .and_then(|slot| crate::verify_share::lookup(project, slot))
+                    .as_ref()
+                    != Some(receipt)
+                {
                     bail!("shared verification evidence changed during verification")
                 }
             }
@@ -6024,7 +6460,9 @@ impl<'a> Evaluation<'a> {
         if !any_live && borrowed.is_empty() {
             let _ = self.remember(&whole, &evidence, item_id);
         }
-        let kept: Vec<usize> = (0..keys.len()).filter(|index| !stale.contains(index)).collect();
+        let kept: Vec<usize> = (0..keys.len())
+            .filter(|index| !stale.contains(index))
+            .collect();
         let mut suffix = String::new();
         for &index in &kept {
             let part = &parts[index];
@@ -6053,20 +6491,66 @@ impl<'a> Evaluation<'a> {
         };
         let mut detail = format!(
             "ran {}{joined_note}; unchanged since they passed: {}{suffix}",
-            if ran.is_empty() { "nothing".to_string() } else { ran.join(", ") },
+            if ran.is_empty() {
+                "nothing".to_string()
+            } else {
+                ran.join(", ")
+            },
             kept_names.join(", ")
         );
         let mut receipts = Vec::new();
         for (index, proof) in borrowed {
             detail.push_str(&format!("; shared {}: {proof}", parts[index].id));
-            receipts.push(json!({"part":parts[index].id,"key":portable[index],"attestation":proof}));
+            receipts
+                .push(json!({"part":parts[index].id,"key":portable[index],"attestation":proof}));
         }
         detail.push_str(&self.why_again(&keys));
+        if declared {
+            let kept_owned: Vec<String> = kept_names.iter().map(|id| id.to_string()).collect();
+            let why =
+                crate::verify_plan::part_reason(&parts, changed.as_deref(), &ran, &kept_owned);
+            say_selection(&mut detail, &why);
+        }
         let mut outcome = result(item_id, text, source, "pass", &detail, &evidence);
         if !receipts.is_empty() {
             outcome.rest.insert("shared_checks".into(), json!(receipts));
         }
         Ok(outcome)
+    }
+
+    /// Why the whole gate ran instead of only the parts a change touches.
+    #[allow(clippy::too_many_arguments)]
+    fn whole_reason(
+        &self,
+        command: &str,
+        parts: &[config::GatePart],
+        keys: &[String],
+        first_pass: bool,
+        changed: Option<&[String]>,
+        disputed: &[String],
+    ) -> String {
+        if self.whole {
+            return "the whole gate was asked for (`--whole`)".to_string();
+        }
+        if !disputed.is_empty() {
+            return format!(
+                "the contract change is not accepted yet ({})",
+                util::one_line(&disputed[0], 160)
+            );
+        }
+        if parts.is_empty() {
+            if self.declared_unaccepted {
+                return format!("no part in force covers `{command}`: the contract does not use the declared parts yet");
+            }
+            return "parts could not be read for this gate".to_string();
+        }
+        crate::verify_plan::whole_reason(
+            parts,
+            changed,
+            command,
+            first_pass,
+            keys.is_empty() || self.inputs.unknown,
+        )
     }
 
     /// Join a non-live check already running in flight for `root_key`: wait for the producer's
@@ -6093,7 +6577,10 @@ impl<'a> Evaluation<'a> {
         let known = self.receipt(root_key).and_then(|hit| {
             Some((
                 hit.get("evidence")?.as_str()?.to_string(),
-                hit.get("at").and_then(Value::as_str).unwrap_or("").to_string(),
+                hit.get("at")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_string(),
             ))
         });
         match crate::verif_cache::join(
@@ -6147,7 +6634,14 @@ impl<'a> Evaluation<'a> {
         }
     }
 
-    fn costs_hit(&self, root_key: &str, evidence: &str, command: &str, part: &str, joined: bool) -> String {
+    fn costs_hit(
+        &self,
+        root_key: &str,
+        evidence: &str,
+        command: &str,
+        part: &str,
+        joined: bool,
+    ) -> String {
         if !self.run {
             return String::new();
         }
@@ -6173,7 +6667,9 @@ impl<'a> Evaluation<'a> {
             Some(unseen) => util::digest(&format!("{key}\0{}", unseen.as_ref()?), 24),
         };
         let tree = match std::env::var("HARNESS_VERIFY_RUNTIME") {
-            Ok(runtime) if !runtime.is_empty() => util::digest(&format!("runtime:{runtime}\0{tree}"), 24),
+            Ok(runtime) if !runtime.is_empty() => {
+                util::digest(&format!("runtime:{runtime}\0{tree}"), 24)
+            }
             _ => tree,
         };
         let tree = match self.generation.as_deref()? {
@@ -6276,8 +6772,22 @@ impl<'a> Evaluation<'a> {
         force: bool,
     ) -> Result<ItemResult> {
         // A live check is never cached, never remembered and never joined in flight: it always runs.
-        let key = if live { String::new() } else { self.command_key(command) };
-        self.command_with_key(project, item_id, text, source, command, timeout_minutes, live, force, key)
+        let key = if live {
+            String::new()
+        } else {
+            self.command_key(command)
+        };
+        self.command_with_key(
+            project,
+            item_id,
+            text,
+            source,
+            command,
+            timeout_minutes,
+            live,
+            force,
+            key,
+        )
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -6299,7 +6809,11 @@ impl<'a> Evaluation<'a> {
         if !key.is_empty() && !force {
             if let Some(hit) = self.receipt(&key).cloned() {
                 self.answered.insert(key.clone(), hit.clone());
-                let at = hit.get("at").and_then(Value::as_str).unwrap_or("").to_string();
+                let at = hit
+                    .get("at")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_string();
                 let evidence = hit
                     .get("evidence")
                     .and_then(Value::as_str)
@@ -6347,7 +6861,9 @@ impl<'a> Evaluation<'a> {
         let claim = if key.is_empty() {
             None
         } else {
-            match self.join_check(&key, item_id, text, source, command, item_id, timeout_s, force)? {
+            match self.join_check(
+                &key, item_id, text, source, command, item_id, timeout_s, force,
+            )? {
                 JoinedCheck::Reused(outcome, _) => return Ok(outcome),
                 JoinedCheck::Producer(claim) => claim,
             }
@@ -6382,7 +6898,9 @@ impl<'a> Evaluation<'a> {
             self.record(&key, command, item_id, duration);
         }
         if outcome.status == "pass" && !key.is_empty() {
-            outcome.detail.push_str(&self.why_again(std::slice::from_ref(&key)));
+            outcome
+                .detail
+                .push_str(&self.why_again(std::slice::from_ref(&key)));
             if let Some((sealed_key, receipt)) = self.remember(&key, &outcome.evidence, item_id) {
                 if let Some((sealed, _claim)) = claim {
                     if sealed_key == sealed {
@@ -6435,19 +6953,28 @@ impl<'a> Evaluation<'a> {
             }
         };
         if !plan.is_empty() && manifest.is_none() {
-            return Ok(fail("claim, prepare and act go through a provider, and this item names none; not run".to_string()));
+            return Ok(fail(
+                "claim, prepare and act go through a provider, and this item names none; not run"
+                    .to_string(),
+            ));
         }
         let described = spec.describe();
         let key = if live {
             String::new()
         } else {
-            self.command_key(&format!("{command}\0env {described}\0provider {provider_name}"))
+            self.command_key(&format!(
+                "{command}\0env {described}\0provider {provider_name}"
+            ))
         };
         if !key.is_empty() {
             self.distrust(project, &key);
             if let Some(hit) = self.receipt(&key).cloned() {
                 self.answered.insert(key.clone(), hit.clone());
-                let evidence = hit.get("evidence").and_then(Value::as_str).unwrap_or("").to_string();
+                let evidence = hit
+                    .get("evidence")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_string();
                 let suffix = self.costs_hit(&key, &evidence, command, item_id, false);
                 return Ok(result(
                     item_id,
@@ -6464,14 +6991,30 @@ impl<'a> Evaluation<'a> {
         }
         if !self.run {
             if live {
-                return Ok(result(item_id, text, source, "skip", "live check: always runs, never cached — run the check", ""));
+                return Ok(result(
+                    item_id,
+                    text,
+                    source,
+                    "skip",
+                    "live check: always runs, never cached — run the check",
+                    "",
+                ));
             }
             return Ok(fail("not run on this tree yet".to_string()));
         }
         let claim = if key.is_empty() {
             None
         } else {
-            match self.join_check(&key, item_id, text, source, command, item_id, timeout_seconds(timeout_minutes), false)? {
+            match self.join_check(
+                &key,
+                item_id,
+                text,
+                source,
+                command,
+                item_id,
+                timeout_seconds(timeout_minutes),
+                false,
+            )? {
                 JoinedCheck::Reused(outcome, _) => return Ok(outcome),
                 JoinedCheck::Producer(claim) => claim,
             }
@@ -6497,23 +7040,50 @@ impl<'a> Evaluation<'a> {
                 requests.push([
                     scenario.clone(),
                     manifest.name.clone(),
-                    format!("{} on {} for {item_id}: {}", op.name(), manifest.name, plan.describe()),
-                    format!("testbed {} {} {}", op.name(), manifest.name, plan.describe()),
+                    format!(
+                        "{} on {} for {item_id}: {}",
+                        op.name(),
+                        manifest.name,
+                        plan.describe()
+                    ),
+                    format!(
+                        "testbed {} {} {}",
+                        op.name(),
+                        manifest.name,
+                        plan.describe()
+                    ),
                     format!("testbed:{}:{}", manifest.name, op.name()),
                 ]);
             }
-            let waiting = crate::commands::gates::authorized_quietly(project, &requests, &self.task.id)?;
+            let waiting =
+                crate::commands::gates::authorized_quietly(project, &requests, &self.task.id)?;
             if !waiting.is_empty() {
-                return Ok(fail(format!("waiting for authorization: {}; not run", waiting.join("; "))));
+                return Ok(fail(format!(
+                    "waiting for authorization: {}; not run",
+                    waiting.join("; ")
+                )));
             }
             let claim_keys: Vec<String> = spec
                 .rules
                 .iter()
-                .filter(|rule| matches!(rule.constraint, crate::testbed::spec::Constraint::Claimed { .. }))
+                .filter(|rule| {
+                    matches!(
+                        rule.constraint,
+                        crate::testbed::spec::Constraint::Claimed { .. }
+                    )
+                })
                 .map(|rule| rule.key.clone())
                 .collect();
             let at = util::iso(util::now());
-            let staged = stage::claim_party(manifest, &self.task.id, "", &plan.claim, &claim_keys, &mut ledger).and_then(|got| {
+            let staged = stage::claim_party(
+                manifest,
+                &self.task.id,
+                "",
+                &plan.claim,
+                &claim_keys,
+                &mut ledger,
+            )
+            .and_then(|got| {
                 held = got;
                 stage::prepare(manifest, &self.task.id, "", &plan.prepare, &mut ledger, &at)
             });
@@ -6533,59 +7103,81 @@ impl<'a> Evaluation<'a> {
         }
         let claimed = ledger.claimed_keys();
         let outcome = (|| -> Result<ItemResult> {
-        let binding = run::binding(&project.root, &self.task.baselines);
-        let sources = run::Sources { root: &project.root, reads, provider: manifest.as_ref(), task: &self.task.id };
-        let keys = spec.keys_to_read();
-        let cells = spec.expand();
-        let mut passed = Vec::new();
-        for cell_spec in &cells {
-            let cell = if cells.len() > 1 { run::cell_of(&spec, cell_spec) } else { BTreeMap::new() };
-            let at = if cell.is_empty() {
-                String::new()
-            } else {
-                format!(" (cell {})", cell.iter().map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>().join(", "))
+            let binding = run::binding(&project.root, &self.task.baselines);
+            let sources = run::Sources {
+                root: &project.root,
+                reads,
+                provider: manifest.as_ref(),
+                task: &self.task.id,
             };
-            let before = match run::identify(&sources, &keys, &cell) {
-                Ok(found) => found,
-                Err(error) => return Ok(fail(format!("{}{at}; not run", error.message))),
-            };
-            if let Some(needed) = &before.needs_human {
-                crate::testbed::resolve::draft_ask(&self.task.id, needed, item_id);
-                return Ok(fail(format!(
-                    "needs {} from {}{at}: an ask is drafted (`harness ask list`); not run",
-                    needed.what, needed.owner
-                )));
-            }
-            let now = util::iso(util::now());
-            let wrong = cell_spec.check(&before.fingerprint, &binding, &self.task.id, &claimed, &now);
-            if !wrong.is_empty() {
-                let read = crate::testbed::under_test_of(&before.fingerprint);
-                let wrong: Vec<String> = wrong.iter().map(|miss| run::mismatch_text(cell_spec, miss, &read)).collect();
-                return Ok(fail(format!("{}{at}; not run: a pass there would not show this", wrong.join("; "))));
-            }
-            let mut record = crate::testbed::Record {
-                spec: cell_spec.describe(),
-                provider: provider_name.to_string(),
-                instance: before.instance.clone(),
-                cell: cell.clone(),
-                fingerprint: before.fingerprint.clone(),
-                ..Default::default()
-            };
-            let mut after = |exit_code: i32| {
-                if exit_code == 0 {
-                    record.validation = Some(match run::identify(&sources, &keys, &cell) {
-                        Ok(again) => validate::compare(&before.fingerprint, &again.fingerprint),
-                        Err(error) => validate::Validation {
-                            drifted: vec![validate::Drift {
-                                key: "*".to_string(),
-                                before: "read".to_string(),
-                                after: format!("(cannot read again: {})", error.message),
-                            }],
-                            unversioned: Vec::new(),
-                        },
-                    });
-                    for (window_key, within_s, until) in cell_spec.windows() {
-                        let window = match &manifest {
+            let keys = spec.keys_to_read();
+            let cells = spec.expand();
+            let mut passed = Vec::new();
+            for cell_spec in &cells {
+                let cell = if cells.len() > 1 {
+                    run::cell_of(&spec, cell_spec)
+                } else {
+                    BTreeMap::new()
+                };
+                let at = if cell.is_empty() {
+                    String::new()
+                } else {
+                    format!(
+                        " (cell {})",
+                        cell.iter()
+                            .map(|(k, v)| format!("{k}={v}"))
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    )
+                };
+                let before = match run::identify(&sources, &keys, &cell) {
+                    Ok(found) => found,
+                    Err(error) => return Ok(fail(format!("{}{at}; not run", error.message))),
+                };
+                if let Some(needed) = &before.needs_human {
+                    crate::testbed::resolve::draft_ask(&self.task.id, needed, item_id);
+                    return Ok(fail(format!(
+                        "needs {} from {}{at}: an ask is drafted (`harness ask list`); not run",
+                        needed.what, needed.owner
+                    )));
+                }
+                let now = util::iso(util::now());
+                let wrong =
+                    cell_spec.check(&before.fingerprint, &binding, &self.task.id, &claimed, &now);
+                if !wrong.is_empty() {
+                    let read = crate::testbed::under_test_of(&before.fingerprint);
+                    let wrong: Vec<String> = wrong
+                        .iter()
+                        .map(|miss| run::mismatch_text(cell_spec, miss, &read))
+                        .collect();
+                    return Ok(fail(format!(
+                        "{}{at}; not run: a pass there would not show this",
+                        wrong.join("; ")
+                    )));
+                }
+                let mut record = crate::testbed::Record {
+                    spec: cell_spec.describe(),
+                    provider: provider_name.to_string(),
+                    instance: before.instance.clone(),
+                    cell: cell.clone(),
+                    fingerprint: before.fingerprint.clone(),
+                    ..Default::default()
+                };
+                let mut after = |exit_code: i32| {
+                    if exit_code == 0 {
+                        record.validation = Some(match run::identify(&sources, &keys, &cell) {
+                            Ok(again) => validate::compare(&before.fingerprint, &again.fingerprint),
+                            Err(error) => validate::Validation {
+                                drifted: vec![validate::Drift {
+                                    key: "*".to_string(),
+                                    before: "read".to_string(),
+                                    after: format!("(cannot read again: {})", error.message),
+                                }],
+                                unversioned: Vec::new(),
+                            },
+                        });
+                        for (window_key, within_s, until) in cell_spec.windows() {
+                            let window = match &manifest {
                             Some(manifest) => validate::observe(
                                 manifest, &self.task.id, &before.instance, &window_key, &until, within_s, 5,
                                 &mut |seconds| std::thread::sleep(std::time::Duration::from_secs(seconds)),
@@ -6609,99 +7201,148 @@ impl<'a> Evaluation<'a> {
                                 ..Default::default()
                             },
                         };
-                        record.windows.push(window);
+                            record.windows.push(window);
+                        }
+                    }
+                    Some(record.clone())
+                };
+                if let (Some(manifest), Some(params)) = (manifest.as_ref(), plan.act.as_ref()) {
+                    let now = util::iso(util::now());
+                    let acted = stage::act(
+                        manifest,
+                        &self.task.id,
+                        &before.instance,
+                        params,
+                        &mut ledger,
+                        &now,
+                    );
+                    ledger.save(&dir)?;
+                    match acted {
+                        Ok(made) => effects.extend(made),
+                        Err(why) => return Ok(fail(format!("{why}{at}; not run"))),
                     }
                 }
-                Some(record.clone())
-            };
-            if let (Some(manifest), Some(params)) = (manifest.as_ref(), plan.act.as_ref()) {
-                let now = util::iso(util::now());
-                let acted = stage::act(manifest, &self.task.id, &before.instance, params, &mut ledger, &now);
-                ledger.save(&dir)?;
-                match acted {
-                    Ok(made) => effects.extend(made),
-                    Err(why) => return Ok(fail(format!("{why}{at}; not run"))),
+                let under_test = crate::testbed::under_test_of(&before.fingerprint);
+                let label = format!("{item_id}{at}");
+                let slot = if item_id == "verify" {
+                    Some(crate::place_slots::admit(
+                        &project.root,
+                        command,
+                        &self.task.id,
+                    )?)
+                } else {
+                    None
+                };
+                let mut child_env = run::cell_env(&cell);
+                child_env.extend(
+                    slot.as_ref()
+                        .map(|guard| guard.child_env())
+                        .unwrap_or_default(),
+                );
+                let meta = evidence::run_recorded_declared_testbed(
+                    project,
+                    &CommandSpec::Shell(command.to_string()),
+                    &label,
+                    &self.task.id,
+                    timeout_minutes
+                        .filter(|minutes| *minutes != 0.0)
+                        .map(|minutes| minutes * 60.0),
+                    &[],
+                    false,
+                    None,
+                    &child_env,
+                    &under_test,
+                    &mut after,
+                )?;
+                drop(slot);
+                if !key.is_empty() {
+                    self.record(&key, command, item_id, meta.duration_s);
                 }
+                if meta.exit_code != 0 {
+                    return Ok(result(
+                        item_id,
+                        text,
+                        source,
+                        "fail",
+                        &format!("{}{at}", evidence::receipt(&meta)),
+                        &meta.id,
+                    ));
+                }
+                let kept = meta.testbed.clone().unwrap_or_default();
+                if let Some(validation) = kept
+                    .validation
+                    .as_ref()
+                    .filter(|validation| !validation.holds())
+                {
+                    let moved: Vec<String> = validation
+                        .drifted
+                        .iter()
+                        .map(|d| format!("{} {} → {}", d.key, d.before, d.after))
+                        .collect();
+                    return Ok(result(
+                        item_id,
+                        text,
+                        source,
+                        "fail",
+                        &format!(
+                            "void{at}: {} changed during the run; run it again, or isolate it",
+                            moved.join("; ")
+                        ),
+                        &meta.id,
+                    ));
+                }
+                if let Some(window) = kept.windows.iter().find(|window| !window.satisfied) {
+                    let how = if window.timed_out {
+                        "not yet"
+                    } else {
+                        "failed"
+                    };
+                    let last = window
+                        .samples
+                        .last()
+                        .map(|sample| sample.note.clone())
+                        .unwrap_or_default();
+                    return Ok(result(
+                        item_id,
+                        text,
+                        source,
+                        "fail",
+                        &format!(
+                            "{how}{at}: {} not seen within {}s ({last})",
+                            window.until, window.within_s
+                        ),
+                        &meta.id,
+                    ));
+                }
+                let unversioned = kept
+                    .validation
+                    .map(|validation| validation.unversioned)
+                    .unwrap_or_default();
+                passed.push((meta.id.clone(), unversioned));
             }
-            let under_test = crate::testbed::under_test_of(&before.fingerprint);
-            let label = format!("{item_id}{at}");
-            let slot = if item_id == "verify" {
-                Some(crate::place_slots::admit(&project.root, command, &self.task.id)?)
-            } else {
-                None
-            };
-            let mut child_env = run::cell_env(&cell);
-            child_env.extend(slot.as_ref().map(|guard| guard.child_env()).unwrap_or_default());
-            let meta = evidence::run_recorded_declared_testbed(
-                project,
-                &CommandSpec::Shell(command.to_string()),
-                &label,
-                &self.task.id,
-                timeout_minutes.filter(|minutes| *minutes != 0.0).map(|minutes| minutes * 60.0),
-                &[],
-                false,
-                None,
-                &child_env,
-                &under_test,
-                &mut after,
-            )?;
-            drop(slot);
-            if !key.is_empty() {
-                self.record(&key, command, item_id, meta.duration_s);
+            let (evidence_id, _) = passed.last().cloned().unwrap_or_default();
+            let unversioned: std::collections::BTreeSet<String> =
+                passed.iter().flat_map(|(_, keys)| keys.clone()).collect();
+            let mut detail = format!("on {described}");
+            if cells.len() > 1 {
+                detail.push_str(&format!(", {} cells", cells.len()));
             }
-            if meta.exit_code != 0 {
-                return Ok(result(item_id, text, source, "fail", &format!("{}{at}", evidence::receipt(&meta)), &meta.id));
-            }
-            let kept = meta.testbed.clone().unwrap_or_default();
-            if let Some(validation) = kept.validation.as_ref().filter(|validation| !validation.holds()) {
-                let moved: Vec<String> =
-                    validation.drifted.iter().map(|d| format!("{} {} → {}", d.key, d.before, d.after)).collect();
-                return Ok(result(
-                    item_id,
-                    text,
-                    source,
-                    "fail",
-                    &format!("void{at}: {} changed during the run; run it again, or isolate it", moved.join("; ")),
-                    &meta.id,
-                ));
-            }
-            if let Some(window) = kept.windows.iter().find(|window| !window.satisfied) {
-                let how = if window.timed_out { "not yet" } else { "failed" };
-                let last = window.samples.last().map(|sample| sample.note.clone()).unwrap_or_default();
-                return Ok(result(
-                    item_id,
-                    text,
-                    source,
-                    "fail",
-                    &format!("{how}{at}: {} not seen within {}s ({last})", window.until, window.within_s),
-                    &meta.id,
-                ));
-            }
-            let unversioned = kept.validation.map(|validation| validation.unversioned).unwrap_or_default();
-            passed.push((meta.id.clone(), unversioned));
-        }
-        let (evidence_id, _) = passed.last().cloned().unwrap_or_default();
-        let unversioned: std::collections::BTreeSet<String> = passed.iter().flat_map(|(_, keys)| keys.clone()).collect();
-        let mut detail = format!("on {described}");
-        if cells.len() > 1 {
-            detail.push_str(&format!(", {} cells", cells.len()));
-        }
-        if !unversioned.is_empty() {
-            detail.push_str(&format!(
+            if !unversioned.is_empty() {
+                detail.push_str(&format!(
                 "; {} carry no version, so a concurrent change that left them equal is not ruled out",
                 unversioned.into_iter().collect::<Vec<_>>().join(", ")
             ));
-        }
-        if !key.is_empty() {
-            if let Some((sealed_key, receipt)) = self.remember(&key, &evidence_id, item_id) {
-                if let Some((sealed, _claim)) = claim {
-                    if sealed_key == sealed {
-                        self.publish(&project.root, &sealed, &receipt);
+            }
+            if !key.is_empty() {
+                if let Some((sealed_key, receipt)) = self.remember(&key, &evidence_id, item_id) {
+                    if let Some((sealed, _claim)) = claim {
+                        if sealed_key == sealed {
+                            self.publish(&project.root, &sealed, &receipt);
+                        }
                     }
                 }
             }
-        }
-        Ok(result(item_id, text, source, "pass", &detail, &evidence_id))
+            Ok(result(item_id, text, source, "pass", &detail, &evidence_id))
         })();
         // Undo and give back, newest first, whatever happened. What cannot be stays on the ledger and
         // holds the task.
@@ -6781,7 +7422,13 @@ impl<'a> Evaluation<'a> {
             "{} — `{}`\n{}",
             reason,
             // A rule that proves itself is a script; its first line says what it runs.
-            util::one_line(command.strip_prefix("# ").and_then(|script| script.lines().next()).unwrap_or(command), 120),
+            util::one_line(
+                command
+                    .strip_prefix("# ")
+                    .and_then(|script| script.lines().next())
+                    .unwrap_or(command),
+                120
+            ),
             meta.tail.unwrap_or_default()
         );
         Ok((
@@ -6818,7 +7465,11 @@ impl<'a> Evaluation<'a> {
             Some(text) if !text.is_empty() => text.to_string(),
             _ => item_id.to_string(),
         };
-        let text = match extra.get("level").and_then(Value::as_str).filter(|level| !level.is_empty()) {
+        let text = match extra
+            .get("level")
+            .and_then(Value::as_str)
+            .filter(|level| !level.is_empty())
+        {
             Some(level) => format!("{text} [{level}]"),
             None => text,
         };
@@ -6834,15 +7485,41 @@ impl<'a> Evaluation<'a> {
             if signer.is_empty() {
                 return Ok(None);
             }
-            if !self.applies(&extra.get("when").and_then(Value::as_array).map(|list| {
-                list.iter().filter_map(Value::as_str).map(String::from).collect::<Vec<_>>()
-            }).unwrap_or_default()) {
-                return Ok(Some(result(item_id, &text, "project", "skip", "no matching change", "")));
+            if !self.applies(
+                &extra
+                    .get("when")
+                    .and_then(Value::as_array)
+                    .map(|list| {
+                        list.iter()
+                            .filter_map(Value::as_str)
+                            .map(String::from)
+                            .collect::<Vec<_>>()
+                    })
+                    .unwrap_or_default(),
+            ) {
+                return Ok(Some(result(
+                    item_id,
+                    &text,
+                    "project",
+                    "skip",
+                    "no matching change",
+                    "",
+                )));
             }
             let state = project_sign_state(task, item_id, extra);
-            let (status, detail) = project_signed_verdict(item_id, &signer, &state, task.project_signs.get(item_id), None);
+            let (status, detail) = project_signed_verdict(
+                item_id,
+                &signer,
+                &state,
+                task.project_signs.get(item_id),
+                None,
+            );
             let verdict = result(item_id, &text, "project", status, &detail, "");
-            return Ok(Some(with_signoff(verdict, &signer, task.project_signs.get(item_id))));
+            return Ok(Some(with_signoff(
+                verdict,
+                &signer,
+                task.project_signs.get(item_id),
+            )));
         }
         let when: Vec<String> = extra
             .get("when")
@@ -6885,7 +7562,10 @@ impl<'a> Evaluation<'a> {
                     pairs
                         .iter()
                         .map(|(key, value)| {
-                            let value = value.as_str().map(str::to_string).unwrap_or_else(|| value.to_string());
+                            let value = value
+                                .as_str()
+                                .map(str::to_string)
+                                .unwrap_or_else(|| value.to_string());
                             (key.clone(), value)
                         })
                         .collect()
@@ -6894,23 +7574,63 @@ impl<'a> Evaluation<'a> {
         };
         let live = extra.get("live").and_then(Value::as_bool).unwrap_or(false);
         let wanted = table("on");
-        let env = extra.get("env").and_then(Value::as_object).cloned().unwrap_or_default();
-        let provider = extra.get("provider").and_then(Value::as_str).unwrap_or("").to_string();
-        let plan = match crate::testbed::stage::Plan::of(extra.as_object().unwrap_or(&serde_json::Map::new())) {
+        let env = extra
+            .get("env")
+            .and_then(Value::as_object)
+            .cloned()
+            .unwrap_or_default();
+        let provider = extra
+            .get("provider")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string();
+        let plan = match crate::testbed::stage::Plan::of(
+            extra.as_object().unwrap_or(&serde_json::Map::new()),
+        ) {
             Ok(plan) => plan,
             Err(error) => {
-                return Ok(Some(result(item_id, &text, "project", "fail", &error.message, "")));
+                return Ok(Some(result(
+                    item_id,
+                    &text,
+                    "project",
+                    "fail",
+                    &error.message,
+                    "",
+                )));
             }
         };
-        let verdict = if !env.is_empty() || !provider.is_empty() || !wanted.is_empty() || !plan.is_empty() {
-            let mut whole = env.clone();
-            for (key, value) in &wanted {
-                whole.entry(key.clone()).or_insert_with(|| Value::String(value.clone()));
-            }
-            self.command_env(project, item_id, &text, &command, Some(minutes), &whole, &table("read"), &provider, live, &plan)?
-        } else {
-            self.command(project, item_id, &text, "project", &command, Some(minutes), live, false)?
-        };
+        let verdict =
+            if !env.is_empty() || !provider.is_empty() || !wanted.is_empty() || !plan.is_empty() {
+                let mut whole = env.clone();
+                for (key, value) in &wanted {
+                    whole
+                        .entry(key.clone())
+                        .or_insert_with(|| Value::String(value.clone()));
+                }
+                self.command_env(
+                    project,
+                    item_id,
+                    &text,
+                    &command,
+                    Some(minutes),
+                    &whole,
+                    &table("read"),
+                    &provider,
+                    live,
+                    &plan,
+                )?
+            } else {
+                self.command(
+                    project,
+                    item_id,
+                    &text,
+                    "project",
+                    &command,
+                    Some(minutes),
+                    live,
+                    false,
+                )?
+            };
         if signer.is_empty() {
             return Ok(Some(verdict));
         }
@@ -6918,18 +7638,35 @@ impl<'a> Evaluation<'a> {
         if verdict.status == "pass" {
             let state = project_sign_state(task, item_id, extra);
             if state != SignState::Valid {
-                let (status, detail) = project_signed_verdict(item_id, &signer, &state, task.project_signs.get(item_id), Some(&verdict.detail));
+                let (status, detail) = project_signed_verdict(
+                    item_id,
+                    &signer,
+                    &state,
+                    task.project_signs.get(item_id),
+                    Some(&verdict.detail),
+                );
                 verdict.status = status.to_string();
                 verdict.detail = detail;
                 verdict.evidence.clear();
             }
         }
-        Ok(Some(with_signoff(verdict, &signer, task.project_signs.get(item_id))))
+        Ok(Some(with_signoff(
+            verdict,
+            &signer,
+            task.project_signs.get(item_id),
+        )))
     }
 
     /// A project check beyond the least this change owes (`further = true`), while there is time for it. What
     /// passed on this tree stands; the rest is `not-run`, with the reason, and is no gap.
-    fn further_item(&mut self, project: &Project, tasked: &Task, item_id: &str, extra: &Value, default_minutes: f64) -> Result<Option<ItemResult>> {
+    fn further_item(
+        &mut self,
+        project: &Project,
+        tasked: &Task,
+        item_id: &str,
+        extra: &Value,
+        default_minutes: f64,
+    ) -> Result<Option<ItemResult>> {
         let state = crate::clock::status(Some(crate::route::times_of(self.task)), None)?;
         let limits = crate::clock::limits_in(Some(project), state.mode);
         let spent = further_spent(&self.state_dir, &self.task.id);
@@ -6952,7 +7689,12 @@ impl<'a> Evaluation<'a> {
                 state.mode,
                 crate::clock::shown(further_spent(&state_dir, &task))
             );
-            Ok(Some(ItemResult { status: NOT_RUN.to_string(), detail, evidence: evidence.to_string(), ..known.clone() }))
+            Ok(Some(ItemResult {
+                status: NOT_RUN.to_string(),
+                detail,
+                evidence: evidence.to_string(),
+                ..known.clone()
+            }))
         };
         if left <= chrono::TimeDelta::zero() {
             return left_out("no time is left for it".to_string(), "");
@@ -6962,12 +7704,26 @@ impl<'a> Evaluation<'a> {
         }
         let began = std::time::Instant::now();
         let minutes = left.num_seconds() as f64 / 60.0;
-        let outcome = self.project_item(project, tasked, item_id, extra, default_minutes, Some(minutes))?;
+        let outcome = self.project_item(
+            project,
+            tasked,
+            item_id,
+            extra,
+            default_minutes,
+            Some(minutes),
+        )?;
         let took = began.elapsed().as_secs_f64();
         further_took(&self.state_dir, &self.task.id, took)?;
         match outcome {
-            Some(outcome) if outcome.status == "fail" && took >= left.num_seconds() as f64 && outcome.detail.starts_with("timed out") => {
-                left_out(format!("stopped after {}", crate::clock::shown(left)), &outcome.evidence)
+            Some(outcome)
+                if outcome.status == "fail"
+                    && took >= left.num_seconds() as f64
+                    && outcome.detail.starts_with("timed out") =>
+            {
+                left_out(
+                    format!("stopped after {}", crate::clock::shown(left)),
+                    &outcome.evidence,
+                )
             }
             outcome => Ok(outcome),
         }
@@ -7017,9 +7773,14 @@ pub fn changed_files(root: &Path, task: &Task) -> Result<Option<Vec<String>>> {
 fn unanswered(project: &Project, task: &Task) -> Result<Vec<Value>> {
     let mut found = auth::unanswered_for(Some(project))?;
     if !task.moves.is_empty() {
-        let known: HashSet<String> = found.iter().map(|request| request["id"].to_string()).collect();
+        let known: HashSet<String> = found
+            .iter()
+            .map(|request| request["id"].to_string())
+            .collect();
         let mut own = auth::unanswered(None)?;
-        own.retain(|request| request["task"] == task.id && !known.contains(&request["id"].to_string()));
+        own.retain(|request| {
+            request["task"] == task.id && !known.contains(&request["id"].to_string())
+        });
         found.extend(own);
     }
     Ok(found)
@@ -7031,13 +7792,17 @@ fn unanswered(project: &Project, task: &Task) -> Result<Vec<Value>> {
 fn unheard(project: &Project, task: &Task, session: &str) -> Vec<inbox::Message> {
     let mut found = inbox::untriaged(project, session_non_empty(session));
     let moved_by = task.moves.iter().map(|one| one.session.as_str());
-    let own: HashSet<String> =
-        moved_by.chain([session]).filter(|name| !name.is_empty()).map(normalize_session).collect();
+    let own: HashSet<String> = moved_by
+        .chain([session])
+        .filter(|name| !name.is_empty())
+        .map(normalize_session)
+        .collect();
     for one in task.moves.iter().filter(|one| one.was.root != task.root) {
         let there = inbox::untriaged(&Project::new(Path::new(&one.was.root)), None);
         for message in there {
             let nobodys = own.is_empty() || message.session.is_empty();
-            let holds = own.contains(&normalize_session(&message.session)) || nobodys && message.at <= one.at;
+            let holds = own.contains(&normalize_session(&message.session))
+                || nobodys && message.at <= one.at;
             if holds && !found.iter().any(|known| known.id == message.id) {
                 found.push(message);
             }
@@ -7073,14 +7838,26 @@ fn committed_result(id: &str, text: &str, repo: &Path) -> ItemResult {
 
 fn committed_paths(id: &str, text: &str, paths: Option<&[String]>) -> ItemResult {
     let Some(stray) = paths else {
-        return result(id, text, "generic", "fail", "cannot read git status (run `git status`)", "");
+        return result(
+            id,
+            text,
+            "generic",
+            "fail",
+            "cannot read git status (run `git status`)",
+            "",
+        );
     };
     if stray.is_empty() {
         return result(id, text, "generic", "pass", "", "");
     }
     let shown = format!(
         "{}{}",
-        stray.iter().take(5).map(|p| crate::task_scope::safe_path(p)).collect::<Vec<_>>().join(", "),
+        stray
+            .iter()
+            .take(5)
+            .map(|p| crate::task_scope::safe_path(p))
+            .collect::<Vec<_>>()
+            .join(", "),
         if stray.len() > 5 {
             format!(" (+{} more)", stray.len() - 5)
         } else {
@@ -7106,13 +7883,20 @@ fn delivery_status(ok: bool, code: &str) -> &'static str {
 }
 
 fn explain_verification(
-    ev: &Evaluation<'_>, item: &mut ItemResult, prior: usize,
-    scope: &crate::task_scope::Scope, rel: &str, source: &str, paths: &[String],
+    ev: &Evaluation<'_>,
+    item: &mut ItemResult,
+    prior: usize,
+    scope: &crate::task_scope::Scope,
+    rel: &str,
+    source: &str,
+    paths: &[String],
 ) {
     let ran = &ev.invocations[prior..];
     if let [one] = ran {
-        item.rest.insert("elapsed_ms".into(), one["elapsed_ms"].clone());
-        item.rest.insert("invocation_id".into(), one["invocation_id"].clone());
+        item.rest
+            .insert("elapsed_ms".into(), one["elapsed_ms"].clone());
+        item.rest
+            .insert("invocation_id".into(), one["invocation_id"].clone());
     } else if !ran.is_empty() {
         item.rest.insert("invocations".into(), json!(ran));
     }
@@ -7120,7 +7904,10 @@ fn explain_verification(
         "skip" => "verification_not_applicable",
         "pass" if ran.is_empty() => "verification_cached",
         "pass" => "verification_passed",
-        _ if ran.iter().any(|x| matches!(x["exit"].as_i64(), Some(126 | 127))) => {
+        _ if ran
+            .iter()
+            .any(|x| matches!(x["exit"].as_i64(), Some(126 | 127))) =>
+        {
             item.detail = "Verification could not run (exit 126 or 127). Check the executable, permissions and dependencies.".into();
             "verification_environment"
         }
@@ -7130,15 +7917,20 @@ fn explain_verification(
                 detail = detail.replace(&ev.task.root, ".");
             }
             let detail = crate::sessions::redact::redact(&detail).0;
-            item.detail = format!("{} Check the failing command and its recorded output.",
-                crate::summary::redact(&detail));
+            item.detail = format!(
+                "{} Check the failing command and its recorded output.",
+                crate::summary::redact(&detail)
+            );
             "verification_failed"
         }
         // Keep the precise sealed-record failure, including the evidence id.
         // A different repository dropping its receipt does not invalidate this one.
-        _ if !ev.run && ev.dropped.values().any(|why| item.detail.contains(why)) => "verification_stale",
+        _ if !ev.run && ev.dropped.values().any(|why| item.detail.contains(why)) => {
+            "verification_stale"
+        }
         _ if !ev.run && ev.cache.values().any(|hit| hit["item"] == item.id) => {
-            item.detail = "Previous evidence does not cover the current inputs. Rerun verification.".into();
+            item.detail =
+                "Previous evidence does not cover the current inputs. Rerun verification.".into();
             "verification_stale"
         }
         _ if !ev.run => "verification_not_run",
@@ -7182,7 +7974,8 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
     } else if !session.is_empty() {
         normalize_session(&session)
     } else {
-        std::env::var("CODEX_THREAD_ID").ok()
+        std::env::var("CODEX_THREAD_ID")
+            .ok()
             .map(|s| normalize_session(&s))
             .filter(|id| !crate::hooks::session_identity(&project, id).0.is_empty())
             .unwrap_or_default()
@@ -7211,7 +8004,14 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
     }
 
     if let Some(reason) = crate::plan::problem(task) {
-        results.push(result("plan", "Current plan has an independent review", "generic", "fail", &reason, ""));
+        results.push(result(
+            "plan",
+            "Current plan has an independent review",
+            "generic",
+            "fail",
+            &reason,
+            "",
+        ));
     }
 
     // Unlike pending messages, accepted obligations follow their task across sessions.
@@ -7346,9 +8146,10 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
     if !disabled.iter().any(|id| id == crate::loosened::ITEM) {
         if let Some(found) = crate::loosened::found(root, task)? {
             let (status, detail) = match &task.checks_review {
-                Some(looked) if looked.digest == found.digest => {
-                    ("pass", format!("attested: {}", util::one_line(&looked.evidence, 200)))
-                }
+                Some(looked) if looked.digest == found.digest => (
+                    "pass",
+                    format!("attested: {}", util::one_line(&looked.evidence, 200)),
+                ),
                 _ => ("fail", found.ask()),
             };
             results.push(result(
@@ -7405,26 +8206,53 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
         let files = crate::core::touched(task);
         if !files.is_empty() {
             let (status, detail) = crate::chain::judge(task, &files);
-            results.push(result(crate::chain::ITEM, crate::chain::TEXT, "generic", status, &detail, ""));
+            results.push(result(
+                crate::chain::ITEM,
+                crate::chain::TEXT,
+                "generic",
+                status,
+                &detail,
+                "",
+            ));
         }
     }
 
     // A root cause that is stated is one that was confirmed (M7).
     if !disabled.contains(&crate::hypotheses::ITEM.to_string()) {
         if let Some((status, detail)) = crate::hypotheses::judge(task) {
-            results.push(result(crate::hypotheses::ITEM, crate::hypotheses::TEXT, "generic", status, &detail, ""));
+            results.push(result(
+                crate::hypotheses::ITEM,
+                crate::hypotheses::TEXT,
+                "generic",
+                status,
+                &detail,
+                "",
+            ));
         }
     }
 
     // Something left for later is paid back when the code says so (M10).
     if let Some((paid, detail)) = crate::debt::judge(task) {
-        results.push(result(crate::debt::ITEM, crate::debt::TEXT, "generic", if paid { "pass" } else { "fail" }, &detail, ""));
+        results.push(result(
+            crate::debt::ITEM,
+            crate::debt::TEXT,
+            "generic",
+            if paid { "pass" } else { "fail" },
+            &detail,
+            "",
+        ));
     }
 
     // The basics this layer, this change or this incident asks for.
     let changed = ev.changed();
     let others = all_tasks().unwrap_or_default();
-    results.extend(crate::fundamentals::results(task, &changed, &others, &cfg.core.path, crate::position::current()));
+    results.extend(crate::fundamentals::results(
+        task,
+        &changed,
+        &others,
+        &cfg.core.path,
+        crate::position::current(),
+    ));
     // From here on a check may wait for its turn, run, and write to any of the repositories.
     let _reading = (!run).then_some(reading);
 
@@ -7456,7 +8284,10 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
                 Some(minutes),
             )?);
         }
-        let scope = crate::task_scope::Scope { owner: "none", ..Default::default() };
+        let scope = crate::task_scope::Scope {
+            owner: "none",
+            ..Default::default()
+        };
         let gate = results.last_mut().expect("one gate outside Git");
         explain_verification(&ev, gate, 0, &scope, "", "project_default", &[]);
         for id in ["committed", "pushed"] {
@@ -7471,7 +8302,17 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
                 ("skip", "no_remote", "no git remote")
             };
             let mut item = result(id, text_of(id), "generic", state, detail, "");
-            scope.annotate(&mut item, "", reason, if required { "git_delivery" } else { "project_default" }, &[]);
+            scope.annotate(
+                &mut item,
+                "",
+                reason,
+                if required {
+                    "git_delivery"
+                } else {
+                    "project_default"
+                },
+                &[],
+            );
             results.push(item);
         }
     }
@@ -7486,8 +8327,14 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
         let scope = &repo.scope;
         let base = task.baselines.iter().find(|b| b.path == repo.rel);
         if scope.blocked {
-            let mut issue = result(&format!("ownership{suffix}"), "The task change can be attributed",
-                "generic", "fail", &scope.problem(), "");
+            let mut issue = result(
+                &format!("ownership{suffix}"),
+                "The task change can be attributed",
+                "generic",
+                "fail",
+                &scope.problem(),
+                "",
+            );
             let conflicts = scope.conflicts.iter().cloned().collect::<Vec<_>>();
             scope.annotate(&mut issue, &repo.rel, scope.reason, "baseline", &conflicts);
             results.push(issue);
@@ -7496,10 +8343,17 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
             if !scope.blocked {
                 let mut untouched = result(
                     &format!("untouched{}", suffix),
-                    "The repository is untouched since the task began", "generic", "pass", "", "",
+                    "The repository is untouched since the task began",
+                    "generic",
+                    "pass",
+                    "",
+                    "",
                 );
                 if !scope.excluded.is_empty() {
-                    untouched.text = format!("No task changes. {} unrelated path(s) left in place", scope.excluded.len());
+                    untouched.text = format!(
+                        "No task changes. {} unrelated path(s) left in place",
+                        scope.excluded.len()
+                    );
                 } else if scope.owner == "upstream" {
                     untouched.text = "Only a remote fast-forward. No task changes".to_string();
                 }
@@ -7514,7 +8368,11 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
         });
         let paths = dirty.as_deref().unwrap_or_default();
         let delivery = crate::task_delivery::check(&repo.path, base, task, paths);
-        let source = if delivery.source.is_empty() { "project_default" } else { &delivery.source };
+        let source = if delivery.source.is_empty() {
+            "project_default"
+        } else {
+            &delivery.source
+        };
         let repo_project = Project::new(&repo.path);
         let minutes = repo_project
             .config()
@@ -7546,21 +8404,34 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
                 .filter(|waiver| waiver.digest.split(' ').any(|digest| digest == risk.digest));
             results.push(match waiver {
                 Some(waiver) => {
-                    let detail = format!("high risk ({}): {} [{}]", risk.why, waiver.why, waiver.by);
+                    let detail =
+                        format!("high risk ({}): {} [{}]", risk.why, waiver.why, waiver.by);
                     result(&id, crate::risk::TEXT, "generic", "waived", &detail, "")
                 }
                 None => {
                     if !risk.test.is_empty() {
                         floors.push((id.clone(), risk.test.clone()));
                     }
-                    ev.checks(&repo_project, &id, crate::risk::TEXT, &risk, "high risk", minutes)?
+                    ev.checks(
+                        &repo_project,
+                        &id,
+                        crate::risk::TEXT,
+                        &risk,
+                        "high risk",
+                        minutes,
+                    )?
                 }
             });
         }
         let commit_id = format!("committed{suffix}");
         let mut committed = committed_paths(&commit_id, text_of("committed"), dirty.as_deref());
-        let mut why = if dirty.is_none() { "status_unreadable" }
-            else if paths.is_empty() { "committed" } else { "commit_missing" };
+        let mut why = if dirty.is_none() {
+            "status_unreadable"
+        } else if paths.is_empty() {
+            "committed"
+        } else {
+            "commit_missing"
+        };
         if let Some((ok, ref code, ref detail)) = delivery.committed {
             if dirty.is_some() {
                 why = code;
@@ -7584,12 +8455,27 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
         } else {
             ("fail", "push_missing".into(), how_to_push(&repo.path))
         };
-        let denied = status == "fail" && auth::requests(Some(&repo_project), &["denied"])?
-            .iter().any(|r| r["task"] == task.id && r["scenario"] == "publish");
+        let denied = status == "fail"
+            && auth::requests(Some(&repo_project), &["denied"])?
+                .iter()
+                .any(|r| r["task"] == task.id && r["scenario"] == "publish");
         let (why, detail) = if denied {
-            ("publication_denied".to_string(), "Publication was declined. Reconcile the delivery requirement with the owner.".to_string())
-        } else { (why, detail) };
-        let mut pushed = result(&format!("pushed{suffix}"), text_of("pushed"), "generic", status, &detail, "");
+            (
+                "publication_denied".to_string(),
+                "Publication was declined. Reconcile the delivery requirement with the owner."
+                    .to_string(),
+            )
+        } else {
+            (why, detail)
+        };
+        let mut pushed = result(
+            &format!("pushed{suffix}"),
+            text_of("pushed"),
+            "generic",
+            status,
+            &detail,
+            "",
+        );
         scope.annotate(&mut pushed, &repo.rel, &why, source, paths);
         results.push(pushed);
     }
@@ -7603,7 +8489,10 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
         let mut held = if moved {
             // In the checkout it came from the project may have had another name.
             let seen = leases::Processes::default();
-            leases::all_leases(None, &task.id)?.into_iter().filter(|lease| leases::alive(lease, &seen)).collect()
+            leases::all_leases(None, &task.id)?
+                .into_iter()
+                .filter(|lease| leases::alive(lease, &seen))
+                .collect()
         } else {
             leases::held_for(&project, &task.id)?
         };
@@ -7641,7 +8530,9 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
     // with a ledger cannot close until every effect is compensated and every claim given back. A ledger
     // that does not read fails, never passes: an empty reading would hide a real order.
     if !disabled.iter().any(|id| id == crate::testbed::ledger::ITEM)
-        && task_dir(&task.id).join(crate::testbed::ledger::FILE).exists()
+        && task_dir(&task.id)
+            .join(crate::testbed::ledger::FILE)
+            .exists()
     {
         let (status, detail) = match crate::testbed::ledger::Ledger::load(&task_dir(&task.id)) {
             Ok(ledger) => {
@@ -7649,7 +8540,14 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
                 if holds.is_empty() {
                     ("pass", String::new())
                 } else {
-                    ("fail", format!("{} — `harness testbed ledger -t {}`", holds.join("; "), task.id))
+                    (
+                        "fail",
+                        format!(
+                            "{} — `harness testbed ledger -t {}`",
+                            holds.join("; "),
+                            task.id
+                        ),
+                    )
                 }
             }
             Err(error) => ("fail", error.to_string()),
@@ -7672,9 +8570,15 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
         .filter(|(id, _)| !disabled.contains(id))
         .collect();
     // At the level a high-risk change is held to, a check is part of the least it owes.
-    let floor = floors.iter().filter_map(|(_, test)| config::test_level(test)).min();
+    let floor = floors
+        .iter()
+        .filter_map(|(_, test)| config::test_level(test))
+        .min();
     let least = |item: &Value| {
-        let level = item.get("level").and_then(Value::as_str).and_then(config::test_level);
+        let level = item
+            .get("level")
+            .and_then(Value::as_str)
+            .and_then(config::test_level);
         item.get("further") != Some(&Value::Bool(true)) || (floor.is_some() && level >= floor)
     };
     let minutes = cfg.gates.timeout_minutes as f64;
@@ -7683,7 +8587,12 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
     }
 
     for (id, test) in &floors {
-        crate::risk::hold_to_level(id, test, terms.get("items").and_then(Value::as_object), &mut results);
+        crate::risk::hold_to_level(
+            id,
+            test,
+            terms.get("items").and_then(Value::as_object),
+            &mut results,
+        );
     }
 
     let moment = util::now();
@@ -7695,7 +8604,9 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
                     results.push(result(&item.id, &item.text, "task", "fail", &reason, ""));
                     continue;
                 }
-                Ok(receipt) if item.signer.is_empty() && item.review.is_none() && item.on.is_empty() => {
+                Ok(receipt)
+                    if item.signer.is_empty() && item.review.is_none() && item.on.is_empty() =>
+                {
                     results.push(result(&item.id, &item.text, "task", "pass", &receipt, ""));
                     continue;
                 }
@@ -7724,7 +8635,14 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
         } else if !item.check.is_empty() {
             let correction = crate::correction::origin(item).is_some();
             if correction && !crate::correction::protects(task, item) {
-                results.push(result(&item.id, &item.text, "task", "skip", "human withdrew this correction", ""));
+                results.push(result(
+                    &item.id,
+                    &item.text,
+                    "task",
+                    "skip",
+                    "human withdrew this correction",
+                    "",
+                ));
             } else if !ev.applies(&item.when) {
                 results.push(result(
                     &item.id,
@@ -7746,11 +8664,24 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
                     false,
                     correction && ev.run,
                 )?;
-                if correction && !ev.run && checked.status == "pass"
-                    && !crate::correction::latest(&project, &task.id, &item.check, &checked.evidence)
+                if correction
+                    && !ev.run
+                    && checked.status == "pass"
+                    && !crate::correction::latest(
+                        &project,
+                        &task.id,
+                        &item.check,
+                        &checked.evidence,
+                    )
                 {
-                    checked = result(&item.id, &item.text, "task", "fail",
-                        "run this task's regression check again", "");
+                    checked = result(
+                        &item.id,
+                        &item.text,
+                        "task",
+                        "fail",
+                        "run this task's regression check again",
+                        "",
+                    );
                 }
                 results.push(checked);
             }
@@ -7764,21 +8695,35 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
         } else if item.status == "attested" {
             let changed = crate::claims::altered(&item.evidence, task);
             let since = changes.get_or_insert_with(|| crate::requirements::changes(task));
-            let (status, detail) = if let Some(change) = crate::requirements::changed_since(&item.at, since) {
+            let (status, detail) = if let Some(change) =
+                crate::requirements::changed_since(&item.at, since)
+            {
                 ("fail", format!("signed off before the requirement changed ({}): look again, then `harness dod attest {}` again", change, item.id))
             } else if let Some(moved) = moved_since_sign_off(item, root) {
                 ("fail", moved)
             } else if let Some(reason) = plan_attestation_problem(task, &item.evidence) {
                 ("fail", reason)
-            } else if !item.on.is_empty() && !crate::claims::not_about(&item.on, &item.evidence, task).is_empty() {
-                ("fail", format!(
-                    "attested, but no cited run is about {}: {}",
-                    wanted_text(&item.on),
-                    crate::claims::not_about(&item.on, &item.evidence, task).join("; ")
-                ))
+            } else if !item.on.is_empty()
+                && !crate::claims::not_about(&item.on, &item.evidence, task).is_empty()
+            {
+                (
+                    "fail",
+                    format!(
+                        "attested, but no cited run is about {}: {}",
+                        wanted_text(&item.on),
+                        crate::claims::not_about(&item.on, &item.evidence, task).join("; ")
+                    ),
+                )
             } else if changed.is_empty() {
-                let on = if item.on.is_empty() { String::new() } else { format!(" (on {})", wanted_text(&item.on)) };
-                ("pass", format!("attested{on}: {}", util::one_line(&item.evidence, 140)))
+                let on = if item.on.is_empty() {
+                    String::new()
+                } else {
+                    format!(" (on {})", wanted_text(&item.on))
+                };
+                (
+                    "pass",
+                    format!("attested{on}: {}", util::one_line(&item.evidence, 140)),
+                )
             } else {
                 ("fail", format!("attested, but it {}", changed.join("; ")))
             };
@@ -7848,14 +8793,21 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
         .chain(std::iter::once(crate::core::ITEM.to_string()))
         .chain(std::iter::once(crate::risk::ITEM.to_string()))
         .chain(std::iter::once(crate::testbed::ledger::ITEM.to_string()))
-        .chain(crate::fundamentals::FUNDAMENTALS.iter().map(|known| known.id.to_string()))
+        .chain(
+            crate::fundamentals::FUNDAMENTALS
+                .iter()
+                .map(|known| known.id.to_string()),
+        )
         .collect();
     results.retain(|item| {
         // A per-repository verdict carries its repository as a suffix: `pushed@api`.
         let base = item.id.split('@').next().unwrap_or(&item.id);
         // A workspace default cannot cancel a child repository's explicit delivery.
         if matches!(base, "committed" | "pushed")
-            && item.rest.get("delivery_source").and_then(Value::as_str)
+            && item
+                .rest
+                .get("delivery_source")
+                .and_then(Value::as_str)
                 .is_some_and(|source| source.starts_with("git_delivery"))
         {
             return true;
@@ -7895,12 +8847,21 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
     for (item_id, extra) in items.iter().filter(|(_, extra)| !least(extra)) {
         results.extend(ev.further_item(&project, task, item_id, extra, minutes)?);
     }
-    if let Some(item) = results.iter_mut().find(|item| item.rest.contains_key("ownership")) {
-        item.rest.insert("acceptance_key".into(), json!(ev.acceptance_key()));
+    if let Some(item) = results
+        .iter_mut()
+        .find(|item| item.rest.contains_key("ownership"))
+    {
+        item.rest
+            .insert("acceptance_key".into(), json!(ev.acceptance_key()));
     }
     ev.finish(root)?;
     propose_lessons(root, &project.id(), task, &results)?;
-    remember(root, task, &results, &with_unseen(ev.full_content(), &ev.unseen))?;
+    remember(
+        root,
+        task,
+        &results,
+        &with_unseen(ev.full_content(), &ev.unseen),
+    )?;
     Ok(results)
 }
 
@@ -7913,7 +8874,11 @@ pub fn high_risk(task: &Task) -> Result<String> {
         .repos
         .iter()
         .filter(|repo| repo.moved)
-        .filter_map(|repo| crate::risk::of(&Project::new(&repo.path), task, || ev.changed_in(&repo.path)))
+        .filter_map(|repo| {
+            crate::risk::of(&Project::new(&repo.path), task, || {
+                ev.changed_in(&repo.path)
+            })
+        })
         .filter(|risk| risk.level == crate::risk::Level::High)
         .map(|risk| risk.digest)
         .collect::<Vec<_>>()
@@ -7941,7 +8906,11 @@ pub fn owners_of<'a>(owners: &'a config::OwnersConfig, path: &str) -> Vec<&'a st
 }
 
 /// The owners touched by a change, and the verdict on its owner map.
-fn owners_result(task: &Task, owners: &config::OwnersConfig, changed: Option<Vec<String>>) -> ItemResult {
+fn owners_result(
+    task: &Task,
+    owners: &config::OwnersConfig,
+    changed: Option<Vec<String>>,
+) -> ItemResult {
     let text = OWNERS_TEXT;
     let Some(changed) = changed else {
         return result(
@@ -7966,7 +8935,11 @@ fn owners_result(task: &Task, owners: &config::OwnersConfig, changed: Option<Vec
         let hit = changed
             .iter()
             .any(|path| owners_of(owners, path).contains(&area.owner.as_str()));
-        if hit && !touched.iter().any(|name| name.eq_ignore_ascii_case(&area.owner)) {
+        if hit
+            && !touched
+                .iter()
+                .any(|name| name.eq_ignore_ascii_case(&area.owner))
+        {
             touched.push(area.owner.as_str());
         }
     }
@@ -7995,12 +8968,22 @@ fn owners_result(task: &Task, owners: &config::OwnersConfig, changed: Option<Vec
     let gaps: Vec<handoff::OwnerMapGap> = handoff::owner_map_gaps(task)
         .into_iter()
         .filter(|gap| {
-            gap.owner.is_empty() || touched.iter().any(|name| name.eq_ignore_ascii_case(&gap.owner))
+            gap.owner.is_empty()
+                || touched
+                    .iter()
+                    .any(|name| name.eq_ignore_ascii_case(&gap.owner))
         })
         .collect();
     let open_cells: Vec<String> = gaps
         .iter()
-        .map(|gap| format!("{} ({}) in row {}", gap.who(), gap.cells.join(", "), gap.row))
+        .map(|gap| {
+            format!(
+                "{} ({}) in row {}",
+                gap.who(),
+                gap.cells.join(", "),
+                gap.row
+            )
+        })
         .collect();
     let open = if open_cells.is_empty() {
         String::new()
@@ -8013,9 +8996,7 @@ fn owners_result(task: &Task, owners: &config::OwnersConfig, changed: Option<Vec
             text,
             "generic",
             "fail",
-            &format!(
-                "{open}. Fill them; what nobody knows yet is `unknown:` and how to find out"
-            ),
+            &format!("{open}. Fill them; what nobody knows yet is `unknown:` and how to find out"),
             "",
         )
     } else if missing.is_empty() {
@@ -8028,7 +9009,11 @@ fn owners_result(task: &Task, owners: &config::OwnersConfig, changed: Option<Vec
             "",
         )
     } else {
-        let also = if open.is_empty() { String::new() } else { format!("; {open}") };
+        let also = if open.is_empty() {
+            String::new()
+        } else {
+            format!("; {open}")
+        };
         result(
             OWNERS_ITEM,
             text,
@@ -8056,18 +9041,29 @@ pub const ESCALATION_ITEM: &str = "escalation";
 fn escalation_result(task: &Task, escalation: &Escalation) -> ItemResult {
     let text = format!(
         "The root cause above {} is escalated ({} {})",
-        layer_code(if task.layer.is_empty() { "task" } else { &task.layer }),
+        layer_code(if task.layer.is_empty() {
+            "task"
+        } else {
+            &task.layer
+        }),
         layer_code(&escalation.layer),
         escalation.layer
     );
-    let current = if task.layer.is_empty() { "task" } else { task.layer.as_str() };
+    let current = if task.layer.is_empty() {
+        "task"
+    } else {
+        task.layer.as_str()
+    };
     if !layer_above(&escalation.layer, current) {
         return result(
             ESCALATION_ITEM,
             &text,
             "generic",
             "pass",
-            &format!("the task was raised to {} — the root cause is within it now", layer_code(current)),
+            &format!(
+                "the task was raised to {} — the root cause is within it now",
+                layer_code(current)
+            ),
             "",
         );
     }
@@ -8138,7 +9134,15 @@ pub fn prove(
     timeout: Option<f64>,
     artifacts: &[&str],
 ) -> Result<evidence::Evidence> {
-    prove_on(project, spec, label, task_id, timeout, artifacts, &BTreeMap::new())
+    prove_on(
+        project,
+        spec,
+        label,
+        task_id,
+        timeout,
+        artifacts,
+        &BTreeMap::new(),
+    )
 }
 
 /// [`prove`] for a run that names what it was about beyond the commit (#236).
@@ -8151,7 +9155,9 @@ pub fn prove_on(
     artifacts: &[&str],
     under_test: &BTreeMap<String, evidence::UnderTest>,
 ) -> Result<evidence::Evidence> {
-    prove_with_output(project, spec, label, task_id, timeout, artifacts, under_test, true)
+    prove_with_output(
+        project, spec, label, task_id, timeout, artifacts, under_test, true,
+    )
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -8169,7 +9175,17 @@ pub(crate) fn prove_with_output(
     let command = gate_for(root).unwrap_or_default();
     if command.is_empty() || evidence::shown_command(spec) != command {
         return evidence::run_recorded_on(
-            project, spec, label, task_id, timeout, artifacts, stream, None, &[], None, under_test,
+            project,
+            spec,
+            label,
+            task_id,
+            timeout,
+            artifacts,
+            stream,
+            None,
+            &[],
+            None,
+            under_test,
         );
     }
     let slot = crate::place_slots::admit(root, &command, task_id)?;
@@ -8199,9 +9215,13 @@ pub(crate) fn prove_with_output(
     if !ev.content.is_empty() && !head.is_empty() {
         let parts = crate::verify_plan::parts(project, &command);
         let mut keys = ev.part_keys(root, &command, &parts).unwrap_or_default();
-        let portable: Vec<_> = parts.iter().zip(&keys).filter_map(|(part, key)| {
-            crate::verify_plan::portable(project, &command, &parts, part, &ev.sealed(key)?)
-        }).collect();
+        let portable: Vec<_> = parts
+            .iter()
+            .zip(&keys)
+            .filter_map(|(part, key)| {
+                crate::verify_plan::portable(project, &command, &parts, part, &ev.sealed(key)?)
+            })
+            .collect();
         keys.push(ev.command_key(&command));
         if meta.exit_code != 0 || meta.timed_out {
             for slot in portable {
@@ -8227,6 +9247,23 @@ pub(crate) fn prove_with_output(
         ev.finish(root)?;
     }
     Ok(meta)
+}
+
+/// Put the selection reason behind a verdict line, for a project that declares parts: one
+/// sentence after the outcome so the reader knows what was run or skipped and why.
+fn say_selection(detail: &mut String, why: &str) {
+    if why.is_empty() || detail.contains(why) {
+        return;
+    }
+    let note = format!("because {why}");
+    if let Some((first, rest)) = detail.split_once('\n') {
+        *detail = format!("{first}; {note}\n{rest}");
+    } else if detail.is_empty() {
+        detail.push_str(&note);
+    } else {
+        detail.push_str("; ");
+        detail.push_str(&note);
+    }
 }
 
 /// A focused development run. Read the accepted partition of the entire tree so
@@ -8269,10 +9306,20 @@ pub(crate) fn check_part(root: &Path, task: Option<&Task>, id: &str) -> Result<I
     };
     let minutes = project.config()?.gates.timeout_minutes as f64;
     let mut outcome = ev.command_with_key(
-        &project, &format!("development:{id}"), "Development check", "generic", &part.run,
-        Some(minutes), part.live, false, selected,
+        &project,
+        &format!("development:{id}"),
+        "Development check",
+        "generic",
+        &part.run,
+        Some(minutes),
+        part.live,
+        false,
+        selected,
     )?;
-    outcome.detail = format!("part {id} only (development): {}", outcome.detail);
+    outcome.detail = format!(
+        "part {id} only (development check, not a verification receipt; `harness verify` is what counts for done): {}",
+        outcome.detail
+    );
     ev.finish(root)?;
     Ok(outcome)
 }
@@ -8325,7 +9372,12 @@ pub fn on_remote(root: &Path, remote: &str, branch: &str, commit: &str) -> bool 
 /// with nothing beside it, verified as it stands, under the accepted contract, with what the branch gained
 /// taken in. `None` when nothing holds this push to that: no verification command is stated, or the branch
 /// has the commit already. git holds the push to a fast-forward, so a branch that moved since is refused there.
-pub fn pushable(directory: &Path, remote: &str, branch: &str, source: &str) -> Result<Option<String>> {
+pub fn pushable(
+    directory: &Path,
+    remote: &str,
+    branch: &str,
+    source: &str,
+) -> Result<Option<String>> {
     let Some(project) = paths::find_project(Some(directory)) else {
         return Ok(None);
     };
@@ -8337,7 +9389,15 @@ pub fn pushable(directory: &Path, remote: &str, branch: &str, source: &str) -> R
     if gate.is_none() && !project.initialized() && contract::dispute(&project).is_empty() {
         return Ok(None);
     }
-    let (code, commit, _) = util::git_ask(root, &["rev-parse", "-q", "--verify", &format!("{source}^{{commit}}")]);
+    let (code, commit, _) = util::git_ask(
+        root,
+        &[
+            "rev-parse",
+            "-q",
+            "--verify",
+            &format!("{source}^{{commit}}"),
+        ],
+    );
     if code != 0 {
         bail!("harness cannot read which commit `{source}` is: write it out");
     }
@@ -8366,22 +9426,39 @@ pub fn pushable(directory: &Path, remote: &str, branch: &str, source: &str) -> R
     {
         bail!("{branch} on {remote} has commits {short} does not: merge {remote}/{branch}, then verify the result");
     }
-    let task = resolve(&focus).ok().filter(|task| !focus.is_empty() && in_checkout(task, root));
+    let task = resolve(&focus)
+        .ok()
+        .filter(|task| !focus.is_empty() && in_checkout(task, root));
     let outcome = gate_verdict(root, task.as_ref(), false, false)?;
     if outcome.status != "pass" {
-        bail!("no verification of {short} passed in {} ({}): run `harness verify` there", root.display(), outcome.detail);
+        bail!(
+            "no verification of {short} passed in {} ({}): run `harness verify` there",
+            root.display(),
+            outcome.detail
+        );
     }
     Ok(Some(commit))
 }
 
 /// The branch of `origin` a project publishes to: the remote's default, else `main` or `master`.
 fn published_branch(root: &Path) -> String {
-    let (code, default, _) = util::git_ask(root, &["symbolic-ref", "--short", "-q", "refs/remotes/origin/HEAD"]);
+    let (code, default, _) = util::git_ask(
+        root,
+        &["symbolic-ref", "--short", "-q", "refs/remotes/origin/HEAD"],
+    );
     if let Some(branch) = default.strip_prefix("origin/").filter(|_| code == 0) {
         return branch.to_string();
     }
-    let master = util::git_ask(root, &["rev-parse", "-q", "--verify", "refs/remotes/origin/master"]).0 == 0;
-    let main = util::git_ask(root, &["rev-parse", "-q", "--verify", "refs/remotes/origin/main"]).0 == 0;
+    let master = util::git_ask(
+        root,
+        &["rev-parse", "-q", "--verify", "refs/remotes/origin/master"],
+    )
+    .0 == 0;
+    let main = util::git_ask(
+        root,
+        &["rev-parse", "-q", "--verify", "refs/remotes/origin/main"],
+    )
+    .0 == 0;
     if master && !main { "master" } else { "main" }.to_string()
 }
 
@@ -8391,11 +9468,16 @@ pub fn push_command(root: &Path) -> Result<String> {
     let branch = published_branch(root);
     let head = util::git_head(root);
     if on_remote(root, "origin", &branch, &head) {
-        bail!("{branch} on origin has {} already: there is nothing to push", util::truncate(&head, 12));
+        bail!(
+            "{branch} on origin has {} already: there is nothing to push",
+            util::truncate(&head, 12)
+        );
     }
     match pushable(root, "origin", &branch, "HEAD")? {
         Some(commit) => Ok(format!("git push origin {commit}:refs/heads/{branch}")),
-        None => bail!("no verification command is stated: set [gates] verify in .harness/project.toml"),
+        None => {
+            bail!("no verification command is stated: set [gates] verify in .harness/project.toml")
+        }
     }
 }
 
@@ -8409,14 +9491,20 @@ fn tree_key(root: &Path, command: &str, tree: &str, terms: &str) -> String {
 /// holds main to `--expected` when it publishes, so nothing slips in after this looked.
 pub fn publishable(publish: &crate::layerfs::Publish) -> Result<crate::layerfs::Publish> {
     let (project, branch) = (&publish.project, &publish.branch);
-    if [project, branch, &publish.at, &publish.expected].iter().any(|word| word.contains(['$', '`'])) {
+    if [project, branch, &publish.at, &publish.expected]
+        .iter()
+        .any(|word| word.contains(['$', '`']))
+    {
         bail!("write the project, the Branch and the Commits out: harness cannot read what the shell fills in");
     }
     let Some(found) = crate::layerfs::candidate(project, branch, &publish.at)? else {
         return Ok(publish.clone());
     };
     if found.commit == found.main {
-        bail!("{} is main's head already: there is nothing to publish", found.commit);
+        bail!(
+            "{} is main's head already: there is nothing to publish",
+            found.commit
+        );
     }
     let root = found.dir();
     let here = Project::new(&root);
@@ -8425,7 +9513,9 @@ pub fn publishable(publish: &crate::layerfs::Publish) -> Result<crate::layerfs::
         bail!("{}", contract::describe(&verdict));
     }
     let Some(command) = stated_gate(&root) else {
-        bail!("{project} says no verification command: set [gates] verify in .harness/project.toml");
+        bail!(
+            "{project} says no verification command: set [gates] verify in .harness/project.toml"
+        );
     };
     let terms = util::digest(&contract::in_force(&here).to_string(), 16);
     let key = tree_key(&root, &command, &found.root, &terms);
@@ -8514,7 +9604,10 @@ fn verify_subject(
     };
     let verdict = contract::review(&project, &task_id, &current_session())?;
     if verdict.get("state").and_then(Value::as_str) != Some("ok") {
-        return Ok((answer("fail", &contract::describe(&verdict), ""), String::new()));
+        return Ok((
+            answer("fail", &contract::describe(&verdict), ""),
+            String::new(),
+        ));
     }
     let Some(command) = stated_gate(&root) else {
         bail!(
@@ -8528,7 +9621,9 @@ fn verify_subject(
     let rest = subject.at_rest()?;
     if !whole {
         if let Some(last) = evidence::passed_for(&project, &key) {
-            let note = rest.map(|why| format!("not in this evidence: {why}")).unwrap_or_default();
+            let note = rest
+                .map(|why| format!("not in this evidence: {why}"))
+                .unwrap_or_default();
             let detail = format!("cached: this tree passed at {}", last.started);
             return Ok((answer("pass", &detail, &last.id), note));
         }
@@ -8554,7 +9649,10 @@ fn verify_subject(
     drop(slot);
     if meta.timed_out {
         let log = Path::new(meta.path.as_deref().unwrap_or_default()).join("output.log");
-        crate::layerfs::stop(workspace, &String::from_utf8_lossy(&fs::read(log).unwrap_or_default()));
+        crate::layerfs::stop(
+            workspace,
+            &String::from_utf8_lossy(&fs::read(log).unwrap_or_default()),
+        );
     }
     if !subject.is_head()? {
         let detail = format!(
@@ -8567,11 +9665,18 @@ fn verify_subject(
     evidence::answers_for(&project, &anywhere, &meta.id)?;
     let tail = meta.tail.clone().unwrap_or_default();
     if meta.exit_code != 0 {
-        let why = if meta.timed_out { "timed out".to_string() } else { format!("exit {}", meta.exit_code) };
+        let why = if meta.timed_out {
+            "timed out".to_string()
+        } else {
+            format!("exit {}", meta.exit_code)
+        };
         let detail = format!("{why} — `{}`\n{tail}", util::one_line(&command, 120));
         return Ok((answer("fail", &detail, &meta.id), String::new()));
     }
-    Ok((answer("pass", &format!("{:.1}s", meta.duration_s), &meta.id), String::new()))
+    Ok((
+        answer("pass", &format!("{:.1}s", meta.duration_s), &meta.id),
+        String::new(),
+    ))
 }
 
 /// A check of the project's or the task's that was red at the last evaluation and is green now is worth a
@@ -8580,11 +9685,24 @@ fn propose_lessons(root: &Path, project: &str, task: &Task, results: &[ItemResul
     let Some(last) = last_verdicts(root, task) else {
         return Ok(());
     };
-    for now in results.iter().filter(|r| r.status == "pass" && !r.evidence.is_empty() && matches!(r.source.as_str(), "task" | "project")) {
-        let failed = last["results"].as_array().into_iter().flatten().find(|was| {
-            was["id"].as_str() == Some(now.id.as_str()) && was["status"] == "fail" && was["evidence"].as_str().is_some_and(|run| !run.is_empty())
-        });
-        let Some(why) = failed.and_then(|was| was["why"].as_str()).filter(|why| !why.is_empty()) else {
+    for now in results.iter().filter(|r| {
+        r.status == "pass"
+            && !r.evidence.is_empty()
+            && matches!(r.source.as_str(), "task" | "project")
+    }) {
+        let failed = last["results"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|was| {
+                was["id"].as_str() == Some(now.id.as_str())
+                    && was["status"] == "fail"
+                    && was["evidence"].as_str().is_some_and(|run| !run.is_empty())
+            });
+        let Some(why) = failed
+            .and_then(|was| was["why"].as_str())
+            .filter(|why| !why.is_empty())
+        else {
             continue;
         };
         let text = format!("\"{}\" failed at first: {why}", now.text);
@@ -8637,7 +9755,9 @@ pub fn last_verdicts(root: &Path, task: &Task) -> Option<Value> {
         return None;
     }
     if let Some(plan) = task.rest.get("plan") {
-        if data["plan_key"] != util::digest(&plan.to_string(), 64) || crate::plan::problem(task).is_some() {
+        if data["plan_key"] != util::digest(&plan.to_string(), 64)
+            || crate::plan::problem(task).is_some()
+        {
             return None;
         }
     }
@@ -8774,7 +9894,9 @@ pub fn close(root: &Path, task: &mut Task, summary: &str, results: &[ItemResult]
     let mut current = Evaluation::new(root, task, false)?;
     if let Some(key) = results.iter().find_map(|r| r.rest.get("acceptance_key")) {
         if key != &json!(current.acceptance_key()) {
-            bail!("Git state or verification inputs changed during acceptance. Check the task again.");
+            bail!(
+                "Git state or verification inputs changed during acceptance. Check the task again."
+            );
         }
     }
     let mut files = current.changed().unwrap_or_default();
@@ -8855,20 +9977,15 @@ pub fn gate_for(root: &Path) -> Result<String> {
     let fallback = legacy_seed(root, "gates.json")?.unwrap_or_else(|| json!({}));
     let entry = json!({"command": command, "why": why, "at": util::iso(util::now())});
     let key = place.clone();
-    util::update_json(
-        &cache_path,
-        fallback,
-        util::DEFAULT_MODE,
-        move |value| {
-            if !value.is_object() {
-                *value = json!({});
-            }
-            if let Some(book) = value.as_object_mut() {
-                book.insert(key, entry);
-            }
-            Ok(())
-        },
-    )?;
+    util::update_json(&cache_path, fallback, util::DEFAULT_MODE, move |value| {
+        if !value.is_object() {
+            *value = json!({});
+        }
+        if let Some(book) = value.as_object_mut() {
+            book.insert(key, entry);
+        }
+        Ok(())
+    })?;
     Ok(command)
 }
 
@@ -9036,12 +10153,17 @@ mod tests {
     #[test]
     fn a_verdict_asks_git_once_and_again_when_it_may_have_waited_for_a_check() {
         let (home, root) = sandbox("task-asks-");
-        add_contract(&root, "\n[risk.low]\npath = [\"docs/**\"]\nrun = \"true\"\n");
+        add_contract(
+            &root,
+            "\n[risk.low]\npath = [\"docs/**\"]\nrun = \"true\"\n",
+        );
         let task = new_task(&root, "Ask once", NewTask::default());
         std::fs::write(root.join("app.txt"), "changed\n").unwrap();
         evaluate(&root, &task, true).unwrap(); // from here on the gate is remembered: nothing runs below
         let repeated = |run| {
-            let mut asked = testutil::asked_of_git(home.env(), &root, || drop(evaluate(&root, &task, run).unwrap()));
+            let mut asked = testutil::asked_of_git(home.env(), &root, || {
+                drop(evaluate(&root, &task, run).unwrap())
+            });
             let all = asked.len();
             asked.sort();
             asked.dedup();
@@ -9056,12 +10178,20 @@ mod tests {
         for held in [false, true] {
             let (_home, root) = sandbox("task-commits-");
             let commits = "it commits :: git -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m x";
-            let task = new_task(&root, "It commits", NewTask { checks: lines(&[commits]), ..NewTask::default() });
+            let task = new_task(
+                &root,
+                "It commits",
+                NewTask {
+                    checks: lines(&[commits]),
+                    ..NewTask::default()
+                },
+            );
             let before = util::git_head(&root);
             let reading = held.then(util::Reading::begin);
             let results = evaluate(&root, &task, true).unwrap();
             drop(reading);
-            let ran = evidence::load(&Project::new(&root), &verdicts(&results, "D1").evidence).unwrap();
+            let ran =
+                evidence::load(&Project::new(&root), &verdicts(&results, "D1").evidence).unwrap();
             assert_ne!(ran.head, before, "with a reading around it: {held}");
             assert_eq!(ran.head, util::git_head(&root));
         }
@@ -9127,7 +10257,8 @@ mod tests {
         first.summary = "Latency budget ruled it out".to_string();
         close(&root, &mut first, "Latency budget ruled it out", &[]).unwrap();
 
-        let parent_handoff = std::fs::read_to_string(handoff::path_for(&load(&parent_id).unwrap())).unwrap();
+        let parent_handoff =
+            std::fs::read_to_string(handoff::path_for(&load(&parent_id).unwrap())).unwrap();
         assert!(parent_handoff.contains("## Inquiry archive"));
         assert!(parent_handoff.contains("Latency budget ruled it out"));
 
@@ -9197,10 +10328,25 @@ mod tests {
         let mut whole = new_task(&root, "Add retry to the payment client", NewTask::default());
         whole.goal = String::new();
         let part = |whole: &mut Task, goal: &str| {
-            fork(whole, &format!("Spike hedging{goal}"), goal, "", None, true, &[], &[], Some(false)).unwrap()
+            fork(
+                whole,
+                &format!("Spike hedging{goal}"),
+                goal,
+                "",
+                None,
+                true,
+                &[],
+                &[],
+                Some(false),
+            )
+            .unwrap()
         };
         save(&mut whole).unwrap();
-        assert_eq!(reason(&whole), "", "nobody said, and the title is not a reason");
+        assert_eq!(
+            reason(&whole),
+            "",
+            "nobody said, and the title is not a reason"
+        );
         let mut child = part(&mut whole, "");
         let grandchild = part(&mut child, "");
         assert_eq!(reason(&child), "", "what it is part of is no reason either");
@@ -9213,16 +10359,41 @@ mod tests {
         whole.why_important = "nobody pays twice".to_string();
         save(&mut whole).unwrap();
         for part in [&child, &grandchild] {
-            assert_eq!(reason(part), "nobody pays twice (part of Add retry to the payment client)");
-            assert_eq!(why_text(part, None), "ordinary work", "the parent explains the work without elevating the part");
+            assert_eq!(
+                reason(part),
+                "nobody pays twice (part of Add retry to the payment client)"
+            );
+            assert_eq!(
+                why_text(part, None),
+                "ordinary work",
+                "the parent explains the work without elevating the part"
+            );
         }
         child.why_urgent = "the demo is at six".to_string();
-        assert_eq!(reason(&child), "the demo is at six", "its own reason comes first");
-        assert_eq!(reason(&part(&mut whole, " try one library in isolation")), "try one library in isolation");
+        assert_eq!(
+            reason(&child),
+            "the demo is at six",
+            "its own reason comes first"
+        );
+        assert_eq!(
+            reason(&part(&mut whole, " try one library in isolation")),
+            "try one library in isolation"
+        );
         // What somebody asks about it afterwards has reasons of its own, and so has what comes out of that.
         whole.state = "done".to_string();
         save(&mut whole).unwrap();
-        let ask = inquire(&mut whole, "Why was the old client kept?", "", "", None, true, &[], &[], Some(false), &[]);
+        let ask = inquire(
+            &mut whole,
+            "Why was the old client kept?",
+            "",
+            "",
+            None,
+            true,
+            &[],
+            &[],
+            Some(false),
+            &[],
+        );
         let mut question = ask.unwrap();
         assert_eq!(reason(&question), "");
         assert_eq!(reason(&part(&mut question, "")), "");
@@ -9232,13 +10403,24 @@ mod tests {
     fn a_goal_is_a_reason_unless_it_only_repeats_the_title() {
         let (_home, root) = sandbox("tasks-goal-");
         let mut task = new_task(&root, "Export the bookings", NewTask::default());
-        for (goal, said) in [("", ""), (" Export  the\nbookings ", ""), ("the auditors come on Monday", "the auditors come on Monday")] {
+        for (goal, said) in [
+            ("", ""),
+            (" Export  the\nbookings ", ""),
+            ("the auditors come on Monday", "the auditors come on Monday"),
+        ] {
             task.goal = goal.to_string();
             assert_eq!(reason(&task), said);
-            assert_eq!(why_text(&task, None).contains("no reason given for the task goal"), said.is_empty(), "{goal:?}");
+            assert_eq!(
+                why_text(&task, None).contains("no reason given for the task goal"),
+                said.is_empty(),
+                "{goal:?}"
+            );
         }
         task.urgent = Some(true);
-        assert!(why_text(&task, None).contains("no reason given for urgent"), "a goal does not say what cannot wait");
+        assert!(
+            why_text(&task, None).contains("no reason given for urgent"),
+            "a goal does not say what cannot wait"
+        );
     }
 
     #[test]
@@ -9581,10 +10763,7 @@ mod tests {
         let first = new_task(&root, "Add retry to the payment client", NewTask::default());
         let second = new_task(&root, "Add retry to the payment client", NewTask::default());
         let chinese = new_task(&root, "给支付客户端加重试", NewTask::default());
-        assert_eq!(
-            first.id,
-            "T-demo-20260301-add-retry-to-the-payment-client"
-        );
+        assert_eq!(first.id, "T-demo-20260301-add-retry-to-the-payment-client");
         assert_ne!(
             first.id, second.id,
             "the same title twice must not overwrite the first task"
@@ -9651,10 +10830,30 @@ mod tests {
         commit(&root);
         let project = Project::new(&root);
         let (request, _) = auth::file_request(
-            Some(&project), "publish", "origin/main", "publish the change",
-            "", "", "declared", &task.id, "", "", "", "",
-        ).unwrap();
-        auth::decide(request["id"].as_str().unwrap(), false, "tty", false, "", false, "").unwrap();
+            Some(&project),
+            "publish",
+            "origin/main",
+            "publish the change",
+            "",
+            "",
+            "declared",
+            &task.id,
+            "",
+            "",
+            "",
+            "",
+        )
+        .unwrap();
+        auth::decide(
+            request["id"].as_str().unwrap(),
+            false,
+            "tty",
+            false,
+            "",
+            false,
+            "",
+        )
+        .unwrap();
         let check = evaluate(&root, &task, false).unwrap();
         let pushed = verdicts(&check, "pushed");
         assert_eq!(pushed.status, "fail");
@@ -9685,15 +10884,24 @@ mod tests {
         };
         let bad = render("broken");
         assert_eq!(verdicts(&bad, "verify").status, "fail");
-        assert_eq!(verdicts(&bad, "committed").rest["reason"], "patch_delivered");
+        assert_eq!(
+            verdicts(&bad, "committed").rest["reason"],
+            "patch_delivered"
+        );
         let good = render("ready");
         assert_eq!(verdicts(&good, "verify").status, "pass");
         assert_eq!(verdicts(&good, "committed").status, "skip");
         assert_eq!(verdicts(&good, "pushed").status, "skip");
-        assert!(pushable(&root, "origin", "main", "HEAD").unwrap_err().message.contains("app.txt"));
+        assert!(pushable(&root, "origin", "main", "HEAD")
+            .unwrap_err()
+            .message
+            .contains("app.txt"));
         fs::write(&patch, "stale").unwrap();
         let stale = evaluate(&root, &task, false).unwrap();
-        assert_eq!(verdicts(&stale, "committed").rest["reason"], "patch_mismatch");
+        assert_eq!(
+            verdicts(&stale, "committed").rest["reason"],
+            "patch_mismatch"
+        );
     }
 
     #[test]
@@ -9701,8 +10909,11 @@ mod tests {
         let (home, _repo) = sandbox("task-two-terms-");
         let workspace = home.dir.path().join("workspace");
         let local = repo(&home, "workspace/local", "[git_delivery]\nmode='commit'\n");
-        let remote = repo(&home, "workspace/remote",
-            "[git_delivery]\nmode='branch'\nremote='origin'\nbranch='work'\n");
+        let remote = repo(
+            &home,
+            "workspace/remote",
+            "[git_delivery]\nmode='branch'\nremote='origin'\nbranch='work'\n",
+        );
         contract::accept(&Project::new(&local), "tty").unwrap();
         contract::accept(&Project::new(&remote), "tty").unwrap();
         let task = new_task(&workspace, "Two targets", NewTask::default());
@@ -9711,8 +10922,14 @@ mod tests {
             commit(path);
         }
         let check = evaluate(&workspace, &task, true).unwrap();
-        assert_eq!(verdicts(&check, "pushed@local").rest["reason"], "local_delivery");
-        assert_eq!(verdicts(&check, "pushed@remote").rest["reason"], "remote_missing");
+        assert_eq!(
+            verdicts(&check, "pushed@local").rest["reason"],
+            "local_delivery"
+        );
+        assert_eq!(
+            verdicts(&check, "pushed@remote").rest["reason"],
+            "remote_missing"
+        );
         assert_eq!(verdicts(&check, "committed@local").status, "pass");
         assert_eq!(verdicts(&check, "pushed@remote").status, "fail");
     }
@@ -9727,11 +10944,26 @@ mod tests {
         assert!(error.message.contains("changed during acceptance"));
         assert_eq!(load(&task.id).unwrap().state, "active");
         fs::write(root.join("app.txt"), "hello\n").unwrap();
-        testutil::git(&root, &["git", "-c", "user.name=test", "-c", "user.email=test@example.org",
-            "commit", "--allow-empty", "-qm", "different commit"]);
+        testutil::git(
+            &root,
+            &[
+                "git",
+                "-c",
+                "user.name=test",
+                "-c",
+                "user.email=test@example.org",
+                "commit",
+                "--allow-empty",
+                "-qm",
+                "different commit",
+            ],
+        );
         assert!(close(&root, &mut task, "Plan prepared", &original).is_err());
         let reread = evaluate(&root, &task, false).unwrap();
-        assert_eq!(verdicts(&reread, "verify").rest["scope_reason"], "head_changed");
+        assert_eq!(
+            verdicts(&reread, "verify").rest["scope_reason"],
+            "head_changed"
+        );
     }
 
     #[test]
@@ -9742,9 +10974,18 @@ mod tests {
         fs::write(root.join("app.txt"), "parent").unwrap();
         fs::write(nested.join("app.txt"), "child").unwrap();
         let check = evaluate(&root, &task, false).unwrap();
-        assert_eq!(verdicts(&check, "committed@").rest["paths"], json!(["app.txt"]));
-        assert_eq!(verdicts(&check, "committed@api").rest["paths"], json!(["app.txt"]));
-        assert_eq!(changed_files(&root, &task).unwrap().unwrap(), ["api/app.txt", "app.txt"]);
+        assert_eq!(
+            verdicts(&check, "committed@").rest["paths"],
+            json!(["app.txt"])
+        );
+        assert_eq!(
+            verdicts(&check, "committed@api").rest["paths"],
+            json!(["app.txt"])
+        );
+        assert_eq!(
+            changed_files(&root, &task).unwrap().unwrap(),
+            ["api/app.txt", "app.txt"]
+        );
     }
 
     #[test]
@@ -9755,11 +10996,16 @@ mod tests {
         let task = new_task(&root, "Plan", NewTask::default());
         let nested = repo(&home, "workspace/api", "");
         let check = evaluate(&root, &task, false).unwrap();
-        assert!(verdicts(&check, "committed@api").detail.contains("appeared"));
+        assert!(verdicts(&check, "committed@api")
+            .detail
+            .contains("appeared"));
         let next = new_task(&root, "Review", NewTask::default());
         fs::rename(&nested, home.dir.path().join("elsewhere")).unwrap();
         let gone = evaluate(&root, &next, false).unwrap();
-        assert_eq!(verdicts(&gone, "ownership@api").rest["reason"], "repository_missing");
+        assert_eq!(
+            verdicts(&gone, "ownership@api").rest["reason"],
+            "repository_missing"
+        );
     }
 
     #[test]
@@ -9770,32 +11016,49 @@ mod tests {
         home.set_more("HARNESS_SESSION", "reader-b");
         let reader_id = new_task(&root, "Plan", NewTask::default()).id;
         home.set_more("HARNESS_SESSION", "writer-a");
-        let writer = new_task(&root, "Draft notes", NewTask {
-            focus: Some(true),
-            ..NewTask::default()
-        });
+        let writer = new_task(
+            &root,
+            "Draft notes",
+            NewTask {
+                focus: Some(true),
+                ..NewTask::default()
+            },
+        );
         let reader = load(&reader_id).unwrap();
         assert_eq!(reader.session, "reader-b");
         assert_eq!(writer.session, "writer-a");
         let input = json!({"content":"new draft"});
         let event = || crate::task_writes::Edit {
-            task: &writer, session: &writer.session, cwd: &root, id: "one",
-            tool: "Write", path: "notes.md", input: &input,
+            task: &writer,
+            session: &writer.session,
+            cwd: &root,
+            id: "one",
+            tool: "Write",
+            path: "notes.md",
+            input: &input,
         };
         let check = || evaluate(&root, &reader, false).unwrap();
         assert_ne!(writer.session, reader.session);
         crate::task_writes::observe(event(), true).expect("record pre-image");
         fs::write(root.join("notes.md"), "new draft").unwrap();
-        assert_eq!(verdicts(&check(), "ownership").rest["reason"], "ownership_unknown");
+        assert_eq!(
+            verdicts(&check(), "ownership").rest["reason"],
+            "ownership_unknown"
+        );
         crate::task_writes::observe(event(), false).expect("verify edit result");
         let other = check();
         assert_eq!(verdicts(&other, "untouched").rest["ownership"], "other");
-        assert!(!other.iter().any(|r| r.id == "committed" || r.id == "verify"));
+        assert!(!other
+            .iter()
+            .any(|r| r.id == "committed" || r.id == "verify"));
         let own = evaluate(&root, &writer, false).unwrap();
         assert_eq!(verdicts(&own, "committed").status, "fail");
         fs::write(root.join("notes.md"), "different").unwrap();
         assert_eq!(verdicts(&check(), "ownership").status, "fail");
-        assert_eq!(fs::read_to_string(root.join("notes.md")).unwrap(), "different");
+        assert_eq!(
+            fs::read_to_string(root.join("notes.md")).unwrap(),
+            "different"
+        );
     }
 
     #[test]
@@ -9805,17 +11068,25 @@ mod tests {
         fs::write(root.join("src/auth.rs"), "inherited").unwrap();
         let task = new_task(&root, "Read only", NewTask::default());
         let check = |run| evaluate(&root, &task, run).unwrap();
-        assert!(!check(true).iter().any(|v| v.id == "reviewed" || v.id == "verify"));
+        assert!(!check(true)
+            .iter()
+            .any(|v| v.id == "reviewed" || v.id == "verify"));
         fs::write(root.join("notes.md"), "mine").unwrap();
         assert_eq!(changed_files(&root, &task).unwrap().unwrap(), ["notes.md"]);
-        assert_eq!(crate::own_change::pieces(&root, &task)[0].only, ["notes.md"]);
+        assert_eq!(
+            crate::own_change::pieces(&root, &task)[0].only,
+            ["notes.md"]
+        );
         let checked = check(true);
         assert_eq!(verdicts(&checked, "verify").status, "pass");
         assert!(!checked.iter().any(|r| r.id == "reviewed"));
         fs::write(root.join("src/auth.rs"), "changed by someone").unwrap();
         let stale = check(false);
         assert_eq!(verdicts(&stale, "ownership").status, "fail");
-        assert_eq!(verdicts(&stale, "verify").rest["reason"], "verification_stale");
+        assert_eq!(
+            verdicts(&stale, "verify").rest["reason"],
+            "verification_stale"
+        );
         assert_eq!(verdicts(&stale, "reviewed").status, "fail");
     }
 
@@ -9826,8 +11097,19 @@ mod tests {
         let task = new_task(&root, "Write notes", NewTask::default());
         fs::write(root.join("notes.md"), "mine").unwrap();
         testutil::git(&root, &["git", "add", "notes.md"]);
-        testutil::git(&root, &["git", "-c", "user.name=test", "-c", "user.email=test@example.org",
-            "commit", "-qm", "notes"]);
+        testutil::git(
+            &root,
+            &[
+                "git",
+                "-c",
+                "user.name=test",
+                "-c",
+                "user.email=test@example.org",
+                "commit",
+                "-qm",
+                "notes",
+            ],
+        );
         let check = evaluate(&root, &task, true).unwrap();
         assert_eq!(verdicts(&check, "committed").status, "pass");
         assert_eq!(changed_files(&root, &task).unwrap().unwrap(), ["notes.md"]);
@@ -10128,7 +11410,12 @@ mod tests {
         );
         // A class with its fact is stored lowercased and flattened to one line.
         assert_eq!(
-            normalize_severity(&ladder, "Incident", "500s since 09:00\n  4 days behind prod").unwrap(),
+            normalize_severity(
+                &ladder,
+                "Incident",
+                "500s since 09:00\n  4 days behind prod"
+            )
+            .unwrap(),
             (
                 "incident".to_string(),
                 "500s since 09:00 4 days behind prod".to_string()
@@ -10137,7 +11424,11 @@ mod tests {
         // A class the ladder does not list is refused, naming every allowed class.
         for unknown in ["critical", "P0", "sev1", "security"] {
             let error = normalize_severity(&ladder, unknown, "a fact").unwrap_err();
-            assert!(error.message.contains("unknown severity"), "{}", error.message);
+            assert!(
+                error.message.contains("unknown severity"),
+                "{}",
+                error.message
+            );
             for class in &ladder {
                 assert!(error.message.contains(class.as_str()), "{}", error.message);
             }
@@ -10178,7 +11469,14 @@ mod tests {
         let error = revise_severity(&ladder, "", "", Some("incident"), None).unwrap_err();
         assert!(error.message.contains("needs a fact"), "{}", error.message);
         assert_eq!(
-            revise_severity(&ladder, "", "", Some("incident"), Some("the API returns 500")).unwrap(),
+            revise_severity(
+                &ladder,
+                "",
+                "",
+                Some("incident"),
+                Some("the API returns 500")
+            )
+            .unwrap(),
             ("incident".to_string(), "the API returns 500".to_string())
         );
         // Moving from one class above the lowest to another needs a fact; the old one does not carry.
@@ -10193,21 +11491,42 @@ mod tests {
         assert!(error.message.contains("needs a fact"), "{}", error.message);
         // Re-stating the same class keeps the recorded fact when no new one is given.
         assert_eq!(
-            revise_severity(&ladder, "incident", "the API returns 500", Some("incident"), None)
-                .unwrap(),
+            revise_severity(
+                &ladder,
+                "incident",
+                "the API returns 500",
+                Some("incident"),
+                None
+            )
+            .unwrap(),
             ("incident".to_string(), "the API returns 500".to_string())
         );
         // Lowering to the lowest class drops the old fact (it described a higher class's claim).
         assert_eq!(
-            revise_severity(&ladder, "incident", "the API returns 500", Some("hygiene"), None)
-                .unwrap(),
+            revise_severity(
+                &ladder,
+                "incident",
+                "the API returns 500",
+                Some("hygiene"),
+                None
+            )
+            .unwrap(),
             ("hygiene".to_string(), String::new())
         );
         // Changing only the fact on a task above the lowest is accepted, and an empty fact is refused.
         assert_eq!(
-            revise_severity(&ladder, "exposure", "old", None, Some("one secret in git history"))
-                .unwrap(),
-            ("exposure".to_string(), "one secret in git history".to_string())
+            revise_severity(
+                &ladder,
+                "exposure",
+                "old",
+                None,
+                Some("one secret in git history")
+            )
+            .unwrap(),
+            (
+                "exposure".to_string(),
+                "one secret in git history".to_string()
+            )
         );
         assert!(revise_severity(&ladder, "exposure", "old", None, Some("   ")).is_err());
         // A fact with no class stated is refused: say which class the fact supports.
@@ -10237,7 +11556,10 @@ mod tests {
             "severity incident",
             &[
                 ("severity", Value::String("incident".to_string())),
-                ("severity_evidence", Value::String("known default JWT secret".to_string())),
+                (
+                    "severity_evidence",
+                    Value::String("known default JWT secret".to_string()),
+                ),
             ],
         )
         .unwrap();
@@ -10246,7 +11568,10 @@ mod tests {
         assert_eq!(record.severity_evidence, "known default JWT secret");
         let raw = std::fs::read_to_string(task_dir(&task.id).join(TASK_FILE)).unwrap();
         assert!(raw.contains("\"severity\": \"incident\""), "{raw}");
-        assert!(raw.contains("\"severity_evidence\": \"known default JWT secret\""), "{raw}");
+        assert!(
+            raw.contains("\"severity_evidence\": \"known default JWT secret\""),
+            "{raw}"
+        );
         // An old record written before severity existed (no severity keys at all) still loads.
         let mut old: Value = serde_json::from_str(&raw).unwrap();
         old.as_object_mut().unwrap().remove("severity");
@@ -10304,14 +11629,29 @@ mod tests {
             "evidenced incident must sort before ordinary hygiene"
         );
         // Within the same class the quadrant and deadline still decide.
-        let exposure = make("Exposed secret", "exposure", "default secret in prod", false);
+        let exposure = make(
+            "Exposed secret",
+            "exposure",
+            "default secret in prod",
+            false,
+        );
         let gate = make("Secret scan green", "gate", "", false);
-        let mut all = vec![hygiene.clone(), gate.clone(), exposure.clone(), incident.clone()];
+        let mut all = vec![
+            hygiene.clone(),
+            gate.clone(),
+            exposure.clone(),
+            incident.clone(),
+        ];
         all.sort_by_key(|task| sort_key(task, None));
         let titles: Vec<&str> = all.iter().map(|task| task.title.as_str()).collect();
         assert_eq!(
             titles,
-            vec!["Prod down", "Exposed secret", "Secret scan green", "Tidy docs"]
+            vec![
+                "Prod down",
+                "Exposed secret",
+                "Secret scan green",
+                "Tidy docs"
+            ]
         );
         // A task with no severity sits with the lowest class (here, after the higher classes and
         // level with `hygiene`, then ordered by quadrant, deadline, age and id).
@@ -10330,14 +11670,8 @@ mod tests {
         .unwrap();
         config::forget();
         assert_eq!(ladder_of(&incident), vec!["blocker", "minor"]);
-        assert_eq!(
-            severity_rank("blocker", &ladder_of(&incident)),
-            0
-        );
-        assert_eq!(
-            severity_rank("minor", &ladder_of(&incident)),
-            1
-        );
+        assert_eq!(severity_rank("blocker", &ladder_of(&incident)), 0);
+        assert_eq!(severity_rank("minor", &ladder_of(&incident)), 1);
         at(&mut home, "");
     }
 
@@ -10391,7 +11725,10 @@ mod tests {
             "severity incident",
             &[
                 ("severity", Value::String("incident".to_string())),
-                ("severity_evidence", Value::String("500s for 4 days".to_string())),
+                (
+                    "severity_evidence",
+                    Value::String("500s for 4 days".to_string()),
+                ),
             ],
         )
         .unwrap();
@@ -10449,14 +11786,24 @@ mod tests {
             "severity exposure",
             &[
                 ("severity", Value::String("exposure".to_string())),
-                ("severity_evidence", Value::String("known default JWT secret".to_string())),
+                (
+                    "severity_evidence",
+                    Value::String("known default JWT secret".to_string()),
+                ),
             ],
         )
         .unwrap();
         let tried = vec!["checked the repository's encrypted secrets store".to_string()];
         // Without --tried, without --why-human: refused, naming the flag and the class.
-        let error = block_with_evidence(&mut task, "need the gate", "the release key", "", &[], "only the release owner has it")
-            .unwrap_err();
+        let error = block_with_evidence(
+            &mut task,
+            "need the gate",
+            "the release key",
+            "",
+            &[],
+            "only the release owner has it",
+        )
+        .unwrap_err();
         assert!(
             error.message.contains("--tried")
                 && error.message.contains("hygiene")
@@ -10465,8 +11812,15 @@ mod tests {
             error.message
         );
         assert_eq!(task.state, "active", "a refused block changes nothing");
-        let error = block_with_evidence(&mut task, "need the gate", "the release key", "", &tried, "")
-            .unwrap_err();
+        let error = block_with_evidence(
+            &mut task,
+            "need the gate",
+            "the release key",
+            "",
+            &tried,
+            "",
+        )
+        .unwrap_err();
         assert!(
             error.message.contains("--why-human") && error.message.contains("hygiene"),
             "{}",
@@ -10505,7 +11859,10 @@ mod tests {
         .unwrap();
         let blocked = load(&task.id).unwrap().blocked.unwrap();
         assert_eq!(blocked.tried, tried);
-        assert_eq!(blocked.why_human, "only the release owner can approve the prod key");
+        assert_eq!(
+            blocked.why_human,
+            "only the release owner can approve the prod key"
+        );
         assert_eq!(blocked.recommend, "rotate through staging");
         // At the lowest class, or with no severity, the old call needs neither.
         for class in ["hygiene", ""] {
@@ -10516,10 +11873,18 @@ mod tests {
                 &[("severity", Value::String(class.to_string()))],
             )
             .unwrap();
-            block(&mut plain, "The vendor console wants a login", "the vendor login").unwrap();
+            block(
+                &mut plain,
+                "The vendor console wants a login",
+                "the vendor login",
+            )
+            .unwrap();
             let record = load(&plain.id).unwrap();
             let blocked = record.blocked.unwrap();
-            assert!(blocked.tried.is_empty() && blocked.why_human.is_empty(), "{class}");
+            assert!(
+                blocked.tried.is_empty() && blocked.why_human.is_empty(),
+                "{class}"
+            );
             assert_eq!(record.state, "blocked");
         }
         // Neither new key is written when empty: old records and hygiene blocks keep their shape.
@@ -10872,7 +12237,8 @@ mod tests {
         let open = verdicts(&evaluate(&root, &task, true).unwrap(), "D1").clone();
         assert_eq!(open.status, "fail");
         assert!(
-            open.detail.contains("waiting on Li, the SRE owner to sign it off")
+            open.detail
+                .contains("waiting on Li, the SRE owner to sign it off")
                 && !open.detail.contains("harness dod attest"),
             "an open signed item says whom it waits on, not to run the command that is refused: {}",
             open.detail
@@ -10882,22 +12248,47 @@ mod tests {
         home.set_more("HARNESS_DELEGATED", "1");
         let refused = dod_attest(&mut task, "D1", "SRE owner Li reviewed it in a meeting")
             .expect_err("an agent cannot sign in the owner's place");
-        assert_eq!(refused.exit_code, crate::util::EXIT_DENY, "{}", refused.message);
-        for expected in ["Li, the SRE owner", "agent session cannot attest it", "[auth] channels"] {
+        assert_eq!(
+            refused.exit_code,
+            crate::util::EXIT_DENY,
+            "{}",
+            refused.message
+        );
+        for expected in [
+            "Li, the SRE owner",
+            "agent session cannot attest it",
+            "[auth] channels",
+        ] {
             assert!(refused.message.contains(expected), "{}", refused.message);
         }
-        assert_eq!(load(&task.id).unwrap().dod[0].status, "open", "nothing was recorded");
+        assert_eq!(
+            load(&task.id).unwrap().dod[0].status,
+            "open",
+            "nothing was recorded"
+        );
 
         // Nor by closing it another way: both of these would satisfy `harness done` as surely.
-        let waived = dod_waive(&mut task, "D1", "the owner is on leave").expect_err("not an agent's to waive");
-        assert!(waived.message.contains("waive it in their place"), "{}", waived.message);
-        let removed = dod_remove(&mut task, "D1", "out of scope now").expect_err("not an agent's to remove");
+        let waived = dod_waive(&mut task, "D1", "the owner is on leave")
+            .expect_err("not an agent's to waive");
         assert!(
-            removed.message.contains("take it off the list in their place"),
+            waived.message.contains("waive it in their place"),
+            "{}",
+            waived.message
+        );
+        let removed =
+            dod_remove(&mut task, "D1", "out of scope now").expect_err("not an agent's to remove");
+        assert!(
+            removed
+                .message
+                .contains("take it off the list in their place"),
             "{}",
             removed.message
         );
-        assert_eq!(load(&task.id).unwrap().dod.len(), 1, "the item is still on the list");
+        assert_eq!(
+            load(&task.id).unwrap().dod.len(),
+            1,
+            "the item is still on the list"
+        );
 
         // A shell an agent started is the agent too, terminal or not.
         home.set_more("HARNESS_DELEGATED", "");
@@ -10916,10 +12307,17 @@ mod tests {
         let sign = signed.signed.as_ref().expect("a sign-off was recorded");
         assert_eq!(sign.signer, "Li, the SRE owner");
         assert_eq!(sign.channel, "channel:review-room");
-        assert_eq!(sign.by, UNVERIFIED, "a bridge carries no name of its own: it is not guessed at");
+        assert_eq!(
+            sign.by, UNVERIFIED,
+            "a bridge carries no name of its own: it is not guessed at"
+        );
         assert!(!sign.at.is_empty() && !sign.head.is_empty(), "{sign:?}");
         assert_eq!(
-            verdicts(&evaluate(&root, &load(&task.id).unwrap(), true).unwrap(), "D1").status,
+            verdicts(
+                &evaluate(&root, &load(&task.id).unwrap(), true).unwrap(),
+                "D1"
+            )
+            .status,
             "pass"
         );
     }
@@ -10942,19 +12340,31 @@ mod tests {
     fn a_sign_off_does_not_carry_over_to_work_the_signer_has_not_seen() {
         let (mut home, root) = sandbox("tasks-signer-stale-");
         let mut task = new_task(&root, "Raise the rate limit", NewTask::default());
-        dod_add_on(&mut task, "Report reviewed by the SRE owner", "", &[], &[], "the SRE owner").unwrap();
+        dod_add_on(
+            &mut task,
+            "Report reviewed by the SRE owner",
+            "",
+            &[],
+            &[],
+            "the SRE owner",
+        )
+        .unwrap();
         home.set_more("HARNESS_HUMAN_CHANNEL", "review-room");
         engineer_toml("\n[auth]\nchannels = [\"review-room\"]\n");
         dod_attest(&mut task, "D1", "read the report").unwrap();
         let task = load(&task.id).unwrap();
-        assert_eq!(verdicts(&evaluate(&root, &task, true).unwrap(), "D1").status, "pass");
+        assert_eq!(
+            verdicts(&evaluate(&root, &task, true).unwrap(), "D1").status,
+            "pass"
+        );
 
         std::fs::write(root.join("app.txt"), "changed\n").unwrap();
         commit(&root);
         let after = verdicts(&evaluate(&root, &task, true).unwrap(), "D1").clone();
         assert_eq!(after.status, "fail");
         assert!(
-            after.detail.contains("the SRE owner signed it off on") && after.detail.contains("look again"),
+            after.detail.contains("the SRE owner signed it off on")
+                && after.detail.contains("look again"),
             "{}",
             after.detail
         );
@@ -10978,12 +12388,21 @@ mod tests {
         let mut task = new_task(
             &root,
             "Add retry",
-            NewTask { dod: lines(&["Idempotency reviewed", "Rollback rehearsed"]), ..NewTask::default() },
+            NewTask {
+                dod: lines(&["Idempotency reviewed", "Rollback rehearsed"]),
+                ..NewTask::default()
+            },
         );
         home.set_more("HARNESS_DELEGATED", "1");
         dod_attest(&mut task, "D1", "client sends an idempotency key").unwrap();
-        assert_eq!(verdicts(&evaluate(&root, &task, true).unwrap(), "D1").status, "pass");
-        assert!(load(&task.id).unwrap().dod[0].signed.is_none(), "no sign-off record is invented");
+        assert_eq!(
+            verdicts(&evaluate(&root, &task, true).unwrap(), "D1").status,
+            "pass"
+        );
+        assert!(
+            load(&task.id).unwrap().dod[0].signed.is_none(),
+            "no sign-off record is invented"
+        );
         dod_waive(&mut task, "D2", "the rollback is a follow-up").unwrap();
         dod_remove(&mut task, "D2", "covered by the follow-up").unwrap();
     }
@@ -10994,11 +12413,29 @@ mod tests {
     fn an_item_someone_signs_off_takes_no_command_and_no_run_condition() {
         let (_home, root) = sandbox("tasks-signer-add-");
         let mut task = new_task(&root, "Raise the rate limit", NewTask::default());
-        let with_check = dod_add_on(&mut task, "Reviewed", "test -f report.pdf", &[], &[], "the SRE owner")
-            .expect_err("a command would close it without them");
-        assert!(with_check.message.contains("drop --check"), "{}", with_check.message);
-        let with_on = dod_add_on(&mut task, "Reviewed", "", &[], &["env=staging".to_string()], "the SRE owner")
-            .expect_err("a run would close it without them");
+        let with_check = dod_add_on(
+            &mut task,
+            "Reviewed",
+            "test -f report.pdf",
+            &[],
+            &[],
+            "the SRE owner",
+        )
+        .expect_err("a command would close it without them");
+        assert!(
+            with_check.message.contains("drop --check"),
+            "{}",
+            with_check.message
+        );
+        let with_on = dod_add_on(
+            &mut task,
+            "Reviewed",
+            "",
+            &[],
+            &["env=staging".to_string()],
+            "the SRE owner",
+        )
+        .expect_err("a run would close it without them");
         assert!(with_on.message.contains("drop --on"), "{}", with_on.message);
         assert!(task.dod.is_empty(), "neither item was written");
     }
@@ -11012,7 +12449,10 @@ mod tests {
         let mut task = new_task(
             &root,
             "Ship the report",
-            NewTask { dod: lines(&["Report reviewed by the SRE owner"]), ..NewTask::default() },
+            NewTask {
+                dod: lines(&["Report reviewed by the SRE owner"]),
+                ..NewTask::default()
+            },
         );
         task.dod[0].signer = "the SRE owner".to_string();
         save(&mut task).unwrap();
@@ -11024,10 +12464,16 @@ mod tests {
         let digest = reviewed.review.as_ref().unwrap().digest.clone();
         attest_review(&mut task, "D1", "read the report", &digest).unwrap();
         let signed = load(&task.id).unwrap();
-        let sign = signed.dod[0].signed.as_ref().expect("a sign-off was recorded");
+        let sign = signed.dod[0]
+            .signed
+            .as_ref()
+            .expect("a sign-off was recorded");
         assert!(!sign.digest.is_empty() && !sign.text.is_empty(), "{sign:?}");
         assert_eq!(sign.review, digest);
-        assert_eq!(verdicts(&evaluate(&root, &signed, false).unwrap(), "D1").status, "pass");
+        assert_eq!(
+            verdicts(&evaluate(&root, &signed, false).unwrap(), "D1").status,
+            "pass"
+        );
 
         // Editing the reviewed file invalidates the sign-off, without any commit.
         std::fs::write(root.join("report.md"), "second draft\n").unwrap();
@@ -11056,7 +12502,10 @@ mod tests {
         let mut task = new_task(
             &root,
             "Sign the draft",
-            NewTask { dod: lines(&["Draft approved by legal"]), ..NewTask::default() },
+            NewTask {
+                dod: lines(&["Draft approved by legal"]),
+                ..NewTask::default()
+            },
         );
         task.dod[0].signer = "Legal".to_string();
         task.root = "/nonexistent-outside-git".to_string();
@@ -11076,9 +12525,15 @@ mod tests {
         };
         task.dod[0].signed = Some(sign);
         task.dod[0].status = "attested".to_string();
-        assert_eq!(task_sign_state(&task.dod[0], Path::new(&task.root)), SignState::Valid);
+        assert_eq!(
+            task_sign_state(&task.dod[0], Path::new(&task.root)),
+            SignState::Valid
+        );
         task.dod[0].text = "Draft approved by legal, and by the CFO".to_string();
-        assert!(matches!(task_sign_state(&task.dod[0], Path::new(&task.root)), SignState::Invalid(_)));
+        assert!(matches!(
+            task_sign_state(&task.dod[0], Path::new(&task.root)),
+            SignState::Invalid(_)
+        ));
     }
 
     /// A project `[[dod.item]]` with a `signer` and no `run` is closed only by that signer's
@@ -11092,19 +12547,42 @@ mod tests {
         )
         .unwrap();
         commit(&root);
-        let mut task = new_task(&root, "Ship the report", NewTask { dod: lines(&["Report written"]), ..NewTask::default() });
+        let mut task = new_task(
+            &root,
+            "Ship the report",
+            NewTask {
+                dod: lines(&["Report written"]),
+                ..NewTask::default()
+            },
+        );
         let results = evaluate(&root, &task, true).unwrap();
         let open = verdicts(&results, "sre-accept").clone();
         assert_eq!(open.status, "fail");
-        assert!(open.detail.contains("waiting on the SRE owner to sign it off"), "{}", open.detail);
+        assert!(
+            open.detail
+                .contains("waiting on the SRE owner to sign it off"),
+            "{}",
+            open.detail
+        );
 
         // An agent session cannot sign it (no human channel through `add`'s caller).
         home.set_more("HARNESS_DELEGATED", "1");
-        assert!(auth::human_channel().is_empty(), "an agent session has no human channel");
+        assert!(
+            auth::human_channel().is_empty(),
+            "an agent session has no human channel"
+        );
         home.set_more("HARNESS_DELEGATED", "");
         // The human, through a registered channel, signs it.
-        engineer_toml("\n[auth]\nchannels = [\"review-room\"]\nchannel_identity = { review-room = \"Li\" }\n");
-        let (signer, sign) = project_dod_attest(&mut task, "sre-accept", "read the report", "channel:review-room").unwrap();
+        engineer_toml(
+            "\n[auth]\nchannels = [\"review-room\"]\nchannel_identity = { review-room = \"Li\" }\n",
+        );
+        let (signer, sign) = project_dod_attest(
+            &mut task,
+            "sre-accept",
+            "read the report",
+            "channel:review-room",
+        )
+        .unwrap();
         assert_eq!(signer, "the SRE owner");
         assert_eq!(sign.by, "Li");
         assert_eq!(sign.channel, "channel:review-room");
@@ -11112,13 +12590,30 @@ mod tests {
         let task = load(&task.id).unwrap();
         let passed = verdicts(&evaluate(&root, &task, false).unwrap(), "sre-accept").clone();
         assert_eq!(passed.status, "pass", "{}", passed.detail);
-        assert!(passed.detail.contains("signed off (the SRE owner)"), "{}", passed.detail);
+        assert!(
+            passed.detail.contains("signed off (the SRE owner)"),
+            "{}",
+            passed.detail
+        );
         // `dod check --json` carries the signer and the sign-off on the verdict (#234).
-        assert_eq!(passed.rest.get("signer").and_then(Value::as_str), Some("the SRE owner"));
-        let shown = passed.rest.get("signed").and_then(Value::as_object).expect("signed is on the verdict");
+        assert_eq!(
+            passed.rest.get("signer").and_then(Value::as_str),
+            Some("the SRE owner")
+        );
+        let shown = passed
+            .rest
+            .get("signed")
+            .and_then(Value::as_object)
+            .expect("signed is on the verdict");
         assert_eq!(shown.get("by").and_then(Value::as_str), Some("Li"));
-        assert_eq!(shown.get("channel").and_then(Value::as_str), Some("channel:review-room"));
-        assert!(shown.get("digest").and_then(Value::as_str).is_some_and(|d| !d.is_empty()));
+        assert_eq!(
+            shown.get("channel").and_then(Value::as_str),
+            Some("channel:review-room")
+        );
+        assert!(shown
+            .get("digest")
+            .and_then(Value::as_str)
+            .is_some_and(|d| !d.is_empty()));
 
         // The project item's text changes: the sign-off falls and the item reopens.
         std::fs::write(
@@ -11128,7 +12623,11 @@ mod tests {
         .unwrap();
         let reopened = verdicts(&evaluate(&root, &task, false).unwrap(), "sre-accept").clone();
         assert_eq!(reopened.status, "fail");
-        assert!(reopened.detail.contains("changed since it was signed"), "{}", reopened.detail);
+        assert!(
+            reopened.detail.contains("changed since it was signed"),
+            "{}",
+            reopened.detail
+        );
     }
 
     #[test]
@@ -11178,22 +12677,52 @@ mod tests {
         );
         // The boundary is the ladder's lowest class, the one `normalize_severity` asks no fact for.
         let ladder = ladder_of(&task);
-        assert_eq!(waiver_needs_expiry(&ladder, "hygiene"), None, "the lowest class may stand without a date");
-        assert_eq!(waiver_needs_expiry(&ladder, ""), None, "no class stated, nothing owed by the flag alone");
-        assert_eq!(waiver_needs_expiry(&ladder, "EXPOSURE"), Some("hygiene".to_string()));
+        assert_eq!(
+            waiver_needs_expiry(&ladder, "hygiene"),
+            None,
+            "the lowest class may stand without a date"
+        );
+        assert_eq!(
+            waiver_needs_expiry(&ladder, ""),
+            None,
+            "no class stated, nothing owed by the flag alone"
+        );
+        assert_eq!(
+            waiver_needs_expiry(&ladder, "EXPOSURE"),
+            Some("hygiene".to_string())
+        );
         // A class above it, with no --until: refused, and the refusal names both roads out.
         let refused = dod_waive_with(&mut task, "D1", "the sandbox is down", "", "", "gate", "")
             .unwrap_err()
             .message;
-        for part in ["a `gate` waiver needs --until", "deleted with nobody saying so", "Only `hygiene` may stand", "harness dod rm D1 --why"] {
+        for part in [
+            "a `gate` waiver needs --until",
+            "deleted with nobody saying so",
+            "Only `hygiene` may stand",
+            "harness dod rm D1 --why",
+        ] {
             assert!(refused.contains(part), "no {part:?} in: {refused}");
         }
-        assert_eq!(load(&task.id).unwrap().dod[0].status, "open", "a refused waiver leaves the item open");
+        assert_eq!(
+            load(&task.id).unwrap().dod[0].status,
+            "open",
+            "a refused waiver leaves the item open"
+        );
         // The lowest class still stands on --why alone, and so does a waiver that names no class.
-        dod_waive_with(&mut task, "D1", "cosmetic; the owner accepted it", "", "", "hygiene", "").unwrap();
+        dod_waive_with(
+            &mut task,
+            "D1",
+            "cosmetic; the owner accepted it",
+            "",
+            "",
+            "hygiene",
+            "",
+        )
+        .unwrap();
         dod_waive(&mut task, "D2", "not this week").unwrap();
         // With a date, the same class goes through.
-        let item = dod_waive_with(&mut task, "D1", "the sandbox is down", "2h", "", "gate", "").unwrap();
+        let item =
+            dod_waive_with(&mut task, "D1", "the sandbox is down", "2h", "", "gate", "").unwrap();
         assert_eq!(item.waived_until, "2026-12-18T12:00:00Z");
         at(&mut home, "");
     }
@@ -11214,12 +12743,21 @@ mod tests {
         task.severity_evidence = "the key is in a public commit".to_string();
         save(&mut task).unwrap();
         // Leaving --because out does not buy a waiver without a date: the task's own class answers.
-        let refused = dod_waive(&mut task, "D1", "the sandbox is down").unwrap_err().message;
-        assert!(refused.contains("a `exposure` waiver needs --until"), "{refused}");
+        let refused = dod_waive(&mut task, "D1", "the sandbox is down")
+            .unwrap_err()
+            .message;
+        assert!(
+            refused.contains("a `exposure` waiver needs --until"),
+            "{refused}"
+        );
         // The class is only what decides: a waiver that names none still records none, so the
         // handoff and the brief read for it exactly as they did before.
-        let item = dod_waive_with(&mut task, "D1", "the sandbox is down", "2h", "", "", "").unwrap();
-        assert_eq!(item.waive_because, "", "an inherited class is not written onto the item");
+        let item =
+            dod_waive_with(&mut task, "D1", "the sandbox is down", "2h", "", "", "").unwrap();
+        assert_eq!(
+            item.waive_because, "",
+            "an inherited class is not written onto the item"
+        );
         assert_eq!(item.waived_until, "2026-12-18T12:00:00Z");
         at(&mut home, "");
     }
@@ -11237,12 +12775,33 @@ mod tests {
             },
         );
         dod_waive_with(&mut task, "D1", "the sandbox is down", "2h", "", "gate", "").unwrap();
-        assert!(task.dod[0].waive_renewals.is_empty(), "the first waiver is no renewal");
+        assert!(
+            task.dod[0].waive_renewals.is_empty(),
+            "the first waiver is no renewal"
+        );
         // Pulling the date in is free, and is not a renewal.
-        let earlier = dod_waive_with(&mut task, "D1", "the sandbox is back tomorrow", "1h", "", "gate", "").unwrap();
+        let earlier = dod_waive_with(
+            &mut task,
+            "D1",
+            "the sandbox is back tomorrow",
+            "1h",
+            "",
+            "gate",
+            "",
+        )
+        .unwrap();
         assert!(earlier.waive_renewals.is_empty(), "an earlier date is free");
         // The first renewal needs nobody's word and is recorded with the date it moved from.
-        let once = dod_waive_with(&mut task, "D1", "the sandbox is still down", "5h", "", "gate", "").unwrap();
+        let once = dod_waive_with(
+            &mut task,
+            "D1",
+            "the sandbox is still down",
+            "5h",
+            "",
+            "gate",
+            "",
+        )
+        .unwrap();
         assert_eq!(once.waive_renewals.len(), 1);
         assert_eq!(once.waive_renewals[0].from, "2026-12-18T11:00:00Z");
         assert_eq!(once.waive_renewals[0].to, "2026-12-18T15:00:00Z");
@@ -11252,20 +12811,37 @@ mod tests {
         let refused = dod_waive_with(&mut task, "D1", "still down", "9h", "", "gate", "")
             .unwrap_err()
             .message;
-        for part in ["renewed once already", "from the second time the human decides", "--said M-", "harness dod rm D1 --why"] {
+        for part in [
+            "renewed once already",
+            "from the second time the human decides",
+            "--said M-",
+            "harness dod rm D1 --why",
+        ] {
             assert!(refused.contains(part), "no {part:?} in: {refused}");
         }
         let stored = load(&task.id).unwrap();
-        assert_eq!(stored.dod[0].waived_until, "2026-12-18T15:00:00Z", "a refused renewal leaves the expiry alone");
+        assert_eq!(
+            stored.dod[0].waived_until, "2026-12-18T15:00:00Z",
+            "a refused renewal leaves the expiry alone"
+        );
         assert_eq!(stored.dod[0].waive_renewals.len(), 1);
         // Named, it goes through and is counted.
         let twice = dod_waive_with(&mut task, "D1", "still down", "9h", "", "gate", "M-4").unwrap();
         assert_eq!(twice.waive_renewals.len(), 2);
         assert_eq!(twice.waive_renewals[1].by, "M-4");
         assert_eq!(twice.waived_until, "2026-12-18T19:00:00Z");
-        let note = load(&task.id).unwrap().history.iter().map(|e| e.what.clone()).collect::<Vec<_>>().join(" | ");
+        let note = load(&task.id)
+            .unwrap()
+            .history
+            .iter()
+            .map(|e| e.what.clone())
+            .collect::<Vec<_>>()
+            .join(" | ");
         assert!(note.contains("renewed twice"), "{note}");
-        let last = journal::tail(20, &["dod.waive"], "").last().cloned().expect("a dod.waive line");
+        let last = journal::tail(20, &["dod.waive"], "")
+            .last()
+            .cloned()
+            .expect("a dod.waive line");
         assert_eq!(last["renewals"], 2);
         assert_eq!(last["renewed_from"], "2026-12-18T15:00:00Z");
         assert_eq!(last["by"], "M-4");
@@ -11296,7 +12872,10 @@ mod tests {
         let unknown = dod_waive_with(&mut task, "D1", "x", "2h", "", "urgent", "");
         let message = unknown.unwrap_err().message;
         assert!(message.contains("unknown --because"), "{message}");
-        assert!(message.contains("incident, exposure, gate, hygiene"), "{message}");
+        assert!(
+            message.contains("incident, exposure, gate, hygiene"),
+            "{message}"
+        );
         // A time-bounded waiver stores and shows its expiry, control and class.
         let item = dod_waive_with(
             &mut task,
@@ -11327,7 +12906,11 @@ mod tests {
             "{}",
             verdict.detail
         );
-        assert!(verdict.detail.contains("secret-scan gate blocks plaintext"), "{}", verdict.detail);
+        assert!(
+            verdict.detail.contains("secret-scan gate blocks plaintext"),
+            "{}",
+            verdict.detail
+        );
         let journaled = journal::tail(20, &["dod.waive"], "");
         let last = journaled.last().expect("a dod.waive journal line");
         assert_eq!(last["until"], "2026-12-18T12:00:00Z");
@@ -11374,7 +12957,11 @@ mod tests {
             "compensate: key rotated within 24h",
             "original why: secret-scan gate blocks plaintext",
         ] {
-            assert!(verdict.detail.contains(expected), "{expected} missing: {}", verdict.detail);
+            assert!(
+                verdict.detail.contains(expected),
+                "{expected} missing: {}",
+                verdict.detail
+            );
         }
         assert!(gaps(&after).iter().any(|gap| gap.id == "D1"));
         // The first look leaves exactly one follow-up task, queued — not the focused one.
@@ -11386,16 +12973,26 @@ mod tests {
         assert_eq!(followup.state, "queued");
         assert_eq!(focused_in(&root).unwrap().id, id);
         assert_eq!(followup.dod.len(), 1);
-        assert!(followup.dod[0].text.contains("fixed or the waiver renewed"), "{}", followup.dod[0].text);
+        assert!(
+            followup.dod[0].text.contains("fixed or the waiver renewed"),
+            "{}",
+            followup.dod[0].text
+        );
         let stored = load(&id).unwrap();
         assert_eq!(
-            stored.dod[0].rest.get("waive_followup").and_then(Value::as_str),
+            stored.dod[0]
+                .rest
+                .get("waive_followup")
+                .and_then(Value::as_str),
             Some(followup_id.as_str())
         );
         // A second look — evaluate again, then record again — creates nothing more.
         let _ = evaluate(&root, &stored, true).unwrap();
         let mut again = stored;
-        assert_eq!(record_expired_waivers(&mut again).unwrap(), vec![followup_id.clone()]);
+        assert_eq!(
+            record_expired_waivers(&mut again).unwrap(),
+            vec![followup_id.clone()]
+        );
         let matching = all_tasks()
             .unwrap()
             .into_iter()
@@ -11425,7 +13022,8 @@ mod tests {
         dod_waive(&mut task, "D1", "no load rig this week").unwrap();
         // Strip every new key from the record, as an older binary wrote it.
         let path = task_dir(&task.id).join(TASK_FILE);
-        let mut value: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        let mut value: Value =
+            serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
         for item in value["dod"].as_array_mut().unwrap() {
             let object = item.as_object_mut().unwrap();
             object.remove("waived_until");
@@ -11441,7 +13039,9 @@ mod tests {
         let results = evaluate(&root, &loaded, true).unwrap();
         assert_eq!(verdicts(&results, "D1").status, "waived");
         assert_eq!(verdicts(&results, "D1").detail, "no load rig this week");
-        assert!(record_expired_waivers(&mut loaded.clone()).unwrap().is_empty());
+        assert!(record_expired_waivers(&mut loaded.clone())
+            .unwrap()
+            .is_empty());
         at(&mut home, "");
     }
 
@@ -11598,8 +13198,16 @@ mod tests {
         let results = evaluate(&root, &task, true).unwrap();
         let across = verdicts(&results, OWNERS_ITEM);
         assert_eq!(across.status, "fail", "{}", across.detail);
-        assert!(across.detail.contains("payments, platform"), "{}", across.detail);
-        assert!(across.detail.contains(handoff::OWNER_MAP), "{}", across.detail);
+        assert!(
+            across.detail.contains("payments, platform"),
+            "{}",
+            across.detail
+        );
+        assert!(
+            across.detail.contains(handoff::OWNER_MAP),
+            "{}",
+            across.detail
+        );
         // A map that names only one of the two is not a map of the change.
         handoff::checkpoint(&task, "started").unwrap();
         append_section(
@@ -11619,7 +13227,11 @@ mod tests {
         let results = evaluate(&root, &task, true).unwrap();
         let mapped = verdicts(&results, OWNERS_ITEM);
         assert_eq!(mapped.status, "pass", "{}", mapped.detail);
-        assert!(mapped.detail.contains("owner map names payments, platform"), "{}", mapped.detail);
+        assert!(
+            mapped.detail.contains("owner map names payments, platform"),
+            "{}",
+            mapped.detail
+        );
     }
 
     #[test]
@@ -11628,38 +13240,91 @@ mod tests {
         let root = home.dir.path().join("orders");
         crate::testutil::repository(&root);
         std::fs::create_dir_all(root.join(".harness")).unwrap();
-        std::fs::write(root.join(".harness/project.toml"), "[project]\nid = \"orders\"\n[core]\npath = [\"order/**\"]\n").unwrap();
+        std::fs::write(
+            root.join(".harness/project.toml"),
+            "[project]\nid = \"orders\"\n[core]\npath = [\"order/**\"]\n",
+        )
+        .unwrap();
         let put = |path: &str| {
             std::fs::create_dir_all(root.join(path).parent().unwrap()).unwrap();
             std::fs::write(root.join(path), "x\n").unwrap();
         };
         let task = new_task(&root, "Reserve stock", NewTask::default());
-        let chain = |task: &Task| evaluate(&root, task, true).unwrap().into_iter().find(|item| item.id == crate::chain::ITEM);
+        let chain = |task: &Task| {
+            evaluate(&root, task, true)
+                .unwrap()
+                .into_iter()
+                .find(|item| item.id == crate::chain::ITEM)
+        };
         for beside in ["web/a.ts", "order/README.md", "order/tests/test_create.py"] {
             put(beside);
         }
         assert!(chain(&task).is_none());
         put("order/create.go");
         let none = chain(&task).unwrap();
-        assert!(none.status == "fail" && none.detail.starts_with("order/create.go is on a request path"), "{}", none.detail);
+        assert!(
+            none.status == "fail"
+                && none
+                    .detail
+                    .starts_with("order/create.go is on a request path"),
+            "{}",
+            none.detail
+        );
         handoff::checkpoint(&task, "started").unwrap();
-        append_section(&task, crate::chain::HEADING, "Entry: POST /orders, limit 3 s\n\n\
+        append_section(
+            &task,
+            crate::chain::HEADING,
+            "Entry: POST /orders, limit 3 s\n\n\
              | 1 | api → stock | | strong | 500 ms | 0 | fail | order/create.go:1 |\n\
              | 2 | api → points | | weak | 200 ms | 0 | leave out | order/gone.go |\n\
-             | 3 | api → tax | | weak | 200 ms | 0 | leave out | E-20260101-abcdef |\n");
+             | 3 | api → tax | | weak | 200 ms | 0 | leave out | E-20260101-abcdef |\n",
+        );
         let wrong = chain(&task).unwrap();
         assert_eq!(wrong.status, "fail");
-        assert!(wrong.detail.contains("hop 2 (api → points): order/gone.go is not there"), "{}", wrong.detail);
-        assert!(wrong.detail.contains("hop 3 (api → tax): no run E-20260101-abcdef"), "{}", wrong.detail);
+        assert!(
+            wrong
+                .detail
+                .contains("hop 2 (api → points): order/gone.go is not there"),
+            "{}",
+            wrong.detail
+        );
+        assert!(
+            wrong
+                .detail
+                .contains("hop 3 (api → tax): no run E-20260101-abcdef"),
+            "{}",
+            wrong.detail
+        );
         put("order/gone.go");
         let project = Project::new(&root);
-        let run = |command: &[&str]| evidence::run_recorded(&project, &evidence::CommandSpec::Args(util::strings(command)), "", &task.id, None, &[], false, None).unwrap().id;
+        let run = |command: &[&str]| {
+            evidence::run_recorded(
+                &project,
+                &evidence::CommandSpec::Args(util::strings(command)),
+                "",
+                &task.id,
+                None,
+                &[],
+                false,
+                None,
+            )
+            .unwrap()
+            .id
+        };
         let (real, empty) = (run(&["git", "status"]), run(&["true"]));
         let path = handoff::path_for(&task);
-        let text = std::fs::read_to_string(&path).unwrap().replace("E-20260101-abcdef", &real);
+        let text = std::fs::read_to_string(&path)
+            .unwrap()
+            .replace("E-20260101-abcdef", &real);
         std::fs::write(&path, &text).unwrap();
         let right = chain(&task).unwrap();
-        assert_eq!((right.status.as_str(), right.detail.as_str()), ("pass", "3 hop(s) for order/create.go and 1 more; inferred, no run shows them: 1, 2"));
+        assert_eq!(
+            (right.status.as_str(), right.detail.as_str()),
+            (
+                "pass",
+                "3 hop(s) for order/create.go and 1 more; inferred, no run shows them: 1, 2"
+            )
+        );
         // A run that passes whatever the work is shows no hop.
         std::fs::write(&path, text.replace(&real, &empty)).unwrap();
         assert!(chain(&task).unwrap().detail.ends_with("1, 2, 3"));
@@ -11680,13 +13345,33 @@ mod tests {
         )
         .unwrap();
         let task = new_task(&root, "Report the orders", NewTask::default());
-        let item = |task: &Task, id: &str| evaluate(&root, task, true).unwrap().into_iter().find(|item| item.id == id);
+        let item = |task: &Task, id: &str| {
+            evaluate(&root, task, true)
+                .unwrap()
+                .into_iter()
+                .find(|item| item.id == id)
+        };
         std::fs::create_dir_all(root.join("report")).unwrap();
-        std::fs::write(root.join("report/daily.go"), "func main() { client.New(ctx) }\n").unwrap();
-        let owed = item(&task, crate::chain::ITEM).expect("a chain is owed on a declared request path");
-        assert!(owed.status == "fail" && owed.detail.starts_with("report/daily.go is on a request path"), "{}", owed.detail);
+        std::fs::write(
+            root.join("report/daily.go"),
+            "func main() { client.New(ctx) }\n",
+        )
+        .unwrap();
+        let owed =
+            item(&task, crate::chain::ITEM).expect("a chain is owed on a declared request path");
+        assert!(
+            owed.status == "fail"
+                && owed
+                    .detail
+                    .starts_with("report/daily.go is on a request path"),
+            "{}",
+            owed.detail
+        );
         // The line that would be a dependency on a core path asks nobody here.
-        assert!(item(&task, crate::core::ITEM).is_none(), "a chain-only path put a dependency line to a person");
+        assert!(
+            item(&task, crate::core::ITEM).is_none(),
+            "a chain-only path put a dependency line to a person"
+        );
         handoff::checkpoint(&task, "started").unwrap();
         append_section(
             &task,
@@ -11695,7 +13380,11 @@ mod tests {
         );
         let done = item(&task, crate::chain::ITEM).unwrap();
         assert_eq!(done.status, "pass", "{}", done.detail);
-        assert!(item(&task, crate::core::ITEM).is_none(), "{:?}", item(&task, crate::core::ITEM));
+        assert!(
+            item(&task, crate::core::ITEM).is_none(),
+            "{:?}",
+            item(&task, crate::core::ITEM)
+        );
     }
 
     #[test]
@@ -11703,7 +13392,12 @@ mod tests {
         let (home, _root) = sandbox("tasks-owners-cells-");
         let root = owners_repo(&home, "");
         let task = new_task(&root, "Charge through the platform", NewTask::default());
-        for path in ["payments/charge.go", "infra/queue.go", "web/a.ts", "web/b.ts"] {
+        for path in [
+            "payments/charge.go",
+            "infra/queue.go",
+            "web/a.ts",
+            "web/b.ts",
+        ] {
             std::fs::create_dir_all(root.join(path).parent().unwrap()).unwrap();
             std::fs::write(root.join(path), "x\n").unwrap();
         }
@@ -11714,44 +13408,74 @@ mod tests {
             "| behavior | owner | consumers | decider | evidence |\n|---|---|---|---|---|\n\
              | charge | payments | platform | lead | E-1 |\n| | platform | unknown | lead | |\n",
         );
-        let open = verdicts(&evaluate(&root, &task, true).unwrap(), OWNERS_ITEM).detail.clone();
-        assert!(open.contains("platform (behavior, consumers, evidence)") && !open.contains("payments ("), "{open}");
+        let open = verdicts(&evaluate(&root, &task, true).unwrap(), OWNERS_ITEM)
+            .detail
+            .clone();
+        assert!(
+            open.contains("platform (behavior, consumers, evidence)")
+                && !open.contains("payments ("),
+            "{open}"
+        );
         let text = std::fs::read_to_string(handoff::path_for(&task)).unwrap();
-        let filled = text.replace("| | platform | unknown | lead | |", "| queue | platform | unknown: ask the platform lead | lead | E-2 |");
+        let filled = text.replace(
+            "| | platform | unknown | lead | |",
+            "| queue | platform | unknown: ask the platform lead | lead | E-2 |",
+        );
         std::fs::write(handoff::path_for(&task), filled).unwrap();
         let results = evaluate(&root, &task, true).unwrap();
         let mapped = verdicts(&results, OWNERS_ITEM);
         assert_eq!(mapped.status, "pass", "{}", mapped.detail);
-        assert!(mapped.detail.contains("no area covers"), "{}", mapped.detail);
+        assert!(
+            mapped.detail.contains("no area covers"),
+            "{}",
+            mapped.detail
+        );
     }
 
     #[test]
     fn an_architecture_rule_proves_itself_and_names_the_file() {
         let (home, _root) = sandbox("tasks-rule-");
-        let rule = |bad: &str| format!(
+        let rule = |bad: &str| {
+            format!(
             "\n[[dod.item]]\nid = \"layer\"\ntext = \"No infrastructure in the domain\"\n\
              run = \"test -d {{path}} && ! grep -rn infra {{path}}\"\npath = \"domain\"\nbad = \"{bad}\"\ngood = \"samples/good\"\n\
              when = [\"domain/**\"]\n"
-        );
+        )
+        };
         let root = repo(&home, "root", &rule("samples/bad"));
         for (path, text) in [("samples/bad/a", "infra\n"), ("samples/good/a", "ok\n")] {
             std::fs::create_dir_all(root.join(path).parent().unwrap()).unwrap();
             std::fs::write(root.join(path), text).unwrap();
         }
         let task = new_task(&root, "Domain", NewTask::default());
-        assert_eq!(verdicts(&evaluate(&root, &task, true).unwrap(), "layer").status, "skip");
+        assert_eq!(
+            verdicts(&evaluate(&root, &task, true).unwrap(), "layer").status,
+            "skip"
+        );
         std::fs::create_dir_all(root.join("domain")).unwrap();
         std::fs::write(root.join("domain/order"), "x\nuse infra\n").unwrap();
         let results = evaluate(&root, &task, true).unwrap();
         let broken = verdicts(&results, "layer");
         assert_eq!(broken.status, "fail");
-        assert!(broken.detail.contains("domain/order:2:") && broken.detail.contains("rule layer is broken"), "{}", broken.detail);
+        assert!(
+            broken.detail.contains("domain/order:2:")
+                && broken.detail.contains("rule layer is broken"),
+            "{}",
+            broken.detail
+        );
         std::fs::write(root.join("domain/order"), "x\n").unwrap();
-        assert_eq!(verdicts(&evaluate(&root, &task, true).unwrap(), "layer").status, "pass");
+        assert_eq!(
+            verdicts(&evaluate(&root, &task, true).unwrap(), "layer").status,
+            "pass"
+        );
         // A sample that no longer breaks the rule: the rule says nothing about the code any more.
         std::fs::write(root.join("samples/bad/a"), "ok\n").unwrap();
         let results = evaluate(&root, &task, true).unwrap();
-        assert!(verdicts(&results, "layer").detail.contains("not proven"), "{}", verdicts(&results, "layer").detail);
+        assert!(
+            verdicts(&results, "layer").detail.contains("not proven"),
+            "{}",
+            verdicts(&results, "layer").detail
+        );
     }
 
     #[test]
@@ -11770,7 +13494,11 @@ mod tests {
     #[test]
     fn a_generic_item_switched_off_is_not_among_the_verdicts() {
         let (home, _root) = sandbox("tasks-owners-generic-off-");
-        let root = repo(&home, "root", "\n[dod]\ndisable = [\"pushed\", \"committed\"]\n");
+        let root = repo(
+            &home,
+            "root",
+            "\n[dod]\ndisable = [\"pushed\", \"committed\"]\n",
+        );
         let task = new_task(&root, "Local only", NewTask::default());
         std::fs::write(root.join("app.txt"), "changed\n").unwrap();
         let results = evaluate(&root, &task, true).unwrap();
@@ -11796,7 +13524,11 @@ mod tests {
             }
             None => text.find(handoff::LOG_HEADING).unwrap_or(text.len()),
         };
-        let mut added = if text[..at].ends_with('\n') { String::new() } else { "\n".to_string() };
+        let mut added = if text[..at].ends_with('\n') {
+            String::new()
+        } else {
+            "\n".to_string()
+        };
         if !text.contains(heading) {
             added.push_str(heading);
             added.push('\n');
@@ -11858,12 +13590,24 @@ mod tests {
             board.display()
         );
         let root = repo(&home, "root", &item);
-        let task = new_task(&root, "On the board", NewTask { dod: lines(&["x"]), ..NewTask::default() });
+        let task = new_task(
+            &root,
+            "On the board",
+            NewTask {
+                dod: lines(&["x"]),
+                ..NewTask::default()
+            },
+        );
 
         std::fs::write(&board, "A\n").unwrap();
         let on_a = verdicts(&evaluate(&root, &task, true).unwrap(), "hil").clone();
         assert_eq!(on_a.status, "fail");
-        assert!(on_a.detail.contains("hw=B wanted, found hw=A (read by `cat "), "{}", on_a.detail);
+        assert!(
+            on_a.detail
+                .contains("hw=B wanted, found hw=A (read by `cat "),
+            "{}",
+            on_a.detail
+        );
         assert!(on_a.detail.contains("not run"), "{}", on_a.detail);
         assert_eq!(on_a.evidence, "", "nothing ran, so nothing was recorded");
 
@@ -11883,7 +13627,10 @@ mod tests {
         assert_eq!(again.evidence, on_b.evidence);
         // A changed tree is shown again, on what is plugged in now.
         std::fs::write(root.join("new.txt"), "x\n").unwrap();
-        assert_eq!(verdicts(&evaluate(&root, &task, true).unwrap(), "hil").status, "fail");
+        assert_eq!(
+            verdicts(&evaluate(&root, &task, true).unwrap(), "hil").status,
+            "fail"
+        );
     }
 
     #[test]
@@ -11899,13 +13646,26 @@ mod tests {
             rows.display()
         );
         let root = repo(&home, "root", &item);
-        let task = new_task(&root, "Book", NewTask { dod: lines(&["x"]), ..NewTask::default() });
+        let task = new_task(
+            &root,
+            "Book",
+            NewTask {
+                dod: lines(&["x"]),
+                ..NewTask::default()
+            },
+        );
 
         std::fs::write(&supplier, "real\n").unwrap();
         std::fs::write(&rows, "5\n").unwrap();
         let on_real = verdicts(&evaluate(&root, &task, true).unwrap(), "book").clone();
         assert_eq!(on_real.status, "fail");
-        assert!(on_real.detail.contains("ext.supplier=sandbox wanted, found ext.supplier=real (read by `cat "), "{}", on_real.detail);
+        assert!(
+            on_real
+                .detail
+                .contains("ext.supplier=sandbox wanted, found ext.supplier=real (read by `cat "),
+            "{}",
+            on_real.detail
+        );
         assert!(on_real.detail.contains("not run"), "{}", on_real.detail);
         assert_eq!(on_real.evidence, "");
 
@@ -11918,15 +13678,28 @@ mod tests {
         std::fs::write(&rows, "3\n").unwrap();
         let passed = verdicts(&evaluate(&root, &task, true).unwrap(), "book").clone();
         assert_eq!(passed.status, "pass", "{}", passed.detail);
-        assert!(passed.detail.contains("ext.supplier=sandbox"), "{}", passed.detail);
-        assert!(passed.detail.contains("carry no version"), "{}", passed.detail);
+        assert!(
+            passed.detail.contains("ext.supplier=sandbox"),
+            "{}",
+            passed.detail
+        );
+        assert!(
+            passed.detail.contains("carry no version"),
+            "{}",
+            passed.detail
+        );
         let meta = evidence::load(&Project::new(&root), &passed.evidence).unwrap();
-        let record = meta.testbed.expect("a run on a verifiable environment keeps its record");
+        let record = meta
+            .testbed
+            .expect("a run on a verifiable environment keeps its record");
         assert_eq!(record.fingerprint["ext.supplier"].value, "sandbox");
         assert_eq!(record.fingerprint["ext.supplier"].provider, "local");
         let validation = record.validation.expect("read again after the run");
         assert!(validation.holds());
-        assert_eq!(validation.unversioned, vec!["data.rows".to_string(), "ext.supplier".to_string()]);
+        assert_eq!(
+            validation.unversioned,
+            vec!["data.rows".to_string(), "ext.supplier".to_string()]
+        );
         assert_eq!(meta.under_test["ext.supplier"].source, "read");
 
         let again = verdicts(&evaluate(&root, &task, true).unwrap(), "book").clone();
@@ -11943,13 +13716,27 @@ mod tests {
             flag = flag.display()
         );
         let root = repo(&home, "root", &item);
-        let task = new_task(&root, "Drift", NewTask { dod: lines(&["x"]), ..NewTask::default() });
+        let task = new_task(
+            &root,
+            "Drift",
+            NewTask {
+                dod: lines(&["x"]),
+                ..NewTask::default()
+            },
+        );
         std::fs::write(&flag, "on\n").unwrap();
         let verdict = verdicts(&evaluate(&root, &task, true).unwrap(), "flagged").clone();
         assert_eq!(verdict.status, "fail");
         assert!(verdict.detail.starts_with("void"), "{}", verdict.detail);
-        assert!(verdict.detail.contains("config.flag on → off"), "{}", verdict.detail);
-        assert!(!verdict.evidence.is_empty(), "the run happened and is on the record");
+        assert!(
+            verdict.detail.contains("config.flag on → off"),
+            "{}",
+            verdict.detail
+        );
+        assert!(
+            !verdict.evidence.is_empty(),
+            "the run happened and is on the record"
+        );
     }
 
     #[test]
@@ -11959,17 +13746,35 @@ mod tests {
                     read = { \"client.app\" = \"echo old\" }\n\
                     [dod.item.env]\n\"client.app\" = { one_of = [\"old\", \"new\"] }\n";
         let root = repo(&home, "root", item);
-        let task = new_task(&root, "Matrix", NewTask { dod: lines(&["x"]), ..NewTask::default() });
+        let task = new_task(
+            &root,
+            "Matrix",
+            NewTask {
+                dod: lines(&["x"]),
+                ..NewTask::default()
+            },
+        );
         let verdict = verdicts(&evaluate(&root, &task, true).unwrap(), "clients").clone();
         assert_eq!(verdict.status, "fail");
-        assert!(verdict.detail.contains("(cell client.app=new)"), "{}", verdict.detail);
+        assert!(
+            verdict.detail.contains("(cell client.app=new)"),
+            "{}",
+            verdict.detail
+        );
     }
 
     #[test]
     fn an_environment_spec_that_does_not_parse_fails_the_item_and_says_why() {
         let (home, _root) = sandbox("tasks-item-env-bad-");
         let root = repo(&home, "root", "\n[[dod.item]]\nid = \"bad\"\nrun = \"true\"\n[dod.item.env]\n\"x\" = { nonsense = 1 }\n");
-        let task = new_task(&root, "Bad", NewTask { dod: lines(&["x"]), ..NewTask::default() });
+        let task = new_task(
+            &root,
+            "Bad",
+            NewTask {
+                dod: lines(&["x"]),
+                ..NewTask::default()
+            },
+        );
         let verdict = verdicts(&evaluate(&root, &task, true).unwrap(), "bad").clone();
         assert_eq!(verdict.status, "fail");
         assert!(verdict.detail.starts_with("env: "), "{}", verdict.detail);
@@ -11980,13 +13785,27 @@ mod tests {
         use crate::testbed::{ledger::Ledger, protocol::Effect};
         let (home, _root) = sandbox("tasks-ledger-");
         let root = repo(&home, "root", "");
-        let task = new_task(&root, "Real order", NewTask { dod: lines(&["x"]), ..NewTask::default() });
+        let task = new_task(
+            &root,
+            "Real order",
+            NewTask {
+                dod: lines(&["x"]),
+                ..NewTask::default()
+            },
+        );
         let nothing = evaluate(&root, &task, true).unwrap();
-        assert!(!nothing.iter().any(|item| item.id == "testbed"), "no ledger, no item");
+        assert!(
+            !nothing.iter().any(|item| item.id == "testbed"),
+            "no ledger, no item"
+        );
 
         let dir = task_dir(&task.id);
         let mut ledger = Ledger::default();
-        let effect = Effect { id: "order-42".into(), what: "order 42 placed".into(), kind: "real".into() };
+        let effect = Effect {
+            id: "order-42".into(),
+            what: "order 42 placed".into(),
+            kind: "real".into(),
+        };
         ledger.add_effect("supplier", "", effect, "2026-12-25T00:00:00Z");
         ledger.save(&dir).unwrap();
         let open = verdicts(&evaluate(&root, &task, true).unwrap(), "testbed").clone();
@@ -11995,10 +13814,16 @@ mod tests {
 
         assert!(ledger.compensate("supplier", "order-42", "cancelled"));
         ledger.save(&dir).unwrap();
-        assert_eq!(verdicts(&evaluate(&root, &task, true).unwrap(), "testbed").status, "pass");
+        assert_eq!(
+            verdicts(&evaluate(&root, &task, true).unwrap(), "testbed").status,
+            "pass"
+        );
 
         std::fs::write(dir.join("testbed.json"), "{ not json").unwrap();
-        assert_eq!(verdicts(&evaluate(&root, &task, true).unwrap(), "testbed").status, "fail");
+        assert_eq!(
+            verdicts(&evaluate(&root, &task, true).unwrap(), "testbed").status,
+            "fail"
+        );
     }
 
     #[test]
@@ -12010,14 +13835,29 @@ mod tests {
             "\n[[dod.item]]\nid = \"stated\"\nrun = \"test -d .\"\non = { env = \"staging\" }\n\
              \n[[dod.item]]\nid = \"broken\"\nrun = \"test -d .\"\non = { env = \"staging\" }\nread = { env = \"false\" }\n",
         );
-        let task = new_task(&root, "Unread", NewTask { dod: lines(&["x"]), ..NewTask::default() });
+        let task = new_task(
+            &root,
+            "Unread",
+            NewTask {
+                dod: lines(&["x"]),
+                ..NewTask::default()
+            },
+        );
         let results = evaluate(&root, &task, true).unwrap();
         let stated = verdicts(&results, "stated");
         assert_eq!(stated.status, "fail");
-        assert!(stated.detail.contains("needs read.env"), "{}", stated.detail);
+        assert!(
+            stated.detail.contains("needs read.env"),
+            "{}",
+            stated.detail
+        );
         let broken = verdicts(&results, "broken");
         assert_eq!(broken.status, "fail");
-        assert!(broken.detail.contains("cannot read env: `false` failed"), "{}", broken.detail);
+        assert!(
+            broken.detail.contains("cannot read env: `false` failed"),
+            "{}",
+            broken.detail
+        );
         assert_eq!(broken.evidence, "");
     }
 
@@ -12386,9 +14226,23 @@ mod tests {
         testutil::git(&root, &["git", "switch", "-q", "feat"]);
         testutil::git(
             &root,
-            &["git", "-c", "user.name=test", "-c", "user.email=test@example.invalid", "merge", "-q", "--no-edit", "main"],
+            &[
+                "git",
+                "-c",
+                "user.name=test",
+                "-c",
+                "user.email=test@example.invalid",
+                "merge",
+                "-q",
+                "--no-edit",
+                "main",
+            ],
         );
-        assert_ne!(util::git_head(&root), upstream, "the merge is a commit of its own");
+        assert_ne!(
+            util::git_head(&root),
+            upstream,
+            "the merge is a commit of its own"
+        );
 
         assert_eq!(
             change_base(&root, &task),
@@ -12411,7 +14265,11 @@ mod tests {
         let started = util::git_head(&root);
         std::fs::write(root.join("mine.txt"), "mine\n").unwrap();
         commit(&root);
-        assert_eq!(util::git_base(&root, ""), util::git_head(&root), "the branch point has no distance left");
+        assert_eq!(
+            util::git_base(&root, ""),
+            util::git_head(&root),
+            "the branch point has no distance left"
+        );
         assert_eq!(
             change_base(&root, &task),
             started,
@@ -12821,7 +14679,10 @@ mod tests {
         let _ = std::fs::remove_file(log);
         let outcome = run_verify(root, None, whole).unwrap();
         let ran = std::fs::read_to_string(log).unwrap_or_default();
-        (outcome.status, ran.split_whitespace().collect::<Vec<_>>().join(" "))
+        (
+            outcome.status,
+            ran.split_whitespace().collect::<Vec<_>>().join(" "),
+        )
     }
 
     fn pair(status: &str, ran: &str) -> (String, String) {
@@ -12835,11 +14696,15 @@ mod tests {
         home.set_more("HARNESS_VERIFY_AUDITING", "1");
         fs::write(root.join("a"), "one").unwrap();
         fs::write(root.join("b"), "two").unwrap();
-        fs::write(root.join(".harness/project.toml"), r#"[project]
+        fs::write(
+            root.join(".harness/project.toml"),
+            r#"[project]
 id = "demo"
 [gates]
 verify = "test -s a && test -s b"
-"#).unwrap();
+"#,
+        )
+        .unwrap();
         commit(&root);
         let sibling = linked_worktree(&root, "verify-sibling");
         assert_eq!(run_verify(&root, None, false).unwrap().status, "pass");
@@ -12848,7 +14713,12 @@ verify = "test -s a && test -s b"
         assert_eq!(first.status, "pass");
         assert!(first.detail.contains("shared file-2"), "{}", first.detail);
         let store = crate::verify_share::store(&Project::new(&root));
-        util::write_json(&store.join("audit-generation.json"), &json!({"generation": 1}), 0o600).unwrap();
+        util::write_json(
+            &store.join("audit-generation.json"),
+            &json!({"generation": 1}),
+            0o600,
+        )
+        .unwrap();
         let second = run_verify(&sibling, None, false).unwrap();
         assert!(!second.detail.contains("shared"), "{}", second.detail);
         assert!(!second.detail.contains("cached"), "{}", second.detail);
@@ -12883,7 +14753,9 @@ verify = "test -s a && test -s b"
         task.root = root.to_string_lossy().into_owned();
         let _ = std::fs::remove_file(&log);
         let results = evaluate(&root, &task, true).unwrap();
-        assert!(results.iter().any(|item| item.id == "verify" && item.status == "pass"));
+        assert!(results
+            .iter()
+            .any(|item| item.id == "verify" && item.status == "pass"));
         assert_eq!(std::fs::read_to_string(&log).unwrap().trim(), "docs");
     }
 
@@ -12894,7 +14766,10 @@ verify = "test -s a && test -s b"
         std::fs::write(root.join("app.txt"), "changed\n").unwrap();
         let verify = |run: bool| {
             let results = evaluate(&root, &task, run).unwrap();
-            results.into_iter().find(|item| item.id == "verify").unwrap()
+            results
+                .into_iter()
+                .find(|item| item.id == "verify")
+                .unwrap()
         };
         let first = verify(true);
         assert_eq!(verify(false).status, "pass");
@@ -12906,22 +14781,40 @@ verify = "test -s a && test -s b"
         change(&first.evidence);
         let refused = verify(false);
         assert_eq!(refused.status, "fail");
-        assert!(refused.detail.contains(&first.evidence), "{}", refused.detail);
-        assert!(refused.detail.contains("output.log was changed"), "{}", refused.detail);
+        assert!(
+            refused.detail.contains(&first.evidence),
+            "{}",
+            refused.detail
+        );
+        assert!(
+            refused.detail.contains("output.log was changed"),
+            "{}",
+            refused.detail
+        );
 
         // Allowed to run, it runs again and says why.
         let _ = std::fs::remove_file(&log);
         let again = verify(true);
         assert_eq!(again.status, "pass");
         assert_ne!(again.evidence, first.evidence);
-        assert!(again.detail.contains("output.log was changed"), "{}", again.detail);
+        assert!(
+            again.detail.contains("output.log was changed"),
+            "{}",
+            again.detail
+        );
         assert_eq!(std::fs::read_to_string(&log).unwrap().trim(), "whole");
-        assert!(!verify(false).detail.contains("was changed"), "the new record stands");
+        assert!(
+            !verify(false).detail.contains("was changed"),
+            "the new record stands"
+        );
 
         // The same when the gate goes part by part.
         change(&again.evidence);
         let _ = std::fs::remove_file(&log);
-        assert!(run_verify(&root, None, false).unwrap().detail.contains("output.log was changed"));
+        assert!(run_verify(&root, None, false)
+            .unwrap()
+            .detail
+            .contains("output.log was changed"));
         assert_eq!(std::fs::read_to_string(&log).unwrap().trim(), "whole");
     }
 
@@ -12932,16 +14825,28 @@ verify = "test -s a && test -s b"
         let mut task = new_task(
             &root,
             "Check the exception",
-            NewTask { dod: vec!["the single item is accepted".into()], ..NewTask::default() },
+            NewTask {
+                dod: vec!["the single item is accepted".into()],
+                ..NewTask::default()
+            },
         );
         let run = |task: &Task| {
             evidence::run_recorded(
-                &project, &CommandSpec::Shell("test -f app.txt".into()), "",
-                &task.id, None, &[], false, None,
-            ).unwrap()
+                &project,
+                &CommandSpec::Shell("test -f app.txt".into()),
+                "",
+                &task.id,
+                None,
+                &[],
+                false,
+                None,
+            )
+            .unwrap()
         };
         let verdict = |task: &Task| {
-            verdicts(&evaluate(&root, task, false).unwrap(), "D1").status.clone()
+            verdicts(&evaluate(&root, task, false).unwrap(), "D1")
+                .status
+                .clone()
         };
 
         let before = run(&task);
@@ -12951,7 +14856,8 @@ verify = "test -s a && test -s b"
 
         // Exercise D1's binding in isolation. The separate plan gate still
         // verifies the complete independent receipt and manuscript.
-        task.rest.insert("plan".into(), json!({"rev":"one","generation":1}));
+        task.rest
+            .insert("plan".into(), json!({"rev":"one","generation":1}));
         save(&mut task).unwrap();
         let draft = run(&task);
         assert!(draft.plan_key.is_none());
@@ -12969,9 +14875,15 @@ verify = "test -s a && test -s b"
         assert_eq!(verdict(&task), "pass");
 
         // Even an identical index on a different task cannot lend its runs.
-        let mut other = new_task(&root, "Other check", NewTask {
-            dod: vec!["another condition".into()], focus: Some(false), ..NewTask::default()
-        });
+        let mut other = new_task(
+            &root,
+            "Other check",
+            NewTask {
+                dod: vec!["another condition".into()],
+                focus: Some(false),
+                ..NewTask::default()
+            },
+        );
         other.rest.insert("plan".into(), task.rest["plan"].clone());
         save(&mut other).unwrap();
         let foreign = run(&other);
@@ -12995,9 +14907,20 @@ verify = "test -s a && test -s b"
         let mut task = new_task(
             &root,
             "Look at the page",
-            NewTask { dod: vec!["the page renders".to_string()], ..NewTask::default() },
+            NewTask {
+                dod: vec!["the page renders".to_string()],
+                ..NewTask::default()
+            },
         );
-        let proof = prove(&project, &CommandSpec::Shell("test -d .".into()), "", &task.id, None, &[]).unwrap();
+        let proof = prove(
+            &project,
+            &CommandSpec::Shell("test -d .".into()),
+            "",
+            &task.id,
+            None,
+            &[],
+        )
+        .unwrap();
         dod_attest(&mut task, "D1", &format!("looked at it, {}", proof.id)).unwrap();
         let d1 = |task: &Task| {
             let results = evaluate(&root, task, false).unwrap();
@@ -13027,7 +14950,11 @@ verify = "test -s a && test -s b"
         assert_eq!(verified(&root, &log, false), pair("fail", "docs"));
         assert_eq!(verified(&root, &log, false), pair("fail", "docs"));
         let outcome = run_verify(&root, None, false).unwrap();
-        assert!(outcome.detail.starts_with("part docs: exit 1"), "{}", outcome.detail);
+        assert!(
+            outcome.detail.starts_with("part docs: exit 1"),
+            "{}",
+            outcome.detail
+        );
         std::fs::remove_file(root.join("docs.red")).unwrap();
         assert_eq!(verified(&root, &log, false), pair("pass", "docs"));
     }
@@ -13066,6 +14993,192 @@ verify = "test -s a && test -s b"
         assert_eq!(verified(&root, &log, false), pair("pass", "whole"));
         std::fs::write(root.join("docs/a.md"), "d\n").unwrap();
         assert_eq!(verified(&root, &log, false), pair("pass", "docs"));
+    }
+
+    #[test]
+    fn a_docs_only_change_after_a_trusted_pass_runs_only_the_docs_part_and_says_why() {
+        let (_home, root, log) = sandbox_of_parts("tasks-parts-docs-only-");
+        // Nothing remembered yet: a fresh home has no receipts, so the whole gate runs once.
+        let first = run_verify(&root, None, false).unwrap();
+        assert_eq!(first.status, "pass", "{}", first.detail);
+        assert!(
+            first
+                .detail
+                .contains("no part has passed in this checkout yet"),
+            "{}",
+            first.detail
+        );
+        assert_eq!(std::fs::read_to_string(&log).unwrap().trim(), "whole");
+        // A whole pass with nothing changed is reported as such, and names no part as the reason.
+        let second = run_verify(&root, None, false).unwrap();
+        assert!(second.detail.starts_with("cached"), "{}", second.detail);
+        assert!(
+            second.detail.contains("the whole gate passed on this tree"),
+            "{}",
+            second.detail
+        );
+        // A docs-only change now runs only the docs part, and says which file and why the other stands.
+        std::fs::write(root.join("docs/a.md"), "b\n").unwrap();
+        let _ = std::fs::remove_file(&log);
+        let docs = run_verify(&root, None, false).unwrap();
+        assert_eq!(docs.status, "pass", "{}", docs.detail);
+        assert_eq!(std::fs::read_to_string(&log).unwrap().trim(), "docs");
+        assert!(
+            docs.detail
+                .contains("ran docs; unchanged since they passed: code"),
+            "{}",
+            docs.detail
+        );
+        assert!(
+            docs.detail
+                .contains("because part docs reads docs/a.md, which changed"),
+            "{}",
+            docs.detail
+        );
+        assert!(
+            docs.detail
+                .contains("part code reads none of the changed files, so its pass stands"),
+            "{}",
+            docs.detail
+        );
+    }
+
+    #[test]
+    fn a_fresh_worktree_with_a_docs_change_says_no_part_has_passed_there_yet() {
+        let (_home, root, log) = sandbox_of_parts("tasks-parts-fresh-worktree-");
+        // One whole pass in the home checkout: its receipts are that checkout's own.
+        assert_eq!(verified(&root, &log, false), pair("pass", "whole"));
+        let wt = linked_worktree(&root, "parts-wt");
+        std::fs::write(wt.join("docs/a.md"), "changed in the worktree\n").unwrap();
+        let _ = std::fs::remove_file(&log);
+        let outcome = run_verify(&wt, None, false).unwrap();
+        assert_eq!(outcome.status, "pass", "{}", outcome.detail);
+        assert_eq!(std::fs::read_to_string(&log).unwrap().trim(), "whole");
+        assert!(
+            outcome.detail.contains("because no part has passed in this checkout yet (a fresh worktree starts with no receipts)"),
+            "{}",
+            outcome.detail
+        );
+        // The second pass in the worktree is a receipt of its own: the docs-only change stays scoped.
+        std::fs::write(wt.join("docs/a.md"), "changed again\n").unwrap();
+        let _ = std::fs::remove_file(&log);
+        let scoped = run_verify(&wt, None, false).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(&log).unwrap().trim(),
+            "docs",
+            "{}",
+            scoped.detail
+        );
+    }
+
+    #[test]
+    fn a_pending_contract_change_runs_the_whole_gate_and_names_the_reason() {
+        let (_home, root, log) = sandbox_of_parts("tasks-parts-pending-");
+        // The human accepted the file as it stood (first sight records it).
+        let _ = contract::review(&Project::new(&root), "", "test").unwrap();
+        assert_eq!(verified(&root, &log, false), pair("pass", "whole"));
+        std::fs::write(root.join("docs/a.md"), "b\n").unwrap();
+        assert_eq!(verified(&root, &log, false), pair("pass", "docs"));
+        // Narrow the docs part's `reads`: a weakening the human has not accepted yet. No part is
+        // skipped under terms nobody agreed to, and the receipt of the accepted terms is not reused.
+        let file = root.join(".harness/project.toml");
+        let text = std::fs::read_to_string(&file).unwrap();
+        std::fs::write(
+            &file,
+            text.replace("reads = [\"docs/**\"]", "reads = [\"docs/a.md\"]"),
+        )
+        .unwrap();
+        commit(&root);
+        std::fs::write(root.join("docs/a.md"), "c\n").unwrap();
+        let _ = std::fs::remove_file(&log);
+        let outcome = run_verify(&root, None, false).unwrap();
+        assert_eq!(outcome.status, "pass", "{}", outcome.detail);
+        assert_eq!(std::fs::read_to_string(&log).unwrap().trim(), "whole");
+        assert!(
+            outcome
+                .detail
+                .contains("because the contract change is not accepted yet"),
+            "{}",
+            outcome.detail
+        );
+        // Taking the change back restores the accepted terms: the next docs-only change is scoped.
+        std::fs::write(&file, &text).unwrap();
+        commit(&root);
+        std::fs::write(root.join("docs/a.md"), "d\n").unwrap();
+        let _ = std::fs::remove_file(&log);
+        let back = run_verify(&root, None, false).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(&log).unwrap().trim(),
+            "docs",
+            "{}",
+            back.detail
+        );
+    }
+
+    #[test]
+    fn mixed_unknown_and_explicit_whole_changes_still_run_the_whole_gate_and_say_why() {
+        let (_home, root, log) = sandbox_of_parts("tasks-parts-whole-reasons-");
+        assert_eq!(verified(&root, &log, false), pair("pass", "whole"));
+        // Mixed: docs and code both read a changed file.
+        std::fs::write(root.join("docs/a.md"), "b\n").unwrap();
+        std::fs::write(root.join("app.txt"), "changed\n").unwrap();
+        let _ = std::fs::remove_file(&log);
+        let mixed = run_verify(&root, None, false).unwrap();
+        assert_eq!(std::fs::read_to_string(&log).unwrap().trim(), "whole");
+        assert!(
+            mixed
+                .detail
+                .contains("because the change touches every part (docs, code)"),
+            "{}",
+            mixed.detail
+        );
+        // A path no part reads: it could matter to any part.
+        std::fs::write(root.join("NOTES"), "changed\n").unwrap();
+        let _ = std::fs::remove_file(&log);
+        let unknown = run_verify(&root, None, false).unwrap();
+        assert_eq!(std::fs::read_to_string(&log).unwrap().trim(), "whole");
+        assert!(
+            unknown
+                .detail
+                .contains("because no part reads NOTES (an unknown path reaches every part)"),
+            "{}",
+            unknown.detail
+        );
+        // Explicit --whole with a docs-only diff: the flag is the reason.
+        std::fs::write(root.join("docs/a.md"), "c\n").unwrap();
+        let _ = std::fs::remove_file(&log);
+        let whole = run_verify(&root, None, true).unwrap();
+        assert_eq!(std::fs::read_to_string(&log).unwrap().trim(), "whole");
+        assert!(
+            whole
+                .detail
+                .contains("because the whole gate was asked for (`--whole`)"),
+            "{}",
+            whole.detail
+        );
+        // A fresh edit after the whole pass scopes again to the part that reads it.
+        std::fs::write(root.join("docs/a.md"), "d\n").unwrap();
+        let _ = std::fs::remove_file(&log);
+        let scoped = run_verify(&root, None, false).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(&log).unwrap().trim(),
+            "docs",
+            "{}",
+            scoped.detail
+        );
+    }
+
+    #[test]
+    fn part_checks_are_named_development_checks_not_verification_receipts() {
+        let (_home, root, _log) = sandbox_of_parts("tasks-parts-development-");
+        let outcome = check_part(&root, None, "docs").unwrap();
+        assert_eq!(outcome.status, "pass", "{}", outcome.detail);
+        assert!(outcome.id.starts_with("development:"), "{}", outcome.id);
+        assert!(
+            outcome.detail.contains("part docs only (development check, not a verification receipt; `harness verify` is what counts for done)"),
+            "{}",
+            outcome.detail
+        );
     }
 
     #[test]
@@ -13174,12 +15287,21 @@ verify = "test -s a && test -s b"
         let old = root.join("dist/old.js");
         std::fs::write(&old, "from an earlier build\n").unwrap();
         let past = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
-        std::fs::File::options().write(true).open(&old).unwrap().set_modified(past).unwrap();
+        std::fs::File::options()
+            .write(true)
+            .open(&old)
+            .unwrap()
+            .set_modified(past)
+            .unwrap();
         let outcome = run_verify(&root, None, true).unwrap();
         assert_eq!(outcome.status, "pass", "{}", outcome.detail);
         let meta = evidence::load(&Project::new(&root), &outcome.evidence).unwrap();
         assert_eq!(meta.artifacts, vec!["dist/app.js".to_string()]);
-        assert!(meta.artifacts_not_kept.is_empty(), "{:?}", meta.artifacts_not_kept);
+        assert!(
+            meta.artifacts_not_kept.is_empty(),
+            "{:?}",
+            meta.artifacts_not_kept
+        );
         let kept = Path::new(meta.path.as_deref().unwrap()).join("artifacts");
         assert!(kept.join("dist/app.js").is_file());
         assert!(!kept.join("dist/old.js").exists());
@@ -13204,7 +15326,10 @@ verify = "test -s a && test -s b"
             },
         );
         let items = evaluate(&root, &task, true).unwrap();
-        let report = items.iter().find(|item| item.id == "report").expect("the project item");
+        let report = items
+            .iter()
+            .find(|item| item.id == "report")
+            .expect("the project item");
         assert_eq!(report.status, "pass", "{}", report.detail);
         let meta = evidence::load(&Project::new(&root), &report.evidence).unwrap();
         assert_eq!(meta.artifacts, vec!["reports/out.txt".to_string()]);
@@ -13298,15 +15423,21 @@ verify = "test -s a && test -s b"
     #[test]
     fn github_delivery_neither_certifies_checks_nor_overwrites_concurrent_work() {
         let (_home, root) = sandbox("tasks-integrated-");
-        let mut task = new_task(&root, "Delivery", NewTask {
-            dod: lines(&["x"]), ..NewTask::default()
-        });
+        let mut task = new_task(
+            &root,
+            "Delivery",
+            NewTask {
+                dod: lines(&["x"]),
+                ..NewTask::default()
+            },
+        );
         let mut stale = load(&task.id).unwrap();
         task.title.push_str(" changed");
         save(&mut task).unwrap();
         assert!(set_state(&mut stale, "integrated", "merged", None).is_err());
         assert_eq!(load(&task.id).unwrap().state, "active");
-        task.rest.insert("github_delivery".into(), Value::Bool(true));
+        task.rest
+            .insert("github_delivery".into(), Value::Bool(true));
         set_state(&mut task, "integrated", "merged", None).unwrap();
         let mut record = load(&task.id).unwrap();
         assert!(record.closed.is_some() && record.result.is_none());
@@ -13454,7 +15585,11 @@ verify = "test -s a && test -s b"
         let record = task_dir(&task.id).join("task.json");
         std::fs::write(&record, "{broken").unwrap();
         assert!(focused_in(&root).is_none());
-        assert!(focus_problem_in(&root).contains("task.json"), "{}", focus_problem_in(&root));
+        assert!(
+            focus_problem_in(&root).contains("task.json"),
+            "{}",
+            focus_problem_in(&root)
+        );
         std::fs::write(&record, json!({"id": task.id}).to_string()).unwrap();
         assert!(
             focus_problem_in(&root).contains("task.json"),
@@ -13516,7 +15651,15 @@ verify = "test -s a && test -s b"
         let wt = root.parent().unwrap().join(name);
         testutil::git(
             root,
-            &["git", "worktree", "add", "-q", wt.to_str().unwrap(), "-b", name],
+            &[
+                "git",
+                "worktree",
+                "add",
+                "-q",
+                wt.to_str().unwrap(),
+                "-b",
+                name,
+            ],
         );
         util::realpath(&wt)
     }
@@ -13533,27 +15676,58 @@ verify = "test -s a && test -s b"
             util::realpath(&path)
         };
         let (a, b, moved) = (at("a"), at("b"), at("moved"));
-        computer.mount(&[(&a, "shop/api", "a"), (&b, "shop/api", "b"), (&moved, "shop/api", "a")]);
-        assert_eq!(paths::place(&a), paths::place(&b), "one project is one place");
-        assert_ne!(paths::checkout(&a), paths::checkout(&b), "a Branch is a checkout");
-        assert_eq!(paths::checkout(&a), paths::checkout(&moved), "wherever it is mounted");
+        computer.mount(&[
+            (&a, "shop/api", "a"),
+            (&b, "shop/api", "b"),
+            (&moved, "shop/api", "a"),
+        ]);
+        assert_eq!(
+            paths::place(&a),
+            paths::place(&b),
+            "one project is one place"
+        );
+        assert_ne!(
+            paths::checkout(&a),
+            paths::checkout(&b),
+            "a Branch is a checkout"
+        );
+        assert_eq!(
+            paths::checkout(&a),
+            paths::checkout(&moved),
+            "wherever it is mounted"
+        );
         assert!(!paths::is_main_checkout(&a));
         let key = |root: &Path| crate::auth::project_key(Some(&Project::new(root)));
-        assert_eq!(key(&a), key(&b), "a standing grant covers every Branch of the project");
+        assert_eq!(
+            key(&a),
+            key(&b),
+            "a standing grant covers every Branch of the project"
+        );
 
         home.set_more("HARNESS_PROJECT", a.to_str().unwrap());
         let task = create(&a, None, "On a", "", "", None, true, &[], &[], &[], None).unwrap();
         assert_eq!(task.workspace, paths::checkout(&a));
-        assert_eq!(get_focus_in(&moved), task.id, "the focus follows the Branch");
+        assert_eq!(
+            get_focus_in(&moved),
+            task.id,
+            "the focus follows the Branch"
+        );
         assert_eq!(get_focus_in(&b), "");
         // The path the record names now holds another Branch.
         let stale = Task {
             root: b.to_string_lossy().into_owned(),
             ..task.clone()
         };
-        assert!(!in_checkout(&stale, &b), "a path does not make another Branch's task this one's");
+        assert!(
+            !in_checkout(&stale, &b),
+            "a path does not make another Branch's task this one's"
+        );
         let error = evaluate(&b, &stale, false).unwrap_err();
-        assert!(error.message.contains("not mounted at"), "{}", error.message);
+        assert!(
+            error.message.contains("not mounted at"),
+            "{}",
+            error.message
+        );
         // Read in the Branch's new Workspace, the record works there.
         home.set_more("HARNESS_PROJECT", moved.to_str().unwrap());
         assert_eq!(Path::new(&load(&task.id).unwrap().root), moved);
@@ -13591,25 +15765,39 @@ verify = "test -s a && test -s b"
         // The check wrote an ignored file itself. That alone is not a reason to run it again.
         computer.stand("c1", &[("/deps/log", "added"), ("/.git/index", "modified")]);
         let first = verify();
-        assert_eq!((first.status.as_str(), ran(&first)), ("pass", true), "a write LayerFS had not reported");
+        assert_eq!(
+            (first.status.as_str(), ran(&first)),
+            ("pass", true),
+            "a write LayerFS had not reported"
+        );
         assert!(!ran(&verify()));
 
         std::fs::remove_file(root.join("deps/lib")).unwrap();
         computer.stand("c1", &[("/deps/lib", "removed"), ("/deps/log", "added")]);
-        assert_eq!(verify().status, "fail", "git sees the same tree; the check reads another one");
+        assert_eq!(
+            verify().status,
+            "fail",
+            "git sees the same tree; the check reads another one"
+        );
         std::fs::write(root.join("deps/lib"), "good").unwrap();
         computer.stand("c1", &[("/deps/lib", "modified"), ("/deps/log", "added")]);
         assert_eq!(verify().status, "pass");
         assert!(!ran(&verify()));
 
         computer.stand("c2", &[]);
-        assert!(ran(&verify()), "another Commit may hold other ignored files");
+        assert!(
+            ran(&verify()),
+            "another Commit may hold other ignored files"
+        );
         assert!(!ran(&verify()));
 
         let last = verify().evidence;
         let record = evidence::locate(&Project::new(&root), &last).unwrap();
         std::fs::write(record.join("output.log"), "changed since").unwrap();
-        assert!(ran(&verify()), "a record that changed is not a pass here either");
+        assert!(
+            ran(&verify()),
+            "a record that changed is not a pass here either"
+        );
 
         // LayerFS says nothing: nothing remembered stands in for a run.
         std::fs::remove_file(computer.dir.path().join("workspace-status")).unwrap();
@@ -13624,7 +15812,10 @@ verify = "test -s a && test -s b"
         let computer = crate::layerfs::fake::Computer::new();
         home.set_more("PATH", &computer.path());
         computer.mount_in_sandbox("shop/api", "b");
-        computer.say("sandbox-get", json!({"image": "sha256:one", "platform": "linux"}));
+        computer.say(
+            "sandbox-get",
+            json!({"image": "sha256:one", "platform": "linux"}),
+        );
         computer.say("file_.git_HEAD", json!({"text": "ref: x"}));
         computer.gate("test -f dep");
         let there = computer.dir.path().join("there");
@@ -13634,10 +15825,18 @@ verify = "test -s a && test -s b"
 
         computer.stand("c1", &[]);
         let (first, note) = verify().unwrap();
-        assert_eq!((first.status.as_str(), note.as_str()), ("pass", ""), "{}", first.detail);
+        assert_eq!(
+            (first.status.as_str(), note.as_str()),
+            ("pass", ""),
+            "{}",
+            first.detail
+        );
         let subject = crate::layerfs::subject("box:b").unwrap();
         let project = Project::new(&subject.dir());
-        let about = evidence::load(&project, &first.evidence).unwrap().layerfs.unwrap();
+        let about = evidence::load(&project, &first.evidence)
+            .unwrap()
+            .layerfs
+            .unwrap();
         assert_eq!(about["commit"], "c1");
         assert_eq!(about["root"], "root-c1");
         assert_eq!(about["branch"], "b");
@@ -13656,7 +15855,11 @@ verify = "test -s a && test -s b"
         assert_eq!(cached.evidence, first.evidence);
         assert!(note.contains("1 uncommitted change (/dep)"), "{note}");
         let refused = verify_workspace("box:b", None, true).unwrap_err();
-        assert!(refused.message.contains("commit first"), "{}", refused.message);
+        assert!(
+            refused.message.contains("commit first"),
+            "{}",
+            refused.message
+        );
 
         // Committed, the ignored dependency's loss is another root: the old evidence says nothing of it.
         computer.stand("c2", &[]);
@@ -13665,12 +15868,18 @@ verify = "test -s a && test -s b"
         computer.stand("c3", &[]);
         assert!(ran(&verify().unwrap().0));
         // Another image is another environment.
-        computer.say("sandbox-get", json!({"image": "sha256:two", "platform": "linux"}));
+        computer.say(
+            "sandbox-get",
+            json!({"image": "sha256:two", "platform": "linux"}),
+        );
         assert!(ran(&verify().unwrap().0));
 
         // A failure takes back what was remembered for the same tree.
         std::fs::remove_file(there.join("dep")).unwrap();
-        assert_eq!(verify_workspace("box:b", None, true).unwrap().0.status, "fail");
+        assert_eq!(
+            verify_workspace("box:b", None, true).unwrap().0.status,
+            "fail"
+        );
         assert_eq!(verify().unwrap().0.status, "fail");
 
         // A Branch that weakens the contract waits for the human, and their yes is found again.
@@ -13705,19 +15914,29 @@ verify = "test -s a && test -s b"
 
         // A Commit that lost its contract is refused; a project that never had one is not harness's to hold.
         let contract = computer.dir.path().join("file_.harness_project.toml");
-        std::fs::rename(&contract, computer.dir.path().join("main_.harness_project.toml")).unwrap();
+        std::fs::rename(
+            &contract,
+            computer.dir.path().join("main_.harness_project.toml"),
+        )
+        .unwrap();
         assert!(refused(false).contains("has no .harness/project.toml"));
         std::fs::remove_file(computer.dir.path().join("main_.harness_project.toml")).unwrap();
         assert_eq!(publishable(&wanted(false)).unwrap(), wanted(false));
         computer.gate("test -f dep");
 
         assert!(refused(false).contains("there is none"));
-        assert_eq!(verify_workspace("box:b", None, false).unwrap().0.status, "fail");
+        assert_eq!(
+            verify_workspace("box:b", None, false).unwrap().0.status,
+            "fail"
+        );
         assert!(refused(false).contains("did not pass"));
         std::fs::write(there.join("dep"), "").unwrap();
         let (passed, note) = verify_publishable("box:b", None, false).unwrap();
         assert_eq!(passed.status, "pass", "{}", passed.detail);
-        assert_eq!(note, "to publish it: layerfs branch publish shop/api b --at c1 --expected m1");
+        assert_eq!(
+            note,
+            "to publish it: layerfs branch publish shop/api b --at c1 --expected m1"
+        );
         assert_eq!(publishable(&wanted(false)).unwrap().expected, "m1");
 
         computer.say("main", json!({"commit": "c1"}));
@@ -13729,25 +15948,45 @@ verify = "test -s a && test -s b"
         assert!(publishable(&wanted(true)).is_ok());
         let (held, _) = verify_publishable("box:b", None, false).unwrap();
         assert_eq!(held.status, "fail");
-        assert!(held.detail.contains("cannot be published"), "{}", held.detail);
+        assert!(
+            held.detail.contains("cannot be published"),
+            "{}",
+            held.detail
+        );
         computer.say("main", json!({"commit": "m1"}));
 
         // A failure in another environment is the last word on the tree, whatever passed before.
         computer.say("sandbox-get", json!({"image": "sha256:two"}));
         std::fs::remove_file(there.join("dep")).unwrap();
-        assert_eq!(verify_workspace("box:b", None, false).unwrap().0.status, "fail");
+        assert_eq!(
+            verify_workspace("box:b", None, false).unwrap().0.status,
+            "fail"
+        );
         assert!(refused(true).contains("did not pass"));
         std::fs::write(there.join("dep"), "").unwrap();
-        assert_eq!(verify_workspace("box:b", None, true).unwrap().0.status, "pass");
+        assert_eq!(
+            verify_workspace("box:b", None, true).unwrap().0.status,
+            "pass"
+        );
         assert!(publishable(&wanted(false)).is_ok());
 
         // A looser contract is held even when the same tree passed under it, and with --force too.
         computer.gate("true");
         for force in [false, true] {
-            assert!(refused(force).contains("weakens the accepted contract"), "{}", refused(force));
+            assert!(
+                refused(force).contains("weakens the accepted contract"),
+                "{}",
+                refused(force)
+            );
         }
-        let unread = crate::layerfs::Publish { at: "$C".into(), ..wanted(false) };
-        assert!(publishable(&unread).unwrap_err().message.contains("write the project"));
+        let unread = crate::layerfs::Publish {
+            at: "$C".into(),
+            ..wanted(false)
+        };
+        assert!(publishable(&unread)
+            .unwrap_err()
+            .message
+            .contains("write the project"));
     }
 
     #[test]
@@ -13868,7 +16107,10 @@ verify = "test -s a && test -s b"
         // Finishing the task in the main checkout leaves the sibling's focus alone.
         let mut record = load(&first.id).unwrap();
         close(&root, &mut record, "Retries shipped", &[]).unwrap();
-        assert!(focused_in(&root).is_none(), "done clears its own checkout's focus");
+        assert!(
+            focused_in(&root).is_none(),
+            "done clears its own checkout's focus"
+        );
         assert_eq!(
             focused_in(&wt).unwrap().id,
             second.id,
@@ -13896,11 +16138,8 @@ verify = "test -s a && test -s b"
         let wt = linked_worktree(&root, "sibling");
         let first = new_task(&root, "Add retry", NewTask::default());
         // The old single record: what an engineer home written before per-checkout focus holds.
-        std::fs::remove_file(paths::tasks_dir().join(format!(
-            "focus-{}",
-            paths::checkout(&root)
-        )))
-        .unwrap();
+        std::fs::remove_file(paths::tasks_dir().join(format!("focus-{}", paths::checkout(&root))))
+            .unwrap();
         std::fs::write(paths::tasks_dir().join("focus"), format!("{}\n", first.id)).unwrap();
         assert_eq!(get_focus_in(&root), first.id);
         assert_eq!(focused_in(&root).unwrap().id, first.id);
@@ -13911,7 +16150,11 @@ verify = "test -s a && test -s b"
         assert!(focus_problem_in(&wt).is_empty());
 
         // A legacy record that names no task is trusted for the main checkout only.
-        std::fs::write(paths::tasks_dir().join("focus"), "T-gone-20260101-missing\n").unwrap();
+        std::fs::write(
+            paths::tasks_dir().join("focus"),
+            "T-gone-20260101-missing\n",
+        )
+        .unwrap();
         assert_eq!(get_focus_in(&root), "T-gone-20260101-missing");
         assert!(get_focus_in(&wt).is_empty());
 
@@ -13952,8 +16195,14 @@ verify = "test -s a && test -s b"
         assert_eq!(focused_in(&wt).unwrap().id, task.id);
         assert_eq!(focused_in(&root).unwrap().id, task.id);
         transfer(&mut record, "grace").unwrap();
-        assert!(get_focus_in(&root).is_empty(), "the task's checkout lets it go");
-        assert!(get_focus_in(&wt).is_empty(), "so does any checkout that named it");
+        assert!(
+            get_focus_in(&root).is_empty(),
+            "the task's checkout lets it go"
+        );
+        assert!(
+            get_focus_in(&wt).is_empty(),
+            "so does any checkout that named it"
+        );
     }
 
     // --- per-checkout DoD state ------------------------------------------------------------------
@@ -14015,7 +16264,11 @@ verify = "test -s a && test -s b"
         assert_eq!(counted_runs(&counter), 2, "the sibling ran its own check");
         assert!(workspace_state_dir(&wt).join("dod-cache.json").is_file());
         assert_ne!(workspace_state_dir(&root), workspace_state_dir(&wt));
-        assert_eq!(paths::place(&root), paths::place(&wt), "the siblings share a place");
+        assert_eq!(
+            paths::place(&root),
+            paths::place(&wt),
+            "the siblings share a place"
+        );
 
         // Each checkout keeps its own receipt: evaluating either again hits its own cache.
         let results = evaluate(&root, &task, true).unwrap();
@@ -14029,7 +16282,10 @@ verify = "test -s a && test -s b"
         assert_eq!(counted_runs(&counter), 2);
 
         // The last verdicts are kept per checkout too: neither evaluation overwrote the other's.
-        assert_eq!(last_verdicts(&root, &task).unwrap()["task"], task.id.as_str());
+        assert_eq!(
+            last_verdicts(&root, &task).unwrap()["task"],
+            task.id.as_str()
+        );
         assert_eq!(
             last_verdicts(&wt, &sibling).unwrap()["task"],
             sibling.id.as_str()
@@ -14100,7 +16356,10 @@ verify = "test -s a && test -s b"
         let book = cache.as_object().unwrap();
         assert_eq!(book.len(), 200);
         assert!(book.contains_key("new"), "the newest receipt survived");
-        assert!(!book.contains_key("old-000"), "the oldest receipt was evicted");
+        assert!(
+            !book.contains_key("old-000"),
+            "the oldest receipt was evicted"
+        );
         assert!(book.contains_key("old-001"));
         assert!(book.contains_key("old-199"));
     }
@@ -14109,7 +16368,11 @@ verify = "test -s a && test -s b"
     fn gate_for_stores_the_detected_command_per_checkout() {
         let (_home, root) = sandbox("tasks-gates-checkout-");
         // A repository that declares no gate of its own: `gate_for` detects and caches it.
-        std::fs::write(root.join(".harness/project.toml"), "[project]\nid = \"demo\"\n").unwrap();
+        std::fs::write(
+            root.join(".harness/project.toml"),
+            "[project]\nid = \"demo\"\n",
+        )
+        .unwrap();
         commit(&root);
         let wt = linked_worktree(&root, "sibling");
         std::fs::write(root.join("Cargo.toml"), "[package]\nname = \"x\"\n").unwrap();
@@ -14146,7 +16409,11 @@ verify = "test -s a && test -s b"
     #[test]
     fn a_legacy_shared_gate_file_seeds_only_the_main_checkout() {
         let (_home, root) = sandbox("tasks-gates-legacy-");
-        std::fs::write(root.join(".harness/project.toml"), "[project]\nid = \"demo\"\n").unwrap();
+        std::fs::write(
+            root.join(".harness/project.toml"),
+            "[project]\nid = \"demo\"\n",
+        )
+        .unwrap();
         commit(&root);
         let wt = linked_worktree(&root, "sibling");
         let place = paths::place(&root);
@@ -14202,7 +16469,8 @@ verify = "test -s a && test -s b"
         let d1 = verdicts(&results, "D1");
         assert_eq!(d1.status, "pass");
         assert!(
-            d1.detail.contains("cached: unchanged since 2026-03-01T09:00:00Z"),
+            d1.detail
+                .contains("cached: unchanged since 2026-03-01T09:00:00Z"),
             "{}",
             d1.detail
         );
@@ -14386,7 +16654,13 @@ verify = "test -s a && test -s b"
         assert_eq!(layer_code("task"), "P5");
         assert_eq!(layer_code("system"), "P7");
         assert_eq!(layer_code("platform"), "P9");
-        assert_eq!((normalize_layer("P10").unwrap().as_str(), layer_code("company")), ("company", "P10"));
+        assert_eq!(
+            (
+                normalize_layer("P10").unwrap().as_str(),
+                layer_code("company")
+            ),
+            ("company", "P10")
+        );
         assert_eq!(layer_code("nonsense"), "");
     }
 
@@ -14426,9 +16700,18 @@ verify = "test -s a && test -s b"
         for layer in LAYERS.iter().skip(1) {
             assert!(asks_for_quote(layer), "{layer}");
         }
-        assert!(asks_for_quote(""), "a task that names no layer has not chosen the rung that asks for the least");
-        assert!(!asks_for_quote("task"), "a task that says it is a task's own is not asked");
-        assert!(!asks_for_quote("nonsense"), "an unknown name is not above anything");
+        assert!(
+            asks_for_quote(""),
+            "a task that names no layer has not chosen the rung that asks for the least"
+        );
+        assert!(
+            !asks_for_quote("task"),
+            "a task that says it is a task's own is not asked"
+        );
+        assert!(
+            !asks_for_quote("nonsense"),
+            "an unknown name is not above anything"
+        );
     }
 
     #[test]
@@ -14450,17 +16733,31 @@ verify = "test -s a && test -s b"
         .unwrap();
         // Not above the task's own layer: refused.
         let error = escalate(&mut task, "module", "the module is the cause", "").unwrap_err();
-        assert!(error.message.contains("must be above it"), "{}", error.message);
+        assert!(
+            error.message.contains("must be above it"),
+            "{}",
+            error.message
+        );
         // No reason: refused.
         let error = escalate(&mut task, "system", "short", "").unwrap_err();
         assert!(error.message.contains("say why"), "{}", error.message);
         // Above and with a reason: recorded, on the history, and in the record.
-        let escalation = escalate(&mut task, "P7", "the service owns the retry policy", "").unwrap();
+        let escalation =
+            escalate(&mut task, "P7", "the service owns the retry policy", "").unwrap();
         assert_eq!(escalation.layer, "system");
-        assert_eq!(task.escalation.as_ref().map(|e| e.layer.as_str()), Some("system"));
-        assert!(task.history.iter().any(|entry| entry.what.contains("escalated to P7")));
+        assert_eq!(
+            task.escalation.as_ref().map(|e| e.layer.as_str()),
+            Some("system")
+        );
+        assert!(task
+            .history
+            .iter()
+            .any(|entry| entry.what.contains("escalated to P7")));
         let stored = load(&task.id).unwrap();
-        assert_eq!(stored.escalation.map(|e| e.layer), Some("system".to_string()));
+        assert_eq!(
+            stored.escalation.map(|e| e.layer),
+            Some("system".to_string())
+        );
     }
 
     #[test]
@@ -14485,8 +16782,16 @@ verify = "test -s a && test -s b"
         let results = evaluate(&root, &task, true).unwrap();
         let blocked = verdicts(&results, ESCALATION_ITEM);
         assert_eq!(blocked.status, "fail", "{}", blocked.detail);
-        assert!(blocked.detail.contains("P6") && blocked.detail.contains("P7"), "{}", blocked.detail);
-        assert!(blocked.detail.contains("--layer system"), "{}", blocked.detail);
+        assert!(
+            blocked.detail.contains("P6") && blocked.detail.contains("P7"),
+            "{}",
+            blocked.detail
+        );
+        assert!(
+            blocked.detail.contains("--layer system"),
+            "{}",
+            blocked.detail
+        );
         // Raised to the root cause's layer: within the task now.
         let mut raised = task.clone();
         amend(
@@ -14515,7 +16820,11 @@ verify = "test -s a && test -s b"
         let results = evaluate(&root, &asked, true).unwrap();
         let with_ask = verdicts(&results, ESCALATION_ITEM);
         assert_eq!(with_ask.status, "pass", "{}", with_ask.detail);
-        assert!(with_ask.detail.contains("with its owner"), "{}", with_ask.detail);
+        assert!(
+            with_ask.detail.contains("with its owner"),
+            "{}",
+            with_ask.detail
+        );
         assert!(with_ask.detail.contains(&ask.id), "{}", with_ask.detail);
     }
 
@@ -14563,8 +16872,14 @@ verify = "test -s a && test -s b"
         let owner = transfer(&mut record, "grace").unwrap();
         assert_eq!(owner, "grace-sre");
         assert_eq!(record.owner, "grace-sre");
-        assert!(record.history.iter().any(|entry| entry.what.contains("transferred")));
-        assert!(!task_dir(&task.id).exists(), "the record left this engineer's home");
+        assert!(record
+            .history
+            .iter()
+            .any(|entry| entry.what.contains("transferred")));
+        assert!(
+            !task_dir(&task.id).exists(),
+            "the record left this engineer's home"
+        );
         let moved = other_home.join("tasks").join(&task.id);
         assert!(moved.join(TASK_FILE).is_file());
         assert!(moved.join(handoff::FILE).is_file());
@@ -14576,11 +16891,16 @@ verify = "test -s a && test -s b"
         assert!(handoff.contains("| Owner | grace-sre |"), "{handoff}");
         let theirs = tasks_in(&other_home).unwrap();
         assert!(theirs.iter().any(|found| found.id == task.id));
-        let index: Value =
-            util::read_json(&other_home.join("tasks/index.json")).unwrap().unwrap();
+        let index: Value = util::read_json(&other_home.join("tasks/index.json"))
+            .unwrap()
+            .unwrap();
         assert!(index.get(&task.id).is_some(), "{index}");
         let error = transfer(&mut record, "nobody").unwrap_err();
-        assert!(error.message.contains("no engineer named"), "{}", error.message);
+        assert!(
+            error.message.contains("no engineer named"),
+            "{}",
+            error.message
+        );
     }
 
     #[test]
@@ -14593,13 +16913,24 @@ verify = "test -s a && test -s b"
         let error = transfer(&mut closed, "grace").unwrap_err();
         assert!(error.message.contains("closed task"), "{}", error.message);
         let error = transfer(&mut task, "").unwrap_err();
-        assert!(error.message.contains("say who takes the task"), "{}", error.message);
+        assert!(
+            error.message.contains("say who takes the task"),
+            "{}",
+            error.message
+        );
         // Something already sits in the target home under this id: the move does not overwrite it.
         let collision = other_home.join("tasks").join(&task.id);
         std::fs::create_dir_all(&collision).unwrap();
         let error = transfer(&mut task, "grace").unwrap_err();
-        assert!(error.message.contains("already has a task"), "{}", error.message);
-        assert!(task_dir(&task.id).is_dir(), "a refused transfer leaves the record where it was");
+        assert!(
+            error.message.contains("already has a task"),
+            "{}",
+            error.message
+        );
+        assert!(
+            task_dir(&task.id).is_dir(),
+            "a refused transfer leaves the record where it was"
+        );
     }
 
     #[test]
@@ -14609,7 +16940,10 @@ verify = "test -s a && test -s b"
         let other_home = add_engineer("grace", "grace-sre");
         let team = team().unwrap();
         let names: Vec<&str> = team.iter().map(|member| member.name.as_str()).collect();
-        assert!(names.contains(&"default") && names.contains(&"grace"), "{names:?}");
+        assert!(
+            names.contains(&"default") && names.contains(&"grace"),
+            "{names:?}"
+        );
         let default = team.iter().find(|member| member.name == "default").unwrap();
         assert!(default.tasks.iter().any(|found| found.id == task.id));
         let grace = team.iter().find(|member| member.name == "grace").unwrap();
@@ -14637,6 +16971,29 @@ verify = "test -s a && test -s b"
         // Pausing clears the session claim.
         set_state(&mut task, "paused", "stepping away", None).unwrap();
         assert_eq!(load(&task.id).unwrap().session, "");
+        assert_eq!(load(&task.id).unwrap().paused_session, "");
+
+        // A pause with somebody's word (a hold) takes the task away from the session: the session
+        // running the pause is recorded, or — with no session at the terminal — the claim it clears.
+        home.set_more("HARNESS_SESSION", "S-gamma");
+        focus_in(&root, &mut task, "").unwrap();
+        let mut hold = Map::new();
+        hold.insert("by".to_string(), Value::String("human".to_string()));
+        set_state(&mut task, "paused", "not this week", Some(hold.clone())).unwrap();
+        assert_eq!(load(&task.id).unwrap().session, "");
+        assert_eq!(load(&task.id).unwrap().paused_session, "S-gamma");
+        // Taking it up again clears the record.
+        focus_in(&root, &mut task, "").unwrap();
+        assert_eq!(load(&task.id).unwrap().paused_session, "");
+        // Pausing from a terminal with no HARNESS_SESSION falls back to the claim it clears.
+        home.set_more("HARNESS_SESSION", "");
+        set_state(&mut task, "paused", "not this week", Some(hold)).unwrap();
+        assert_eq!(load(&task.id).unwrap().session, "");
+        assert_eq!(load(&task.id).unwrap().paused_session, "S-gamma");
+        // A pause that is not a hold records nothing, even though it clears the claim.
+        focus_in(&root, &mut task, "").unwrap();
+        set_state(&mut task, "paused", "focus moved", None).unwrap();
+        assert_eq!(load(&task.id).unwrap().paused_session, "");
     }
 
     #[test]
@@ -14647,8 +17004,12 @@ verify = "test -s a && test -s b"
         let task = new_task(&root_a, "Only in A", NewTask::default());
         // Simulate an older engineer home with a single `tasks/focus` and a deleted root_a.
         let _ = std::fs::remove_file(focus_file_for(&root_a));
-        util::atomic_write(&legacy_focus_file(), &format!("{}\n", task.id), util::DEFAULT_MODE)
-            .unwrap();
+        util::atomic_write(
+            &legacy_focus_file(),
+            &format!("{}\n", task.id),
+            util::DEFAULT_MODE,
+        )
+        .unwrap();
         std::fs::remove_dir_all(&root_a).unwrap();
         assert_eq!(
             get_focus_in(&root_b),
@@ -14683,7 +17044,8 @@ verify = "test -s a && test -s b"
     fn concurrent_saves_of_one_task_keep_both_writers_fields() {
         if let Ok(role) = std::env::var("HARNESS_TASK_SAVE_CHILD") {
             let id = std::env::var("HARNESS_TASK_SAVE_ID").expect("task id");
-            let barrier = PathBuf::from(std::env::var("HARNESS_TASK_SAVE_BARRIER").expect("barrier"));
+            let barrier =
+                PathBuf::from(std::env::var("HARNESS_TASK_SAVE_BARRIER").expect("barrier"));
             let mut task = load(&id).unwrap();
             std::fs::write(barrier.join(format!("ready-{role}")), b"1").unwrap();
             wait_for_file(&barrier.join("go"));
@@ -14728,7 +17090,11 @@ verify = "test -s a && test -s b"
         let merged = load(&task.id).unwrap();
         assert_eq!(merged.goal, "goal-from-a");
         assert_eq!(merged.summary, "summary-from-b");
-        let notes: Vec<&str> = merged.history.iter().map(|entry| entry.what.as_str()).collect();
+        let notes: Vec<&str> = merged
+            .history
+            .iter()
+            .map(|entry| entry.what.as_str())
+            .collect();
         assert!(notes.contains(&"note-from-a"), "{notes:?}");
         assert!(notes.contains(&"note-from-b"), "{notes:?}");
     }
@@ -14837,12 +17203,18 @@ verify = "test -s a && test -s b"
             assert!(ev.inputs.is_empty());
             // Declared file input: changes the key; the same file yields the same key.
             std::fs::write(root.join("Cargo.lock"), "one\n").unwrap();
-            add_contract(&root, "\n[[gates.input]]\nkind = \"file\"\nvalue = \"Cargo.lock\"\n");
+            add_contract(
+                &root,
+                "\n[[gates.input]]\nkind = \"file\"\nvalue = \"Cargo.lock\"\n",
+            );
             let task = new_task(&root, "With inputs", NewTask::default());
             let ev = Evaluation::new(&root, &task, true).unwrap();
             assert!(!ev.inputs.is_empty() && !ev.inputs.unknown);
             let first_key = ev.command_key(&command);
-            assert_ne!(first_key, util::digest(&format!("{command}\0{}", ev.content), 24));
+            assert_ne!(
+                first_key,
+                util::digest(&format!("{command}\0{}", ev.content), 24)
+            );
             assert_eq!(ev.command_key(&command), first_key);
             let parts = contract::gate_parts(&Project::new(&root), &command);
             let first_part = ev.part_keys(&root, &command, &parts);
@@ -14852,7 +17224,10 @@ verify = "test -s a && test -s b"
             assert_ne!(moved.command_key(&command), first_key);
             assert_ne!(moved.part_keys(&root, &command, &parts), first_part);
             // A failing input command is unknown: no key at all (a miss, never a false hit).
-            add_contract(&root, "[[gates.input]]\nkind = \"command\"\nvalue = \"exit 5\"\n");
+            add_contract(
+                &root,
+                "[[gates.input]]\nkind = \"command\"\nvalue = \"exit 5\"\n",
+            );
             let unknown = Evaluation::new(&root, &task, true).unwrap();
             assert!(unknown.inputs.unknown);
             assert!(unknown.command_key(&command).is_empty());
@@ -14861,7 +17236,10 @@ verify = "test -s a && test -s b"
         // The real gate misses with a changed file input and hits with the same one.
         let (_home, root, log) = sandbox_of_parts("tasks-inputs-run-");
         std::fs::write(root.join("Cargo.lock"), "one\n").unwrap();
-        add_contract(&root, "\n[[gates.input]]\nkind = \"file\"\nvalue = \"Cargo.lock\"\n");
+        add_contract(
+            &root,
+            "\n[[gates.input]]\nkind = \"file\"\nvalue = \"Cargo.lock\"\n",
+        );
         assert_eq!(verified(&root, &log, false), pair("pass", "whole"));
         assert_eq!(verified(&root, &log, false), pair("pass", ""));
         std::fs::write(root.join("Cargo.lock"), "two\n").unwrap();
@@ -14883,10 +17261,15 @@ verify = "test -s a && test -s b"
             },
         );
         // Task items are cached by default: run, then hit.
-        assert_eq!(verdicts(&evaluate(&root, &task, true).unwrap(), "D1").status, "pass");
+        assert_eq!(
+            verdicts(&evaluate(&root, &task, true).unwrap(), "D1").status,
+            "pass"
+        );
         assert_eq!(counted_runs(&counter), 1);
         let hit = evaluate(&root, &task, true).unwrap();
-        assert!(verdicts(&hit, "D1").detail.contains("cached: unchanged since"));
+        assert!(verdicts(&hit, "D1")
+            .detail
+            .contains("cached: unchanged since"));
         assert_eq!(counted_runs(&counter), 1);
         // A live project item runs on every pass and writes no receipt.
         let live_counter = home.dir.path().join("live-project");
@@ -14903,8 +17286,15 @@ verify = "test -s a && test -s b"
             verdicts(&evaluate(&root, &task, true).unwrap(), "liveone").status,
             "pass"
         );
-        assert_eq!(verdicts(&evaluate(&root, &task, true).unwrap(), "liveone").status, "pass");
-        assert_eq!(counted_runs(&live_counter), 2, "a live item ran on every check");
+        assert_eq!(
+            verdicts(&evaluate(&root, &task, true).unwrap(), "liveone").status,
+            "pass"
+        );
+        assert_eq!(
+            counted_runs(&live_counter),
+            2,
+            "a live item ran on every check"
+        );
         // No receipt was written for its key: the cache has only the task item's entry.
         let book = util::read_json(&workspace_state_dir(&root).join("dod-cache.json"))
             .unwrap()
@@ -14956,7 +17346,9 @@ verify = "test -s a && test -s b"
         assert_eq!(second.status, "pass", "{}", second.detail);
         assert!(second.detail.contains("ran livepart"), "{}", second.detail);
         assert!(
-            second.detail.contains("unchanged since they passed: cachedpart, otherpart"),
+            second
+                .detail
+                .contains("unchanged since they passed: cachedpart, otherpart"),
             "{}",
             second.detail
         );
@@ -14992,8 +17384,12 @@ verify = "test -s a && test -s b"
         for index in 1..=20 {
             crate::verif_cache::record_cost(&state, &key, index as f64, "sh -c 'echo run'", "D1");
         }
-        let suffix = crate::verif_cache::avoided(&state, &key, "E-1", "sh -c 'echo run'", "D1", false);
-        assert!(suffix.contains("p95 19.0s, n=20; avoided 1 runs ≈ 19.0s"), "{suffix}");
+        let suffix =
+            crate::verif_cache::avoided(&state, &key, "E-1", "sh -c 'echo run'", "D1", false);
+        assert!(
+            suffix.contains("p95 19.0s, n=20; avoided 1 runs ≈ 19.0s"),
+            "{suffix}"
+        );
         let rows = crate::verif_cache::costs_rows(&state).unwrap();
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0]["p95_s"], 19.0);

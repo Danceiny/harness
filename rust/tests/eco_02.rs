@@ -60,10 +60,7 @@ fn the_eco02_shared_adapter_checks_hold() {
     };
     let script = root().join("experiments/eco-02/check_results.py");
     let (ok, output) = run_python(&python, &script);
-    assert!(
-        ok,
-        "experiments/eco-02/check_results.py failed:\n{output}"
-    );
+    assert!(ok, "experiments/eco-02/check_results.py failed:\n{output}");
     let summary = output
         .lines()
         .rev()

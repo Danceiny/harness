@@ -21,7 +21,9 @@ Run `harness govern watch` to handle changes and poll every 15 minutes without a
 Stop with Ctrl-C. The first batch and daily sweeps discover sources. Pass
 `{"import":false,"limit":12,"budget_ms":5000}` to tick for an incremental batch. The budget is checked
 between items. Source discovery, index reads and a single large item can exceed it.
-Reports include elapsed time, cursor, gaps and pending counts.
+Reports include elapsed time, cursor, gaps and pending counts. `harness govern overview --json` returns the same
+`gaps` lines as its `notices` and under `gaps`: records that cannot be read, carry an unknown state or name
+another task id than their directory are listed once each and never counted as tasks.
 
 `harness govern pause` suspends further batches and automatic recall. An in-flight read may continue.
 Existing relationships, evidence protection, inspection and undo stay available. Enable again to resume.

@@ -60,7 +60,10 @@ pub fn board_view(overview: bool) -> Result<Value> {
 
     let mut closed: Vec<&Task> = everything
         .iter()
-        .filter(|task| matches!(task.state.as_str(), "done" | "cancelled" | "integrated") && task.closed.is_some())
+        .filter(|task| {
+            matches!(task.state.as_str(), "done" | "cancelled" | "integrated")
+                && task.closed.is_some()
+        })
         .collect();
     closed.sort_by(|a, b| b.closed.cmp(&a.closed));
     // The desktop needs every delivery today even after a busy day. Keep
@@ -69,14 +72,20 @@ pub fn board_view(overview: bool) -> Result<Value> {
     let mut seen = 0;
     closed.retain(|task| {
         seen += 1;
-        seen <= CLOSED_LIMIT || (overview && task.state != "cancelled"
-            && task.closed.as_deref().and_then(|s| util::parse_iso(s).ok())
-                .is_some_and(|at| util::to_wall_clock(at).date() == today))
+        seen <= CLOSED_LIMIT
+            || (overview
+                && task.state != "cancelled"
+                && task
+                    .closed
+                    .as_deref()
+                    .and_then(|s| util::parse_iso(s).ok())
+                    .is_some_and(|at| util::to_wall_clock(at).date() == today))
     });
 
     let mut waiting = Vec::new();
     let mut append = |task: &Task, ask: &asks::Ask| -> Result<()> {
-        let mut entry = serde_json::to_value(ask).map_err(|error| HarnessError::new(error.to_string()))?;
+        let mut entry =
+            serde_json::to_value(ask).map_err(|error| HarnessError::new(error.to_string()))?;
         entry["task"] = json!(task.id);
         waiting.push(entry);
         Ok(())
@@ -97,8 +106,18 @@ pub fn board_view(overview: bool) -> Result<Value> {
     }
     // A worktree is a checkout, not a project. Use the identity recorded at creation,
     // even after the checkout was removed. Never spawn Git for each row.
-    let unanswered = if overview { auth::unanswered(None)? } else { auth::pending(None)? };
-    let requests = questions(unanswered.iter().filter(|r| r["state"] == auth::PENDING).cloned().collect());
+    let unanswered = if overview {
+        auth::unanswered(None)?
+    } else {
+        auth::pending(None)?
+    };
+    let requests = questions(
+        unanswered
+            .iter()
+            .filter(|r| r["state"] == auth::PENDING)
+            .cloned()
+            .collect(),
+    );
     let mut projects = std::collections::HashMap::new();
     let mut previous = std::collections::HashMap::new();
     let mut receipts = std::collections::HashMap::new();
@@ -112,7 +131,11 @@ pub fn board_view(overview: bool) -> Result<Value> {
                 }
             }
         }
-        for event in crate::journal::tail(usize::MAX, &["task.new", "task.state", "desktop.result"], "") {
+        for event in crate::journal::tail(
+            usize::MAX,
+            &["task.new", "task.state", "desktop.result"],
+            "",
+        ) {
             if let Some(id) = event["task"].as_str() {
                 if event["kind"] == "desktop.result" {
                     receipts.insert(id.to_string(), event["receipt"].clone());
@@ -139,7 +162,9 @@ pub fn board_view(overview: bool) -> Result<Value> {
             row["project_name"] = json!(name);
         }
         if overview {
-            let path = crate::paths::home().join("desktop-focus").join(format!("{}.json", task.id));
+            let path = crate::paths::home()
+                .join("desktop-focus")
+                .join(format!("{}.json", task.id));
             row["interests"] = json!(interests.get(&task.id));
             row["layer"] = json!(task.layer);
             row["escalation"] = json!(task.escalation);
@@ -152,7 +177,13 @@ pub fn board_view(overview: bool) -> Result<Value> {
                 row["parent"] = json!(parent);
                 row["lineage_kind"] = json!(task.lineage_kind);
             }
-            resume::describe(task, &mut row, previous.get(&task.id), &unanswered, &waiting);
+            resume::describe(
+                task,
+                &mut row,
+                previous.get(&task.id),
+                &unanswered,
+                &waiting,
+            );
             if let Some(receipt) = receipts.get(&task.id) {
                 row["last_attempt"] = receipt.clone();
             }
@@ -172,8 +203,8 @@ pub fn board_view(overview: bool) -> Result<Value> {
     let decisions = crate::business::board(&everything)?;
     if !decisions.is_empty() {
         let person = auth::vouched_for("desktop");
-        board["can_choose_business"] = json!(person != auth::UNVERIFIED
-            && (person == engineer.id || person == engineer.name));
+        board["can_choose_business"] =
+            json!(person != auth::UNVERIFIED && (person == engineer.id || person == engineer.name));
         board["business_decisions"] = Value::Array(decisions);
     }
     Ok(board)
@@ -210,8 +241,12 @@ pub fn handoff(task: &Task) -> Result<Value> {
 fn compact(task: &Task, text: &str) -> Value {
     let excerpt = |heading| handoff::section_excerpt_text(text, heading);
     let latest = handoff::log_entries(text).pop();
-    let open: Vec<_> = task.dod.iter().filter(|item| item.status == "open")
-        .map(|item| json!({"id":item.id, "text":item.text})).collect();
+    let open: Vec<_> = task
+        .dod
+        .iter()
+        .filter(|item| item.status == "open")
+        .map(|item| json!({"id":item.id, "text":item.text}))
+        .collect();
     json!({
         "next": handoff::next_step_text(text),
         "current": excerpt("## Current state"),
@@ -257,7 +292,8 @@ pub fn request(record: &Value) -> Value {
     out["reason"] = json!(auth::reason_of(record));
     // Who answered, from the channel that carried it; a record from before approvers were kept
     // (answered, yet no `by`) reads as unverified, never guessed (#234).
-    if out["by"].as_str().unwrap_or("").is_empty() && !out["via"].as_str().unwrap_or("").is_empty() {
+    if out["by"].as_str().unwrap_or("").is_empty() && !out["via"].as_str().unwrap_or("").is_empty()
+    {
         out["by"] = json!(crate::auth::UNVERIFIED);
     }
     out["target"] = json!(auth::target_of(record));
@@ -319,12 +355,25 @@ fn closed_acceptance(task: &Task) -> Value {
 /// An acceptance item no verdict covers is listed as `unchecked`, never left out.
 pub fn open_acceptance(task: &Task, moment: Moment) -> Value {
     let root = Path::new(&task.root);
-    let last = if task.root.is_empty() { None } else { tasks::last_verdicts(root, task) };
-    let text = |value: &Value, key: &str| value.get(key).and_then(Value::as_str).unwrap_or("").to_string();
+    let last = if task.root.is_empty() {
+        None
+    } else {
+        tasks::last_verdicts(root, task)
+    };
+    let text = |value: &Value, key: &str| {
+        value
+            .get(key)
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string()
+    };
 
     let mut items = Vec::new();
     let mut seen = HashSet::new();
-    let verdicts = last.as_ref().and_then(|last| last.get("results")).and_then(Value::as_array);
+    let verdicts = last
+        .as_ref()
+        .and_then(|last| last.get("results"))
+        .and_then(Value::as_array);
     for verdict in verdicts.into_iter().flatten() {
         let id = text(verdict, "id");
         let own = task.dod.iter().find(|item| item.id == id);
@@ -333,7 +382,14 @@ pub fn open_acceptance(task: &Task, moment: Moment) -> Value {
             Some(item) if tasks::waiver_expired(item, moment) => "fail".to_string(),
             _ => text(verdict, "status"),
         };
-        items.push(entry(&id, &text(verdict, "text"), &text(verdict, "source"), &status, &text(verdict, "evidence"), own));
+        items.push(entry(
+            &id,
+            &text(verdict, "text"),
+            &text(verdict, "source"),
+            &status,
+            &text(verdict, "evidence"),
+            own,
+        ));
         seen.insert(id);
     }
     for item in task.dod.iter().filter(|item| !seen.contains(&item.id)) {
@@ -361,8 +417,17 @@ pub fn open_acceptance(task: &Task, moment: Moment) -> Value {
 }
 
 /// One item. Records from before verdicts kept their text are named from what is known of the id.
-fn entry(id: &str, text: &str, source: &str, status: &str, evidence: &str, own: Option<&Item>) -> Value {
-    let builtin = BUILTIN_ITEMS.iter().find(|(known, _)| *known == id.split('@').next().unwrap_or(id));
+fn entry(
+    id: &str,
+    text: &str,
+    source: &str,
+    status: &str,
+    evidence: &str,
+    own: Option<&Item>,
+) -> Value {
+    let builtin = BUILTIN_ITEMS
+        .iter()
+        .find(|(known, _)| *known == id.split('@').next().unwrap_or(id));
     let text = own
         .map(|item| item.text.as_str())
         .or(Some(text).filter(|text| !text.is_empty()))
@@ -415,8 +480,13 @@ mod business_board_tests {
             });
             questions(vec![request]).remove(0)
         };
-        let wrapped = card("cd /tmp/demo && timeout 60 gh pr merge 41 --repo owner/app --merge 2>&1 | tail -3");
-        assert_eq!(wrapped["merge_target"], json!({"repo":"owner/app","number":41,"head":null}));
+        let wrapped = card(
+            "cd /tmp/demo && timeout 60 gh pr merge 41 --repo owner/app --merge 2>&1 | tail -3",
+        );
+        assert_eq!(
+            wrapped["merge_target"],
+            json!({"repo":"owner/app","number":41,"head":null})
+        );
         assert!(wrapped.get("fingerprint").is_none());
         let compound = card("gh pr merge 41 -R owner/app --delete-branch");
         assert_eq!(compound["merge_target"], json!({}));

@@ -463,10 +463,7 @@ after = ["build"]
         assert!(names_a_version(">=1.27"));
         assert!(names_a_version("22"));
         assert!(names_a_version("=1.27.3"));
-        assert!(
-            !names_a_version(""),
-            "no constraint constrains nothing"
-        );
+        assert!(!names_a_version(""), "no constraint constrains nothing");
         assert!(
             !names_a_version("latest"),
             "a constraint that names no version renders no check"
@@ -607,9 +604,8 @@ after = ["build"]
         );
         let setup_skill = skill_text(&tool, tool.step("setup").unwrap());
         assert!(
-            setup_skill.contains(
-                "`./.harness/tools/setup --force` runs it even when the check passes"
-            ),
+            setup_skill
+                .contains("`./.harness/tools/setup --force` runs it even when the check passes"),
             "{setup_skill}"
         );
     }
@@ -696,8 +692,11 @@ after = ["build"]
         let bin = home.join("stub-bin");
         std::fs::create_dir_all(&bin).unwrap();
         let go = bin.join("go");
-        std::fs::write(&go, format!("#!/bin/sh\necho \"go version {version} linux/amd64\"\n"))
-            .unwrap();
+        std::fs::write(
+            &go,
+            format!("#!/bin/sh\necho \"go version {version} linux/amd64\"\n"),
+        )
+        .unwrap();
         make_executable(&go);
         bin
     }
@@ -742,20 +741,19 @@ after = ["build"]
         let test = root.join(".harness/tools/test");
 
         // The toolchain is what the stub says: the script runs setup, build, test, in order.
-        let (code, out, err) = run_script(&test, &elsewhere, &stub_go(scratch.path(), "1.28.1"), &[]);
+        let (code, out, err) =
+            run_script(&test, &elsewhere, &stub_go(scratch.path(), "1.28.1"), &[]);
         assert_eq!(code, 0, "{out}\n{err}");
         assert_eq!(log(&root).as_deref(), Some("setup\nbuild\ntest\n"));
 
         // The stub prints 1.26.0: the script fails fast at the top, naming what to run, and
         // nothing runs.
         std::fs::remove_file(root.join("tool.log")).unwrap();
-        let (code, out, err) = run_script(&test, &elsewhere, &stub_go(scratch.path(), "1.26.0"), &[]);
+        let (code, out, err) =
+            run_script(&test, &elsewhere, &stub_go(scratch.path(), "1.26.0"), &[]);
         assert_ne!(code, 0);
         let said = format!("{out}{err}");
-        assert!(
-            said.contains("this tool needs go >=1.27"),
-            "{said}"
-        );
+        assert!(said.contains("this tool needs go >=1.27"), "{said}");
         assert!(
             log(&root).is_none(),
             "nothing ran past the checks: {:?}",
@@ -777,7 +775,8 @@ after = ["build"]
         // Nothing ran since the log was last removed; start the scenario with no log either way.
         let _ = std::fs::remove_file(root.join("tool.log"));
         std::fs::write(root.join("satisfied"), "").unwrap();
-        let (code, out, err) = run_script(&test, &elsewhere, &stub_go(scratch.path(), "1.28.1"), &[]);
+        let (code, out, err) =
+            run_script(&test, &elsewhere, &stub_go(scratch.path(), "1.28.1"), &[]);
         assert_eq!(code, 0, "{out}\n{err}");
         assert_eq!(
             log(&root),

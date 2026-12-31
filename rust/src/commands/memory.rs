@@ -8,12 +8,12 @@ use crate::bail;
 use crate::candidates;
 use crate::cli::Args;
 use crate::commands::{maybe_project, say, EXIT_OK};
+use crate::config;
 use crate::inbox;
 use crate::memory::{self, EVERYWHERE};
 use crate::openviking;
 use crate::paths;
 use crate::util::{self, HarnessError, Result};
-use crate::config;
 
 /// The way Python's `%r` shows a string: single quotes, unless it holds one and no double quote.
 fn repr(text: &str) -> String {
@@ -33,7 +33,10 @@ pub fn cmd_memory_add(args: &Args) -> Result<i32> {
         let Some(project) = project.as_ref() else {
             bail!("--from needs a project (the message log is per project)");
         };
-        let Some(message) = inbox::messages(project).into_iter().find(|m| m.id == origin) else {
+        let Some(message) = inbox::messages(project)
+            .into_iter()
+            .find(|m| m.id == origin)
+        else {
             bail!("{origin} is not in this checkout's inbox");
         };
         source = message.id.clone();
@@ -65,7 +68,13 @@ pub fn cmd_memory_add(args: &Args) -> Result<i32> {
     }
     let project_id = scope_of(project.as_ref(), args.flag("everywhere"))
         .unwrap_or_else(|| EVERYWHERE.to_string());
-    let meta = memory::remember(&text, args.opt("type"), args.opt("name"), &project_id, &source)?;
+    let meta = memory::remember(
+        &text,
+        args.opt("type"),
+        args.opt("name"),
+        &project_id,
+        &source,
+    )?;
     say(&format!(
         "Remembered as {} ({}, {}){}",
         meta.name,
@@ -132,7 +141,9 @@ pub fn cmd_memory_show(args: &Args) -> Result<i32> {
         }
     ));
     if let Some((engineer, name)) = meta.from.split_once('/') {
-        say(&format!("Passed on by {engineer}, who calls it {name}. A message it names is theirs."));
+        say(&format!(
+            "Passed on by {engineer}, who calls it {name}. A message it names is theirs."
+        ));
     }
     say("");
     say(&meta.text);
@@ -212,7 +223,11 @@ pub fn cmd_memory_search(args: &Args) -> Result<i32> {
 fn cmd_memory_auto(args: &Args) -> Result<i32> {
     let wanted = args.first("").to_string();
     if wanted.is_empty() {
-        say(if candidates::on() { "Candidates are written down by themselves." } else { "Candidates are off: `harness memory auto on`, in your own terminal." });
+        say(if candidates::on() {
+            "Candidates are written down by themselves."
+        } else {
+            "Candidates are off: `harness memory auto on`, in your own terminal."
+        });
         return Ok(EXIT_OK);
     }
     if !matches!(wanted.as_str(), "on" | "off") {
@@ -221,7 +236,12 @@ fn cmd_memory_auto(args: &Args) -> Result<i32> {
     if crate::commands::human("Choosing what harness writes down by itself")? != "tty" {
         return Err(HarnessError::refused("run this in your own terminal"));
     }
-    config::set_value(&paths::engineer_config(), "memory", "auto", &json!(wanted == "on"))?;
+    config::set_value(
+        &paths::engineer_config(),
+        "memory",
+        "auto",
+        &json!(wanted == "on"),
+    )?;
     say(&format!("Candidates are {wanted}."));
     Ok(EXIT_OK)
 }
@@ -229,7 +249,13 @@ fn cmd_memory_auto(args: &Args) -> Result<i32> {
 fn cmd_memory_candidates(_: &Args) -> Result<i32> {
     let waiting = candidates::waiting(None);
     for c in &waiting {
-        say(&format!("{} [{}] {} (seen in {})", c.id, c.kind, c.text, c.refs.join(", ")));
+        say(&format!(
+            "{} [{}] {} (seen in {})",
+            c.id,
+            c.kind,
+            c.text,
+            c.refs.join(", ")
+        ));
     }
     if waiting.is_empty() {
         say("No candidates.");
@@ -366,7 +392,10 @@ mod tests {
             ))
         });
         assert_eq!(result.unwrap(), 0);
-        assert_eq!(out_of(&cell), "Remembered as deploy-rule (feedback, everywhere)");
+        assert_eq!(
+            out_of(&cell),
+            "Remembered as deploy-rule (feedback, everywhere)"
+        );
 
         let (result, cell) = run(&home, || {
             cmd_memory_list(&args("memory list", &[("type", word("feedback"))], &[]))
@@ -413,10 +442,7 @@ mod tests {
             out_of(&cell),
             format!(
                 "{:<28} {:<9} {:<10} {}",
-                "postgres-is-the-session-store",
-                "project",
-                "*",
-                "Postgres is the session store"
+                "postgres-is-the-session-store", "project", "*", "Postgres is the session store"
             ),
             "what is left is listed in the recorded columns"
         );
@@ -438,20 +464,14 @@ mod tests {
             error.message,
             "a memory needs text: the fact, and for feedback the why and when to apply it"
         );
-        let (result, cell) = run(&home, || {
-            cmd_memory_list(&args("memory list", &[], &[]))
-        });
+        let (result, cell) = run(&home, || cmd_memory_list(&args("memory list", &[], &[])));
         assert_eq!(result.unwrap(), 0);
         assert_eq!(
             out_of(&cell),
             "Nothing remembered yet. Keep shared rules in Git. Use memory for personal preferences and pointers."
         );
         let (result, _cell) = run(&home, || {
-            cmd_memory_add(&args(
-                "memory add",
-                &[("origin", word("M-1"))],
-                &["text"],
-            ))
+            cmd_memory_add(&args("memory add", &[("origin", word("M-1"))], &["text"]))
         });
         assert_eq!(
             result.unwrap_err().message,
@@ -469,10 +489,7 @@ mod tests {
         let (result, _cell) = run(&home, || {
             cmd_memory_rm(&args("memory rm", &[], &["no-such-note"]))
         });
-        assert_eq!(
-            result.unwrap_err().message,
-            "no memory named no-such-note"
-        );
+        assert_eq!(result.unwrap_err().message, "no memory named no-such-note");
         let (result, cell) = run(&home, || {
             cmd_memory_search(&args("memory search", &[], &["kafka"]))
         });
@@ -497,7 +514,14 @@ mod tests {
             cmd_memory_add(&args(
                 "memory add",
                 &[("type", word("project"))],
-                &["postgres", "connections", "are", "pooled", "by", "pgbouncer"],
+                &[
+                    "postgres",
+                    "connections",
+                    "are",
+                    "pooled",
+                    "by",
+                    "pgbouncer",
+                ],
             ))
         })
         .0

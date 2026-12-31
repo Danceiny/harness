@@ -22,7 +22,11 @@ fn files_under(dir: &Path, prefix: &str, out: &mut BTreeSet<String>) {
     entries.sort_by_key(std::fs::DirEntry::file_name);
     for entry in entries {
         let name = entry.file_name().to_string_lossy().to_string();
-        let rel = if prefix.is_empty() { name.clone() } else { format!("{prefix}/{name}") };
+        let rel = if prefix.is_empty() {
+            name.clone()
+        } else {
+            format!("{prefix}/{name}")
+        };
         if entry.path().is_dir() {
             files_under(&entry.path(), &rel, out);
         } else {
@@ -33,8 +37,13 @@ fn files_under(dir: &Path, prefix: &str, out: &mut BTreeSet<String>) {
 
 /// `results/evidence/E-20261220-02be62.meta.json` is covered by `results/evidence/*.meta.json`.
 fn covered_by_a_glob(readme: &str, rel: &str) -> bool {
-    let Some((dir, file)) = rel.rsplit_once('/') else { return false };
-    let Some((_, ext)) = file.split_once('-').map(|(_, rest)| rest).and_then(|r| r.split_once('.'))
+    let Some((dir, file)) = rel.rsplit_once('/') else {
+        return false;
+    };
+    let Some((_, ext)) = file
+        .split_once('-')
+        .map(|(_, rest)| rest)
+        .and_then(|r| r.split_once('.'))
     else {
         return false;
     };
@@ -69,7 +78,10 @@ fn every_prompt_the_results_name_is_in_the_record() {
     let attempts = value["candidate"]["attempts"]
         .as_object()
         .expect("results.json records candidate.attempts");
-    assert!(!attempts.is_empty(), "results.json records no attempt at all");
+    assert!(
+        !attempts.is_empty(),
+        "results.json records no attempt at all"
+    );
     for (id, attempt) in attempts {
         let prompt = attempt["prompt"].as_str().unwrap_or_else(|| {
             panic!("attempt {id} records no prompt path");

@@ -343,7 +343,8 @@ pub fn load() -> Result<Option<Worker>> {
 
 /// Write one home's record.
 pub fn save_in(home: &Path, worker: &Worker) -> Result<()> {
-    let value = serde_json::to_value(worker).map_err(|error| HarnessError::new(error.to_string()))?;
+    let value =
+        serde_json::to_value(worker).map_err(|error| HarnessError::new(error.to_string()))?;
     util::write_json(&path_in(home), &value, util::DEFAULT_MODE)
 }
 
@@ -480,7 +481,13 @@ pub fn create_in(home: &Path, org: &str, owner: &str, id: &str, round: &str) -> 
 
 /// Derive a v1 record from old Engineer data: an `engineer.toml` (and whatever tasks sit beside
 /// it) with no worker fields. Nothing is written; the caller decides where the record goes.
-pub fn from_legacy(home: &Path, org: &str, owner: &str, round: &str, moment: Moment) -> Result<Worker> {
+pub fn from_legacy(
+    home: &Path,
+    org: &str,
+    owner: &str,
+    round: &str,
+    moment: Moment,
+) -> Result<Worker> {
     let home = util::realpath(home);
     if !home.join("engineer.toml").is_file() {
         bail!(
@@ -550,7 +557,8 @@ pub fn authority_digest(home: &Path) -> String {
 
 /// SHA-256 of a file's bytes, as 64 lower-case hex characters.
 pub fn sha256_file(path: &Path) -> Result<String> {
-    let bytes = fs::read(path).map_err(|error| HarnessError::new(format!("{}: {}", path.display(), error)))?;
+    let bytes = fs::read(path)
+        .map_err(|error| HarnessError::new(format!("{}: {}", path.display(), error)))?;
     Ok(sha256_bytes(&bytes))
 }
 
@@ -591,7 +599,13 @@ pub fn use_tool(
     let authority_changed = previous_authority
         .as_deref()
         .is_some_and(|before| before != authority);
-    let seq = worker.executions.iter().map(|step| step.seq).max().unwrap_or(0) + 1;
+    let seq = worker
+        .executions
+        .iter()
+        .map(|step| step.seq)
+        .max()
+        .unwrap_or(0)
+        + 1;
     let at = util::iso(moment);
     let seen = seen_evidence(home, evidence);
     let execution = Execution {
@@ -647,7 +661,9 @@ fn seen_evidence(home: &Path, evidence: &str) -> Seen {
         ..Seen::default()
     };
     match standing_of(&directory) {
-        Standing::Verified(_) => seen.seal = crate::seal::carried_digest(&directory).unwrap_or_default(),
+        Standing::Verified(_) => {
+            seen.seal = crate::seal::carried_digest(&directory).unwrap_or_default()
+        }
         Standing::Unverified => {}
         Standing::Omitted => seen.omitted = true,
         Standing::Altered(wrong) => seen.altered = wrong.join("; "),
@@ -661,7 +677,10 @@ fn seen_evidence(home: &Path, evidence: &str) -> Seen {
 fn standing_of(directory: &Path) -> Standing {
     match crate::evidence::read_at(directory) {
         Ok(meta) => crate::seal::standing(&meta),
-        Err(error) => Standing::Altered(vec![format!("its meta.json cannot be read ({})", error.message)]),
+        Err(error) => Standing::Altered(vec![format!(
+            "its meta.json cannot be read ({})",
+            error.message
+        )]),
     }
 }
 
@@ -688,7 +707,10 @@ pub fn deliver(
     let meta = fs::metadata(&real)
         .map_err(|error| HarnessError::new(format!("{}: {}", file.display(), error)))?;
     if !meta.is_file() {
-        bail!("{} is not a file: a deliverable is one file", file.display());
+        bail!(
+            "{} is not a file: a deliverable is one file",
+            file.display()
+        );
     }
     let root_real = util::realpath(root);
     let relative = match real.strip_prefix(&root_real) {
@@ -723,7 +745,13 @@ pub fn deliver(
                 seen,
             });
         }
-        let revision = existing.versions.iter().map(|v| v.revision).max().unwrap_or(0) + 1;
+        let revision = existing
+            .versions
+            .iter()
+            .map(|v| v.revision)
+            .max()
+            .unwrap_or(0)
+            + 1;
         existing.versions.push(DeliverableVersion {
             revision,
             at: at.clone(),
@@ -860,9 +888,10 @@ fn open_item_of(home: &Path, task: &Task) -> OpenItem {
         layer: task.layer.clone(),
         open_dod,
         open_asks,
-        blocked: task.blocked.as_ref().map(|blocked| {
-            format!("{} — needs: {}", blocked.reason, blocked.need)
-        }),
+        blocked: task
+            .blocked
+            .as_ref()
+            .map(|blocked| format!("{} — needs: {}", blocked.reason, blocked.need)),
     }
 }
 
@@ -980,17 +1009,18 @@ fn base_of(item: &Deliverable, root: &Path) -> PathBuf {
 fn workspace_of(item: &Deliverable, root: &Path) -> Workspace {
     let recorded = item.workspace.trim().to_string();
     let base = base_of(item, root);
-    let place = |state: &str, found: String, told_apart: bool, detail: String, problem: bool| Workspace {
-        of: item.id.clone(),
-        path: item.path.clone(),
-        root: item.root.trim().to_string(),
-        state: state.to_string(),
-        recorded: recorded.clone(),
-        found,
-        told_apart,
-        detail,
-        problem,
-    };
+    let place =
+        |state: &str, found: String, told_apart: bool, detail: String, problem: bool| Workspace {
+            of: item.id.clone(),
+            path: item.path.clone(),
+            root: item.root.trim().to_string(),
+            state: state.to_string(),
+            recorded: recorded.clone(),
+            found,
+            told_apart,
+            detail,
+            problem,
+        };
     if item.root.trim().is_empty() {
         return place(
             WORKSPACE_HERE,
@@ -1318,18 +1348,27 @@ pub fn check_in(home: &Path, worker: &Worker, root: &Path) -> Vec<String> {
         }
     }
     let expected_engineer = home_name(home);
-    if !worker.engineer.trim().is_empty() && !expected_engineer.is_empty() && worker.engineer != expected_engineer {
+    if !worker.engineer.trim().is_empty()
+        && !expected_engineer.is_empty()
+        && worker.engineer != expected_engineer
+    {
         problems.push(format!(
             "engineer is {:?} but this home is engineer `{expected_engineer}`",
             worker.engineer
         ));
     }
     let (identity, has_file) = legacy_identity(home);
-    if has_file && !identity.id.trim().is_empty() && worker.owner != identity.id.trim() && worker.id != identity.id.trim() {
+    if has_file
+        && !identity.id.trim().is_empty()
+        && worker.owner != identity.id.trim()
+        && worker.id != identity.id.trim()
+    {
         problems.push(format!(
             "neither the worker id ({:?}) nor the owner ({:?}) is this engineer's id ({:?}) — the \
              record does not name anyone who works here",
-            worker.id, worker.owner, identity.id.trim()
+            worker.id,
+            worker.owner,
+            identity.id.trim()
         ));
     }
     if let Some(migrated) = &worker.migrated_from {
@@ -1348,7 +1387,11 @@ pub fn check_in(home: &Path, worker: &Worker, root: &Path) -> Vec<String> {
     for (index, step) in worker.executions.iter().enumerate() {
         let want = index as i64 + 1;
         if step.seq != want {
-            problems.push(format!("execution {} has seq {} (want {want})", index + 1, step.seq));
+            problems.push(format!(
+                "execution {} has seq {} (want {want})",
+                index + 1,
+                step.seq
+            ));
         }
         if step.tool.trim().is_empty() {
             problems.push(format!("execution {} names no tool", step.seq));
@@ -1370,14 +1413,19 @@ pub fn check_in(home: &Path, worker: &Worker, root: &Path) -> Vec<String> {
     }
     match (&worker.current, worker.executions.last()) {
         (Some(current), Some(last)) => {
-            if current.tool != last.tool || current.version != last.version || current.since != last.at {
+            if current.tool != last.tool
+                || current.version != last.version
+                || current.since != last.at
+            {
                 problems.push(format!(
                     "current ({}/{}) is not the last execution ({}/{} at {})",
                     current.tool, current.version, last.tool, last.version, last.at
                 ));
             }
         }
-        (Some(_), None) => problems.push("current names a tool but no execution is recorded".to_string()),
+        (Some(_), None) => {
+            problems.push("current names a tool but no execution is recorded".to_string())
+        }
         (None, Some(last)) => problems.push(format!(
             "execution {} is recorded but current is empty",
             last.seq
@@ -1487,7 +1535,9 @@ pub fn check_in(home: &Path, worker: &Worker, root: &Path) -> Vec<String> {
                         view.round,
                         view.committed_tokens,
                         ledger::usd(view.committed_cost_micro),
-                        view.token_cap.map(|cap| cap.to_string()).unwrap_or_else(|| "none".into()),
+                        view.token_cap
+                            .map(|cap| cap.to_string())
+                            .unwrap_or_else(|| "none".into()),
                         view.cost_ceiling_micro
                             .map(ledger::usd)
                             .unwrap_or_else(|| "none".into())
@@ -1495,7 +1545,9 @@ pub fn check_in(home: &Path, worker: &Worker, root: &Path) -> Vec<String> {
                 }
             }
             Ok(None) => {}
-            Err(error) => problems.push(format!("budget round {}: {}", worker.round, error.message)),
+            Err(error) => {
+                problems.push(format!("budget round {}: {}", worker.round, error.message))
+            }
         }
     }
     problems
@@ -1529,7 +1581,10 @@ mod tests {
         assert_eq!(worker.org, "harness-rd");
         assert_eq!(worker.engineer, "default");
         assert!(worker.executions.is_empty() && worker.deliverables.is_empty());
-        assert!(create("", "", "", "").is_err(), "an organization is required");
+        assert!(
+            create("", "", "", "").is_err(),
+            "an organization is required"
+        );
         let _ = home;
     }
 
@@ -1570,18 +1625,36 @@ mod tests {
         )
         .unwrap();
         assert_eq!(second.execution.seq, 2);
-        assert!(!second.authority_changed, "a tool switch never changes authority");
+        assert!(
+            !second.authority_changed,
+            "a tool switch never changes authority"
+        );
         assert_eq!(second.execution.authority, first.execution.authority);
         assert_eq!(worker.current.as_ref().unwrap().tool, "codex");
-        assert_eq!(worker.owner, "ada-test", "owner is preserved across the switch");
-        assert_eq!(fs::read(home.engineer().join("engineer.toml")).unwrap(), before);
-        assert_eq!(fs::read(home.engineer().join("policy.toml")).unwrap(), policy_before);
+        assert_eq!(
+            worker.owner, "ada-test",
+            "owner is preserved across the switch"
+        );
+        assert_eq!(
+            fs::read(home.engineer().join("engineer.toml")).unwrap(),
+            before
+        );
+        assert_eq!(
+            fs::read(home.engineer().join("policy.toml")).unwrap(),
+            policy_before
+        );
         assert!(check_in(&home.engineer(), &worker, &home.dir.path()).is_empty());
         // A human edit to the rules is visible to the check, and re-baselining records it.
-        fs::write(home.engineer().join("policy.toml"), "# policy\n[scenario.publish]\nmode = \"deny\"\n").unwrap();
+        fs::write(
+            home.engineer().join("policy.toml"),
+            "# policy\n[scenario.publish]\nmode = \"deny\"\n",
+        )
+        .unwrap();
         let problems = check_in(&home.engineer(), &worker, &home.dir.path());
         assert!(
-            problems.iter().any(|problem| problem.contains("authority changed since execution 2")),
+            problems
+                .iter()
+                .any(|problem| problem.contains("authority changed since execution 2")),
             "{problems:?}"
         );
         let rebased = use_tool(
@@ -1606,10 +1679,25 @@ mod tests {
         let home = setup_home("worker-version-", "harness-rd");
         let mut worker = create("harness-rd", "", "", "").unwrap();
         let moment = util::parse_iso("2026-12-21T10:00:00Z").unwrap();
-        use_tool(&mut worker, &home.engineer(), "codex", "", "", "", "", "", "", moment).unwrap();
+        use_tool(
+            &mut worker,
+            &home.engineer(),
+            "codex",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            moment,
+        )
+        .unwrap();
         assert_eq!(worker.executions[0].version, UNKNOWN_VERSION);
         let problems = check_in(&home.engineer(), &worker, &home.dir.path());
-        assert!(problems.iter().any(|p| p.contains("unknown")), "{problems:?}");
+        assert!(
+            problems.iter().any(|p| p.contains("unknown")),
+            "{problems:?}"
+        );
     }
 
     #[test]
@@ -1621,56 +1709,152 @@ mod tests {
         let file = root.join("retry.py");
         fs::write(&file, "def retry(): return 1\n").unwrap();
         let moment = util::parse_iso("2026-12-21T10:00:00Z").unwrap();
-        let first = deliver(&mut worker, &home.engineer(), &root, &file, "T-1", "E-1", "run-1:cand-1", "", moment).unwrap();
+        let first = deliver(
+            &mut worker,
+            &home.engineer(),
+            &root,
+            &file,
+            "T-1",
+            "E-1",
+            "run-1:cand-1",
+            "",
+            moment,
+        )
+        .unwrap();
         assert!(!first.already_recorded && !first.new_revision);
         assert_eq!(first.deliverable.id, "D1");
         assert_eq!(first.deliverable.path, "retry.py");
-        assert_eq!(first.deliverable.sha256, sha256_bytes(b"def retry(): return 1\n"));
+        assert_eq!(
+            first.deliverable.sha256,
+            sha256_bytes(b"def retry(): return 1\n")
+        );
         assert_eq!(first.deliverable.versions.len(), 1);
         // Same deliverable, same content: idempotent, nothing added.
-        let again = deliver(&mut worker, &home.engineer(), &root, &file, "T-1", "E-1", "run-1:cand-1", "", moment).unwrap();
+        let again = deliver(
+            &mut worker,
+            &home.engineer(),
+            &root,
+            &file,
+            "T-1",
+            "E-1",
+            "run-1:cand-1",
+            "",
+            moment,
+        )
+        .unwrap();
         assert!(again.already_recorded);
         assert_eq!(again.deliverable.id, "D1");
         assert_eq!(worker.deliverables.len(), 1);
         assert_eq!(worker.deliverables[0].versions.len(), 1);
         // Same deliverable, different content: revision 2 of the same deliverable, same delivery key.
         fs::write(&file, "def retry(): return 2\n").unwrap();
-        let second = deliver(&mut worker, &home.engineer(), &root, &file, "T-1", "E-2", "run-1:cand-1", "second try", moment).unwrap();
+        let second = deliver(
+            &mut worker,
+            &home.engineer(),
+            &root,
+            &file,
+            "T-1",
+            "E-2",
+            "run-1:cand-1",
+            "second try",
+            moment,
+        )
+        .unwrap();
         assert!(second.new_revision && !second.already_recorded);
         assert_eq!(second.deliverable.id, "D1");
-        assert_eq!(second.deliverable.sha256, sha256_bytes(b"def retry(): return 2\n"));
+        assert_eq!(
+            second.deliverable.sha256,
+            sha256_bytes(b"def retry(): return 2\n")
+        );
         assert_eq!(second.deliverable.versions.len(), 2);
-        assert_eq!(second.deliverable.versions[0].sha256, first.deliverable.sha256);
+        assert_eq!(
+            second.deliverable.versions[0].sha256,
+            first.deliverable.sha256
+        );
         assert_eq!(second.deliverable.versions[1].revision, 2);
         assert_eq!(second.deliverable.versions[1].evidence, "E-2");
-        assert_eq!(worker.deliverables.len(), 1, "one delivery key stays one deliverable");
+        assert_eq!(
+            worker.deliverables.len(),
+            1,
+            "one delivery key stays one deliverable"
+        );
         // A second file under the same delivery key is a second deliverable; the ledger still
         // charges the delivery key once.
         let other = root.join("test_retry.py");
         fs::write(&other, "assert retry() == 2\n").unwrap();
-        let third = deliver(&mut worker, &home.engineer(), &root, &other, "T-1", "E-3", "run-1:cand-1", "", moment).unwrap();
+        let third = deliver(
+            &mut worker,
+            &home.engineer(),
+            &root,
+            &other,
+            "T-1",
+            "E-3",
+            "run-1:cand-1",
+            "",
+            moment,
+        )
+        .unwrap();
         assert_eq!(third.deliverable.id, "D2");
         assert_eq!(worker.deliverables.len(), 2);
         // A file outside the workspace is refused.
         let outside = home.dir.path().join("outside.txt");
         fs::write(&outside, "x").unwrap();
-        let error = deliver(&mut worker, &home.engineer(), &root, &outside, "", "", "run-1:cand-2", "", moment).unwrap_err();
-        assert!(error.message.contains("outside the workspace"), "{}", error.message);
+        let error = deliver(
+            &mut worker,
+            &home.engineer(),
+            &root,
+            &outside,
+            "",
+            "",
+            "run-1:cand-2",
+            "",
+            moment,
+        )
+        .unwrap_err();
+        assert!(
+            error.message.contains("outside the workspace"),
+            "{}",
+            error.message
+        );
         // A missing delivery key is refused.
-        let error = deliver(&mut worker, &home.engineer(), &root, &file, "", "", "", "", moment).unwrap_err();
+        let error = deliver(
+            &mut worker,
+            &home.engineer(),
+            &root,
+            &file,
+            "",
+            "",
+            "",
+            "",
+            moment,
+        )
+        .unwrap_err();
         assert!(error.message.contains("--delivery"), "{}", error.message);
-        assert!(check_in(&home.engineer(), &worker, &root).is_empty(), "{:?}", check_in(&home.engineer(), &worker, &root));
+        assert!(
+            check_in(&home.engineer(), &worker, &root).is_empty(),
+            "{:?}",
+            check_in(&home.engineer(), &worker, &root)
+        );
         // A recorded deliverable that changed on disk is a check problem.
         fs::write(&file, "tampered\n").unwrap();
         let problems = check_in(&home.engineer(), &worker, &root);
-        assert!(problems.iter().any(|p| p.contains("changed on disk")), "{problems:?}");
+        assert!(
+            problems.iter().any(|p| p.contains("changed on disk")),
+            "{problems:?}"
+        );
     }
 
     #[test]
     fn old_engineer_data_reads_cleanly_and_migrates_to_a_v1_record() {
         let home = setup_home("worker-legacy-", "");
-        assert!(load_in(&home.engineer()).unwrap().is_none(), "old data has no record");
-        assert!(org_of_home(&home.engineer()).is_none(), "and no organization to refuse on");
+        assert!(
+            load_in(&home.engineer()).unwrap().is_none(),
+            "old data has no record"
+        );
+        assert!(
+            org_of_home(&home.engineer()).is_none(),
+            "and no organization to refuse on"
+        );
         let moment = util::parse_iso("2026-12-21T10:00:00Z").unwrap();
         let worker = from_legacy(&home.engineer(), "harness-rd", "", "", moment).unwrap();
         assert_eq!(worker.schema, SCHEMA);
@@ -1688,7 +1872,14 @@ mod tests {
         let loaded = load_in(&home.engineer()).unwrap().unwrap();
         assert_eq!(loaded, worker);
         assert_eq!(org_of_home(&home.engineer()).as_deref(), Some("harness-rd"));
-        assert!(from_legacy(&home.dir.path().join("nowhere"), "harness-rd", "", "", moment).is_err());
+        assert!(from_legacy(
+            &home.dir.path().join("nowhere"),
+            "harness-rd",
+            "",
+            "",
+            moment
+        )
+        .is_err());
         let no_org = from_legacy(&home.engineer(), "", "", "", moment).unwrap_err();
         assert!(no_org.message.contains("--org"), "{}", no_org.message);
     }
@@ -1730,21 +1921,54 @@ mod tests {
         keep_evidence(&engineer, "demo", "2026-12-21", "E-here");
         // The id is in this home's store: the step records which store it was found in.
         let found = use_tool(
-            &mut worker, &engineer, "claude", "2.1.353", "", "T-1", "S-1", "E-here", "", moment,
+            &mut worker,
+            &engineer,
+            "claude",
+            "2.1.353",
+            "",
+            "T-1",
+            "S-1",
+            "E-here",
+            "",
+            moment,
         )
         .unwrap();
         assert_eq!(found.seen.here, Some(true));
-        assert_eq!(found.execution.evidence_store, crate::evidence::store_id(&engineer));
+        assert_eq!(
+            found.execution.evidence_store,
+            crate::evidence::store_id(&engineer)
+        );
         // The id is nowhere here: no store is recorded, because none was looked in and found.
         let absent = use_tool(
-            &mut worker, &engineer, "codex", "0.177.4", "", "T-1", "S-2", "E-gone", "", moment,
+            &mut worker,
+            &engineer,
+            "codex",
+            "0.177.4",
+            "",
+            "T-1",
+            "S-2",
+            "E-gone",
+            "",
+            moment,
         )
         .unwrap();
         assert_eq!(absent.seen.here, Some(false));
-        assert!(absent.execution.evidence_store.is_empty(), "a store is never claimed unseen");
+        assert!(
+            absent.execution.evidence_store.is_empty(),
+            "a store is never claimed unseen"
+        );
         // No evidence named at all: nothing to say either way.
         let silent = use_tool(
-            &mut worker, &engineer, "codex", "0.177.4", "", "T-1", "S-3", "", "", moment,
+            &mut worker,
+            &engineer,
+            "codex",
+            "0.177.4",
+            "",
+            "T-1",
+            "S-3",
+            "",
+            "",
+            moment,
         )
         .unwrap();
         assert_eq!(silent.seen.here, None);
@@ -1755,7 +1979,11 @@ mod tests {
         fs::create_dir_all(&fresh).unwrap();
         let before = crate::evidence::store_id(&fresh);
         keep_evidence(&fresh, "demo", "2026-12-21", "E-three");
-        assert_eq!(before, crate::evidence::store_id(&fresh), "the id does not move when the store fills");
+        assert_eq!(
+            before,
+            crate::evidence::store_id(&fresh),
+            "the id does not move when the store fills"
+        );
         assert_ne!(
             crate::evidence::store_id(&engineer),
             crate::evidence::store_id(&second_machine(&home)),
@@ -1776,31 +2004,95 @@ mod tests {
         let moment = util::parse_iso("2026-12-21T10:00:00Z").unwrap();
         let mut worker = create("harness-rd", "", "", "").unwrap();
         keep_evidence(&engineer, "demo", "2026-12-21", "E-here");
-        use_tool(&mut worker, &engineer, "claude", "2.1.353", "", "T-1", "S-1", "E-here", "", moment).unwrap();
-        deliver(&mut worker, &engineer, &root, &file, "T-1", "E-here", "run-1:cand-1", "", moment).unwrap();
-        deliver(&mut worker, &engineer, &root, &plain, "T-1", "", "run-1:cand-1", "", moment).unwrap();
+        use_tool(
+            &mut worker,
+            &engineer,
+            "claude",
+            "2.1.353",
+            "",
+            "T-1",
+            "S-1",
+            "E-here",
+            "",
+            moment,
+        )
+        .unwrap();
+        deliver(
+            &mut worker,
+            &engineer,
+            &root,
+            &file,
+            "T-1",
+            "E-here",
+            "run-1:cand-1",
+            "",
+            moment,
+        )
+        .unwrap();
+        deliver(
+            &mut worker,
+            &engineer,
+            &root,
+            &plain,
+            "T-1",
+            "",
+            "run-1:cand-1",
+            "",
+            moment,
+        )
+        .unwrap();
 
         // On the machine that recorded it: proved here for the deliverable that has evidence, not
         // proved for the one that never had any — and that is not a problem, as before.
         let proofs = proofs_in(&engineer, &worker);
         assert_eq!(proofs.len(), 3, "{proofs:#?}");
-        assert_eq!((proofs[0].kind.as_str(), proofs[0].of.as_str()), ("deliverable", "D1"));
+        assert_eq!(
+            (proofs[0].kind.as_str(), proofs[0].of.as_str()),
+            ("deliverable", "D1")
+        );
         assert_eq!(proofs[0].state, PROVED_HERE);
         assert!(!proofs[0].problem);
-        assert_eq!(proofs[1].state, NOT_PROVED, "D2 has no evidence: {}", proofs[1].detail);
+        assert_eq!(
+            proofs[1].state, NOT_PROVED,
+            "D2 has no evidence: {}",
+            proofs[1].detail
+        );
         assert!(proofs[1].detail.contains("no evidence recorded") && !proofs[1].problem);
-        assert_eq!((proofs[2].kind.as_str(), proofs[2].state.as_str()), ("execution", PROVED_HERE));
+        assert_eq!(
+            (proofs[2].kind.as_str(), proofs[2].state.as_str()),
+            ("execution", PROVED_HERE)
+        );
 
         // The same record read on a second machine, which cannot read that store: proved
         // elsewhere, naming the store, and not a problem — the proof is not missing, it is there.
         let other = second_machine(&home);
         let elsewhere = proofs_in(&other, &worker);
-        assert_eq!(elsewhere[0].state, PROVED_ELSEWHERE, "{}", elsewhere[0].detail);
+        assert_eq!(
+            elsewhere[0].state, PROVED_ELSEWHERE,
+            "{}",
+            elsewhere[0].detail
+        );
         assert_eq!(elsewhere[0].store, crate::evidence::store_id(&engineer));
-        assert!(elsewhere[0].detail.contains("which this machine cannot read"), "{}", elsewhere[0].detail);
-        assert!(elsewhere[0].detail.contains("claim, not proof"), "{}", elsewhere[0].detail);
-        assert!(!elsewhere[0].problem, "an unreachable store is not a missing record");
-        assert_eq!(elsewhere[1].state, NOT_PROVED, "no evidence is no evidence on any machine");
+        assert!(
+            elsewhere[0]
+                .detail
+                .contains("which this machine cannot read"),
+            "{}",
+            elsewhere[0].detail
+        );
+        assert!(
+            elsewhere[0].detail.contains("claim, not proof"),
+            "{}",
+            elsewhere[0].detail
+        );
+        assert!(
+            !elsewhere[0].problem,
+            "an unreachable store is not a missing record"
+        );
+        assert_eq!(
+            elsewhere[1].state, NOT_PROVED,
+            "no evidence is no evidence on any machine"
+        );
         assert_eq!(elsewhere[2].state, PROVED_ELSEWHERE);
         // Carried over afterwards (a task bundle, an rsync of the store): the fact that it is
         // here beats the store the record names.
@@ -1820,7 +2112,11 @@ mod tests {
         let older = proofs_in(&engineer, &deleted);
         assert_eq!(older[0].state, NOT_PROVED);
         assert!(older[0].problem);
-        assert!(older[0].detail.contains("does not say which store"), "{}", older[0].detail);
+        assert!(
+            older[0].detail.contains("does not say which store"),
+            "{}",
+            older[0].detail
+        );
     }
 
     /// A directory copied as a move to another machine copies it: contents, not metadata.
@@ -1850,7 +2146,8 @@ mod tests {
     /// ORG-02 H7: the record carries what the store sealed over the evidence, so proof read
     /// somewhere else was checked and not merely found.
     #[test]
-    fn what_the_store_sealed_over_the_evidence_is_carried_and_a_record_that_does_not_match_is_refused() {
+    fn what_the_store_sealed_over_the_evidence_is_carried_and_a_record_that_does_not_match_is_refused(
+    ) {
         let home = setup_home("worker-seal-", "harness-rd");
         let engineer = home.engineer();
         let root = home.dir.path().join("repo");
@@ -1864,13 +2161,36 @@ mod tests {
         // Recorded only from what harness checked itself: it read the record in that store and
         // the store's chain vouched for it.
         let step = use_tool(
-            &mut worker, &engineer, "claude", "2.1.353", "", "T-1", "S-1", "E-sealed", "", moment,
+            &mut worker,
+            &engineer,
+            "claude",
+            "2.1.353",
+            "",
+            "T-1",
+            "S-1",
+            "E-sealed",
+            "",
+            moment,
         )
         .unwrap();
-        assert_eq!(step.execution.evidence_seal, sealed, "the sealed digest is recorded with the step");
+        assert_eq!(
+            step.execution.evidence_seal, sealed,
+            "the sealed digest is recorded with the step"
+        );
         assert_eq!(step.seen.seal, sealed);
         assert!(step.seen.altered.is_empty());
-        deliver(&mut worker, &engineer, &root, &file, "T-1", "E-sealed", "run-1:cand-1", "", moment).unwrap();
+        deliver(
+            &mut worker,
+            &engineer,
+            &root,
+            &file,
+            "T-1",
+            "E-sealed",
+            "run-1:cand-1",
+            "",
+            moment,
+        )
+        .unwrap();
         assert_eq!(worker.deliverables[0].evidence_seal, sealed);
         assert_eq!(worker.deliverables[0].versions[0].evidence_seal, sealed);
 
@@ -1879,14 +2199,28 @@ mod tests {
         let proofs = proofs_in(&engineer, &worker);
         assert_eq!(proofs[0].state, PROVED_HERE, "{}", proofs[0].detail);
         assert_eq!(proofs[0].seal, sealed);
-        assert!(proofs[0].detail.contains("unchanged since it was sealed"), "{}", proofs[0].detail);
+        assert!(
+            proofs[0].detail.contains("unchanged since it was sealed"),
+            "{}",
+            proofs[0].detail
+        );
 
         // Read where that store cannot be reached: proof elsewhere that was verified when it was
         // carried — still not proof, and still not a problem.
         let other = second_machine(&home);
         let elsewhere = proofs_in(&other, &worker);
-        assert_eq!(elsewhere[0].state, PROVED_ELSEWHERE, "{}", elsewhere[0].detail);
-        assert!(elsewhere[0].detail.contains("verified when it was recorded"), "{}", elsewhere[0].detail);
+        assert_eq!(
+            elsewhere[0].state, PROVED_ELSEWHERE,
+            "{}",
+            elsewhere[0].detail
+        );
+        assert!(
+            elsewhere[0]
+                .detail
+                .contains("verified when it was recorded"),
+            "{}",
+            elsewhere[0].detail
+        );
         assert!(!elsewhere[0].problem);
 
         // Carried over and not the record that was sealed: refused — never proved here, and a
@@ -1900,7 +2234,13 @@ mod tests {
         let broken = proofs_in(&other, &worker);
         assert_eq!(broken[0].state, NOT_PROVED, "{}", broken[0].detail);
         assert!(broken[0].problem, "{}", broken[0].detail);
-        assert!(broken[0].detail.contains("is not the record that was sealed"), "{}", broken[0].detail);
+        assert!(
+            broken[0]
+                .detail
+                .contains("is not the record that was sealed"),
+            "{}",
+            broken[0].detail
+        );
 
         // The same record carried over whole (an rsync of the store, a task bundle): proved here
         // again, and checked.
@@ -1908,7 +2248,11 @@ mod tests {
         copy_tree(&engineer.join("evidence"), &other.join("evidence"));
         let carried = proofs_in(&other, &worker);
         assert_eq!(carried[0].state, PROVED_HERE, "{}", carried[0].detail);
-        assert!(carried[0].detail.contains("unchanged since it was sealed"), "{}", carried[0].detail);
+        assert!(
+            carried[0].detail.contains("unchanged since it was sealed"),
+            "{}",
+            carried[0].detail
+        );
 
         // A record from before harness carried the seal still reads as before — found here, and
         // the line says that is all it is.
@@ -1917,7 +2261,11 @@ mod tests {
         let found = proofs_in(&other, &older);
         assert_eq!(found[0].state, PROVED_HERE, "{}", found[0].detail);
         assert!(!found[0].problem);
-        assert!(found[0].detail.contains("not proof carried and checked"), "{}", found[0].detail);
+        assert!(
+            found[0].detail.contains("not proof carried and checked"),
+            "{}",
+            found[0].detail
+        );
 
         // And one whose own store says it was changed is not proved, seal recorded or not.
         fs::write(
@@ -1928,7 +2276,11 @@ mod tests {
         let altered = proofs_in(&other, &older);
         assert_eq!(altered[0].state, NOT_PROVED, "{}", altered[0].detail);
         assert!(altered[0].problem);
-        assert!(altered[0].detail.contains("output.log was changed"), "{}", altered[0].detail);
+        assert!(
+            altered[0].detail.contains("output.log was changed"),
+            "{}",
+            altered[0].detail
+        );
     }
 
     /// #235: an evidence record imported from a bundle exported without logs is omitted, not
@@ -1952,22 +2304,55 @@ mod tests {
             r#"{"id":"E-omitted","label":"gate","exit_code":0,"sealed":true,"log_omitted":{"sha256":"00","size":3,"reason":"bundle exported without logs"}}"#,
         )
         .unwrap();
-        crate::seal::add(&engineer.join("evidence/demo"), "E-omitted", "2026-12-21T10:00:00Z", &dir).unwrap();
+        crate::seal::add(
+            &engineer.join("evidence/demo"),
+            "E-omitted",
+            "2026-12-21T10:00:00Z",
+            &dir,
+        )
+        .unwrap();
 
         let step = use_tool(
-            &mut worker, &engineer, "claude", "2.1.353", "", "T-1", "S-1", "E-omitted", "", moment,
+            &mut worker,
+            &engineer,
+            "claude",
+            "2.1.353",
+            "",
+            "T-1",
+            "S-1",
+            "E-omitted",
+            "",
+            moment,
         )
         .unwrap();
         assert!(step.seen.omitted, "the record is seen as omitted");
-        assert!(step.seen.seal.is_empty(), "an omitted record carries no seal");
+        assert!(
+            step.seen.seal.is_empty(),
+            "an omitted record carries no seal"
+        );
         assert!(step.seen.altered.is_empty());
-        deliver(&mut worker, &engineer, &root, &file, "T-1", "E-omitted", "run-1:cand-1", "", moment).unwrap();
+        deliver(
+            &mut worker,
+            &engineer,
+            &root,
+            &file,
+            "T-1",
+            "E-omitted",
+            "run-1:cand-1",
+            "",
+            moment,
+        )
+        .unwrap();
         assert!(worker.deliverables[0].evidence_seal.is_empty());
 
         let proofs = proofs_in(&engineer, &worker);
         assert_eq!(proofs[0].state, NOT_PROVED, "{}", proofs[0].detail);
         assert!(proofs[0].problem, "{}", proofs[0].detail);
-        assert!(proofs[0].detail.contains("omitted, not verified"), "{}", proofs[0].detail);
+        assert!(
+            proofs[0].detail.contains("omitted, not verified"),
+            "{}",
+            proofs[0].detail
+        );
     }
 
     /// A git repository at `path` whose first commit is `message`, so two of them are two
@@ -1978,8 +2363,16 @@ mod tests {
         crate::testutil::git(
             path,
             &[
-                "git", "-c", "user.name=test", "-c", "user.email=test@example.invalid",
-                "commit", "-q", "--allow-empty", "-m", message,
+                "git",
+                "-c",
+                "user.name=test",
+                "-c",
+                "user.email=test@example.invalid",
+                "commit",
+                "-q",
+                "--allow-empty",
+                "-m",
+                message,
             ],
         );
     }
@@ -1997,13 +2390,31 @@ mod tests {
         let moment = util::parse_iso("2026-12-21T10:00:00Z").unwrap();
         let mut worker = create("harness-rd", "", "", "").unwrap();
         let outcome = deliver(
-            &mut worker, &engineer, &root, &file, "T-1", "", "run-1:cand-1", "", moment,
+            &mut worker,
+            &engineer,
+            &root,
+            &file,
+            "T-1",
+            "",
+            "run-1:cand-1",
+            "",
+            moment,
         )
         .unwrap();
         let recorded = workspace_id(&root);
-        assert_eq!(outcome.deliverable.workspace, recorded, "the workspace is recorded as it was seen");
-        assert!(recorded.ends_with(&tree_mark(&root)), "the mark of the tree is in it: {recorded}");
-        assert_ne!(tree_mark(&root), UNMARKED, "a git checkout can be told apart");
+        assert_eq!(
+            outcome.deliverable.workspace, recorded,
+            "the workspace is recorded as it was seen"
+        );
+        assert!(
+            recorded.ends_with(&tree_mark(&root)),
+            "the mark of the tree is in it: {recorded}"
+        );
+        assert_ne!(
+            tree_mark(&root),
+            UNMARKED,
+            "a git checkout can be told apart"
+        );
 
         // On the machine that recorded it: the workspace is here, and harness can say so because
         // the tree is the one it saw.
@@ -2013,15 +2424,28 @@ mod tests {
         assert_eq!(places[0].state, WORKSPACE_HERE, "{}", places[0].detail);
         assert!(places[0].told_apart, "{}", places[0].detail);
         assert!(!places[0].problem);
-        assert!(check_in(&engineer, &worker, &cwd).is_empty(), "{:?}", check_in(&engineer, &worker, &cwd));
+        assert!(
+            check_in(&engineer, &worker, &cwd).is_empty(),
+            "{:?}",
+            check_in(&engineer, &worker, &cwd)
+        );
 
         // The workspace is not on this machine: said as that, and never as a missing deliverable.
         let away = home.dir.path().join("repo-away");
         fs::rename(&root, &away).unwrap();
         let moved = workspaces_in(&worker, &cwd);
         assert_eq!(moved[0].state, WORKSPACE_ELSEWHERE, "{}", moved[0].detail);
-        assert!(!moved[0].problem, "a workspace left behind is not a problem with the record");
-        assert!(moved[0].detail.contains("is not a directory on this machine"), "{}", moved[0].detail);
+        assert!(
+            !moved[0].problem,
+            "a workspace left behind is not a problem with the record"
+        );
+        assert!(
+            moved[0]
+                .detail
+                .contains("is not a directory on this machine"),
+            "{}",
+            moved[0].detail
+        );
         let problems = check_in(&engineer, &worker, &cwd);
         assert!(
             !problems.iter().any(|line| line.contains("is missing at")),
@@ -2037,10 +2461,18 @@ mod tests {
         assert!(other[0].problem, "{}", other[0].detail);
         assert_eq!(other[0].recorded, recorded);
         assert_eq!(other[0].found, workspace_id(&root));
-        assert!(other[0].detail.contains("is not the workspace the deliverable came from"), "{}", other[0].detail);
+        assert!(
+            other[0]
+                .detail
+                .contains("is not the workspace the deliverable came from"),
+            "{}",
+            other[0].detail
+        );
         let problems = check_in(&engineer, &worker, &cwd);
         assert!(
-            problems.iter().any(|line| line.contains("is not the workspace the deliverable came from")),
+            problems
+                .iter()
+                .any(|line| line.contains("is not the workspace the deliverable came from")),
             "{problems:?}"
         );
         assert!(
@@ -2056,15 +2488,33 @@ mod tests {
         fs::write(&loose, "no repository here\n").unwrap();
         let mut second = create("harness-rd", "", "", "").unwrap();
         let outcome = deliver(
-            &mut second, &engineer, &plain, &loose, "T-1", "", "run-1:cand-2", "", moment,
+            &mut second,
+            &engineer,
+            &plain,
+            &loose,
+            "T-1",
+            "",
+            "run-1:cand-2",
+            "",
+            moment,
         )
         .unwrap();
-        assert!(outcome.deliverable.workspace.ends_with(UNMARKED), "{}", outcome.deliverable.workspace);
+        assert!(
+            outcome.deliverable.workspace.ends_with(UNMARKED),
+            "{}",
+            outcome.deliverable.workspace
+        );
         let unmarked = workspaces_in(&second, &cwd);
         assert_eq!(unmarked[0].state, WORKSPACE_HERE, "{}", unmarked[0].detail);
         assert!(!unmarked[0].told_apart, "{}", unmarked[0].detail);
         assert!(!unmarked[0].problem);
-        assert!(unmarked[0].detail.contains("cannot tell it from another tree"), "{}", unmarked[0].detail);
+        assert!(
+            unmarked[0]
+                .detail
+                .contains("cannot tell it from another tree"),
+            "{}",
+            unmarked[0].detail
+        );
 
         // A record written before harness recorded the workspace reads as before: the path is
         // there or it is not, and nothing claims the tree was recognised.
@@ -2073,10 +2523,20 @@ mod tests {
         let old_here = workspaces_in(&older, &cwd);
         assert_eq!(old_here[0].state, WORKSPACE_HERE, "{}", old_here[0].detail);
         assert!(!old_here[0].told_apart);
-        assert!(old_here[0].detail.contains("records no workspace of its own"), "{}", old_here[0].detail);
+        assert!(
+            old_here[0]
+                .detail
+                .contains("records no workspace of its own"),
+            "{}",
+            old_here[0].detail
+        );
         fs::remove_dir_all(&root).unwrap();
         let old_gone = workspaces_in(&older, &cwd);
-        assert_eq!(old_gone[0].state, WORKSPACE_ELSEWHERE, "{}", old_gone[0].detail);
+        assert_eq!(
+            old_gone[0].state, WORKSPACE_ELSEWHERE,
+            "{}",
+            old_gone[0].detail
+        );
         assert!(!old_gone[0].problem);
         let _ = away;
     }

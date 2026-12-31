@@ -79,7 +79,10 @@ fn the_att01_decision_queue_tests_hold() {
         "test_unreadable_task_list_fails_open_with_a_reason",
         "test_real_harness_read_only_adapter_queue_and_restart",
     ] {
-        assert!(stdout.contains(name), "missing {name} in:\n{stdout}\n{stderr}");
+        assert!(
+            stdout.contains(name),
+            "missing {name} in:\n{stdout}\n{stderr}"
+        );
     }
 }
 
@@ -103,8 +106,14 @@ fn the_old_att01_pipe_still_works() {
         tests.status.success(),
         "the prototype regression tests failed:\n{stdout}\n{stderr}"
     );
-    assert!(stderr.contains("Ran 2 tests"), "expected 2 prototype tests:\n{stderr}");
-    assert!(stdout.contains("ok") || stderr.contains("OK"), "{stdout}\n{stderr}");
+    assert!(
+        stderr.contains("Ran 2 tests"),
+        "expected 2 prototype tests:\n{stderr}"
+    );
+    assert!(
+        stdout.contains("ok") || stderr.contains("OK"),
+        "{stdout}\n{stderr}"
+    );
 
     // `python3 -B test_decisions.py | python3 -B decisions.py` still prints the 5-row snapshot.
     let replay = Command::new(&python)

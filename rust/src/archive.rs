@@ -108,11 +108,7 @@ pub fn build_payload<'a>(
         .as_deref()
         .or(task.result.as_ref().map(|r| r.at.as_str()))
         .unwrap_or("");
-    let head = task
-        .result
-        .as_ref()
-        .map(|r| r.head.as_str())
-        .unwrap_or("");
+    let head = task.result.as_ref().map(|r| r.head.as_str()).unwrap_or("");
     let mut evidence_ids = Vec::new();
     for result in results {
         if !result.evidence.is_empty() && !evidence_ids.contains(&result.evidence) {
@@ -240,8 +236,7 @@ pub fn publish_on_close(
 }
 
 pub fn archive_configured(archive: &ArchiveConfig) -> bool {
-    !archive.command.trim().is_empty()
-        || archive.backend.trim() == "lark-cli"
+    !archive.command.trim().is_empty() || archive.backend.trim() == "lark-cli"
 }
 
 fn publish(
@@ -312,8 +307,8 @@ fn publish_command(archive: &ArchiveConfig, payload: &Payload<'_>) -> Result<Pub
     } else {
         archive.timeout_seconds
     };
-    let body = serde_json::to_string(payload)
-        .map_err(|error| HarnessError::new(error.to_string()))?;
+    let body =
+        serde_json::to_string(payload).map_err(|error| HarnessError::new(error.to_string()))?;
     let vars = ekb_env(payload, &body);
     let (code, stdout, stderr) = run_shell(command, &body, &vars, timeout)?;
     if code != 0 {
@@ -331,9 +326,7 @@ fn publish_lark_cli(
     payload: &Payload<'_>,
 ) -> Result<PublishOutcome> {
     let lark = &archive.lark;
-    if lark.folder_token.is_empty()
-        && lark.wiki_token.is_empty()
-        && lark.parent_position.is_empty()
+    if lark.folder_token.is_empty() && lark.wiki_token.is_empty() && lark.parent_position.is_empty()
     {
         bail!(
             "archive.lark needs folder_token, wiki_token, or parent_position \
@@ -395,7 +388,7 @@ fn publish_lark_cli(
             util::one_line(&stderr, 400)
         );
     }
-  let mut outcome = parse_lark_json(&stdout);
+    let mut outcome = parse_lark_json(&stdout);
     outcome.backend = "lark-cli".to_string();
     if lark.dry_run {
         outcome.url = "(dry-run)".to_string();
@@ -493,7 +486,9 @@ fn run_shell(
 
     let mut child = Command::new("sh");
     child.arg("-c").arg(command);
-    child.env_remove("HARNESS_HUMAN_CHANNEL").env_remove(crate::snapshot::accept::SHOWN);
+    child
+        .env_remove("HARNESS_HUMAN_CHANNEL")
+        .env_remove(crate::snapshot::accept::SHOWN);
     for (key, value) in vars {
         child.env(key, value);
     }
@@ -564,15 +559,7 @@ pub fn publish_task(
         .unwrap_or_default();
     let handoff = fs::read_to_string(crate::handoff::path_for(&task)).unwrap_or_default();
     let archive = config::load_engineer()?.archive;
-    publish(
-        project,
-        &task,
-        &results,
-        &handoff,
-        force,
-        strict,
-        &archive,
-    )
+    publish(project, &task, &results, &handoff, force, strict, &archive)
 }
 
 fn reopen_results(result: &CloseResult) -> Vec<ItemResult> {

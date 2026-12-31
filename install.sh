@@ -21,7 +21,7 @@ engineer.toml, stops that). Everything it does can be undone with `install.sh --
 script is kept beside the binary whenever there is one to keep; when there is not, it says so.
 
 Where the binary comes from:
-  a release    macOS (Apple Silicon, Intel) and Linux (x86_64, arm64): downloaded, and its
+  a release    macOS (Apple Silicon) and Linux (x86_64, arm64): downloaded, and its
                checksum verified. The default when the script is piped into a shell.
   the source   with the Rust toolchain (1.85 or later): from a checkout, with --source, or
                on a machine that has no release.
@@ -298,6 +298,13 @@ case "$MODE" in
       x86_64|amd64) target_arch=x86_64 ;;
       *) die "no release for $(uname -m): build from source with --source" ;;
     esac
+    if [ "$target_os" = apple-darwin ] && [ "$target_arch" = x86_64 ]; then
+      if [ "$(sysctl -n sysctl.proc_translated 2>/dev/null || true)" = 1 ]; then
+        target_arch=aarch64
+      else
+        die "Intel Mac releases have ended. Use --source with a Rust toolchain."
+      fi
+    fi
     if [ "$VERSION" = latest ]; then
       step "Finding the latest release"
       if command -v curl >/dev/null 2>&1; then

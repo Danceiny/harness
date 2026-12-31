@@ -5,9 +5,10 @@
 # loader. Each part also starts its own workers. Limit concurrent parts while keeping the same
 # unit-test shards and the timing history used to order them.
 #
-# The `fmt` part is `scripts/fmt-check.sh`: a ratchet over `cargo fmt --all --check`, which reads
-# `scripts/fmt-debt.txt` and is red only for a file that is unformatted and not on that list. It
-# needs nothing built, so it costs about 6 s beside parts that run for minutes.
+# The `fmt` part is `scripts/fmt-check.sh`: `cargo fmt --all --check`, which reads
+# `scripts/fmt-debt.txt` (empty now that the tree is formatted) and is red for any unformatted
+# file that is not on that list. It needs nothing built, so it costs about 6 s beside parts
+# that run for minutes.
 #
 # `cargo test` runs one test program after another, and the unit tests share one lock (they change the
 # environment, which is process-wide), so most of that run used one core. Here the unit tests are dealt

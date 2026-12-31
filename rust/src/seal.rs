@@ -121,7 +121,10 @@ fn digests_of(directory: &Path, names: &[&str]) -> io::Result<BTreeMap<String, S
         };
         if kind.is_symlink() {
             let target = fs::read_link(path)?;
-            out.insert(name, sha256(format!("link\0{}", target.display()).as_bytes()));
+            out.insert(
+                name,
+                sha256(format!("link\0{}", target.display()).as_bytes()),
+            );
         } else if kind.is_dir() {
             for entry in fs::read_dir(path)? {
                 let entry = entry?;
@@ -141,7 +144,10 @@ fn digests_of(directory: &Path, names: &[&str]) -> io::Result<BTreeMap<String, S
 }
 
 fn digest_of(files: &BTreeMap<String, String>) -> String {
-    let text: String = files.iter().map(|(name, sha)| format!("{name}\0{sha}\n")).collect();
+    let text: String = files
+        .iter()
+        .map(|(name, sha)| format!("{name}\0{sha}\n"))
+        .collect();
     sha256(text.as_bytes())
 }
 
@@ -165,7 +171,10 @@ pub fn add(store: &Path, id: &str, at: &str, directory: &Path) -> Result<()> {
         Err(error) if error.kind() == io::ErrorKind::NotFound => String::new(),
         Err(error) => return Err(HarnessError::new(format!("{}: {error}", path.display()))),
     };
-    let last = text.lines().rev().find_map(|line| serde_json::from_str::<Seal>(line.trim()).ok());
+    let last = text
+        .lines()
+        .rev()
+        .find_map(|line| serde_json::from_str::<Seal>(line.trim()).ok());
     let mut row = Seal {
         id: id.to_string(),
         at: at.to_string(),
@@ -177,7 +186,11 @@ pub fn add(store: &Path, id: &str, at: &str, directory: &Path) -> Result<()> {
     row.seal = row.compute();
     let value = serde_json::to_value(&row).map_err(|error| HarnessError::new(error.to_string()))?;
     // A line another process died in the middle of must not take this one with it.
-    let start = if text.is_empty() || text.ends_with('\n') { "" } else { "\n" };
+    let start = if text.is_empty() || text.ends_with('\n') {
+        ""
+    } else {
+        "\n"
+    };
     util::append_text(&path, &format!("{start}{}", util::json_line(&value)?))
 }
 
@@ -190,7 +203,9 @@ pub fn forget(store: &Path, ids: &[String]) -> Result<()> {
     let _guard = util::locked(&path, util::LOCK_TIMEOUT)?;
     let mut text = String::new();
     for mut row in util::read_jsonl(&path) {
-        let gone = row["id"].as_str().is_some_and(|id| ids.iter().any(|one| one == id));
+        let gone = row["id"]
+            .as_str()
+            .is_some_and(|id| ids.iter().any(|one| one == id));
         if let (true, Some(fields)) = (gone, row.as_object_mut()) {
             fields.remove("files");
         }
@@ -238,7 +253,9 @@ fn standing_in(directory: &Path, sealed: bool, omitted: bool) -> Standing {
                     for (name, sha) in kept {
                         match now.get(name) {
                             None => wrong.push(format!("{name} is gone")),
-                            Some(found) if found != sha => wrong.push(format!("{name} was changed")),
+                            Some(found) if found != sha => {
+                                wrong.push(format!("{name} was changed"))
+                            }
                             Some(_) => {}
                         }
                     }
@@ -254,8 +271,14 @@ fn standing_in(directory: &Path, sealed: bool, omitted: bool) -> Standing {
     }
     // Every later line vouches for this one. A break further on means lines up to there were rewritten
     // or removed, and nothing tells which.
-    if let Some(pair) = rows[at..].windows(2).find(|pair| pair[1].prev != pair[0].seal) {
-        wrong.push(format!("{FILE} was rewritten somewhere before {}", pair[1].id));
+    if let Some(pair) = rows[at..]
+        .windows(2)
+        .find(|pair| pair[1].prev != pair[0].seal)
+    {
+        wrong.push(format!(
+            "{FILE} was rewritten somewhere before {}",
+            pair[1].id
+        ));
     }
     if wrong.is_empty() {
         if omitted && !directory.join("output.log").exists() {
@@ -300,7 +323,9 @@ pub fn omitted(meta: &Evidence) -> bool {
 /// sealed, or they are not. Artifacts are outside it, because a bundle does not carry them; they
 /// are covered by the chain of a store that holds them ([`standing`]).
 pub fn carried_digest(directory: &Path) -> Option<String> {
-    digests_of(directory, CARRIED).ok().map(|files| digest_of(&files))
+    digests_of(directory, CARRIED)
+        .ok()
+        .map(|files| digest_of(&files))
 }
 
 /// What changed in a record since it was made, as one phrase; None when nothing shows that it did.
@@ -383,8 +408,16 @@ mod tests {
         }
         let failed = run(&project, "exit 3", &[]);
         let text = fs::read_to_string(at(&failed, "meta.json")).unwrap();
-        fs::write(at(&failed, "meta.json"), text.replace("\"exit_code\": 3", "\"exit_code\": 0")).unwrap();
-        assert_eq!(evidence::load(&project, &failed.id).unwrap().exit_code, 0, "the edit took");
+        fs::write(
+            at(&failed, "meta.json"),
+            text.replace("\"exit_code\": 3", "\"exit_code\": 0"),
+        )
+        .unwrap();
+        assert_eq!(
+            evidence::load(&project, &failed.id).unwrap().exit_code,
+            0,
+            "the edit took"
+        );
         assert_eq!(wrong(&project, &failed.id), "meta.json was changed");
         assert!(evidence::load_intact(&project, &failed.id).is_err());
 
@@ -409,8 +442,15 @@ mod tests {
             reseal(&mut rows[1], &target);
             rows[1].seal = seal;
         });
-        assert_eq!(wrong(&project, &target.id), "its line in seals.jsonl was changed");
-        assert_eq!(wrong(&project, &before.id), "", "one bad line does not taint the others");
+        assert_eq!(
+            wrong(&project, &target.id),
+            "its line in seals.jsonl was changed"
+        );
+        assert_eq!(
+            wrong(&project, &before.id),
+            "",
+            "one bad line does not taint the others"
+        );
 
         // The seal too: the next line does not fit.
         fs::write(store(&project).join(FILE), &original).unwrap();
@@ -428,7 +468,10 @@ mod tests {
         // The line removed: the record itself says there was one.
         fs::write(store(&project).join(FILE), &original).unwrap();
         rewrite(&project, |rows| drop(rows.remove(1)));
-        assert_eq!(wrong(&project, &target.id), "its line in seals.jsonl is gone");
+        assert_eq!(
+            wrong(&project, &target.id),
+            "its line in seals.jsonl is gone"
+        );
     }
 
     /// The limit the documentation states: rebuilt to its end, the chain fits again. A seal quoted
@@ -438,7 +481,9 @@ mod tests {
         let (_home, project) = world("seal-rebuilt-");
         let target = run(&project, "echo red", &[]);
         let last = run(&project, "echo last", &[]);
-        let Standing::Verified(quoted) = standing(&last) else { panic!("verified") };
+        let Standing::Verified(quoted) = standing(&last) else {
+            panic!("verified")
+        };
         fs::write(at(&target, "output.log"), "green\n").unwrap();
         rewrite(&project, |rows| {
             reseal(&mut rows[0], &target);
@@ -446,7 +491,9 @@ mod tests {
             rows[1].seal = rows[1].compute();
         });
         assert!(matches!(standing(&target), Standing::Verified(_)));
-        let Standing::Verified(now) = standing(&last) else { panic!("fits again") };
+        let Standing::Verified(now) = standing(&last) else {
+            panic!("fits again")
+        };
         assert_ne!(now, quoted);
     }
 
@@ -494,7 +541,13 @@ mod tests {
             for meta in &made {
                 let store = &store;
                 scope.spawn(move || {
-                    add(store, &meta.id, &meta.started, Path::new(meta.path.as_deref().unwrap())).unwrap()
+                    add(
+                        store,
+                        &meta.id,
+                        &meta.started,
+                        Path::new(meta.path.as_deref().unwrap()),
+                    )
+                    .unwrap()
                 });
             }
         });
@@ -509,7 +562,11 @@ mod tests {
         fs::create_dir(project.root.join("other")).unwrap();
         fs::write(project.root.join("kept.txt"), "first").unwrap();
         fs::write(project.root.join("other/kept.txt"), "second").unwrap();
-        let meta = run(&project, "true", &["kept.txt", "missing.png", "other/kept.txt"]);
+        let meta = run(
+            &project,
+            "true",
+            &["kept.txt", "missing.png", "other/kept.txt"],
+        );
         let read = evidence::load(&project, &meta.id).unwrap();
         assert_eq!(read.artifacts, ["kept.txt"]);
         let lost: Vec<(&str, &str)> = read
@@ -521,10 +578,16 @@ mod tests {
             lost,
             [
                 ("missing.png", "no such file or directory"),
-                ("other/kept.txt", "another artifact of this run has the same name"),
+                (
+                    "other/kept.txt",
+                    "another artifact of this run has the same name"
+                ),
             ]
         );
-        assert_eq!(fs::read_to_string(at(&meta, "artifacts/kept.txt")).unwrap(), "first");
+        assert_eq!(
+            fs::read_to_string(at(&meta, "artifacts/kept.txt")).unwrap(),
+            "first"
+        );
     }
 
     #[test]

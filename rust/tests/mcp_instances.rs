@@ -21,7 +21,9 @@ use std::time::{Duration, Instant};
 use serde_json::Value;
 
 const HARNESS: &str = env!("CARGO_BIN_EXE_harness");
-const WAIT: Duration = Duration::from_secs(20);
+/// Hang detector for process observation. The test waits `HARNESS_PATIENCE` 60s
+/// for `ps` and `lsof`; a scan can still owe an answer after ninety seconds.
+const WAIT: Duration = Duration::from_secs(180);
 
 /// A scratch machine home and workspace, removed when dropped after stopping its children.
 struct World {
@@ -351,7 +353,16 @@ fn a_live_client_keeps_its_server_active_and_secret_arguments_are_hidden() {
     );
     let (pa, pb) = (a.child_pid(), b.child_pid());
 
-    let doc = world.json(&["resource", "mcp", "--service", svc.as_str(), "--json"]);
+    let mut doc = Value::Null;
+    world.until(
+        "both live servers are scanned with their stdio peers",
+        || {
+            doc = world.json(&["resource", "mcp", "--service", svc.as_str(), "--json"]);
+            [pa, pb].into_iter().all(|pid| {
+                instance_pid(&doc, pid).is_some_and(|row| row["stdio"]["connected"] == true)
+            })
+        },
+    );
     assert_eq!(doc["schema"], "harness.resource.mcp/v1");
     assert_eq!(doc["count"].as_u64(), Some(2), "{doc}");
     assert_eq!(doc["counts"]["active"].as_u64(), Some(2));
@@ -473,7 +484,13 @@ fn one_parent_with_several_servers_is_redundant_with_origin_and_advice() {
         .parse()
         .unwrap();
 
-    let doc = world.json(&["resource", "mcp", "--service", svc.as_str(), "--json"]);
+    let mut doc = Value::Null;
+    world.until("both servers of the one parent are scanned", || {
+        doc = world.json(&["resource", "mcp", "--service", svc.as_str(), "--json"]);
+        [a, b]
+            .into_iter()
+            .all(|pid| instance_pid(&doc, pid).is_some_and(|row| row["state"] == "active"))
+    });
     assert_eq!(doc["count"].as_u64(), Some(2), "{doc}");
     let group = doc["groups"]
         .as_array()
@@ -538,7 +555,14 @@ fn an_abnormally_exited_parent_leaves_external_servers_diagnose_only_and_never_k
         world.alive(server),
         "the stand-in server survives its crashed client"
     );
-    let doc = world.json(&["resource", "mcp", "--service", svc.as_str(), "--json"]);
+    let mut doc = Value::Null;
+    world.until(
+        "the crashed client's server is classified as an orphan",
+        || {
+            doc = world.json(&["resource", "mcp", "--service", svc.as_str(), "--json"]);
+            instance_pid(&doc, server).is_some_and(|row| row["state"] == "orphan")
+        },
+    );
     let row = find_instance(&doc, server);
     assert_eq!(row["ownership"], "external");
     assert_eq!(row["state"], "orphan");
@@ -586,7 +610,15 @@ fn a_relayed_orphan_is_reclaimed_only_after_the_grace_period_and_only_once() {
     );
     let server = c.child_pid();
     // While the client lives, the relayed server is managed and active.
-    let doc = world.json(&["resource", "mcp", "--service", svc.as_str(), "--json"]);
+    let mut doc = Value::Null;
+    world.until(
+        "the live relayed server is scanned as harness-managed",
+        || {
+            doc = world.json(&["resource", "mcp", "--service", svc.as_str(), "--json"]);
+            instance_pid(&doc, server)
+                .is_some_and(|row| row["ownership"] == "harness" && row["state"] == "active")
+        },
+    );
     let row = find_instance(&doc, server);
     assert_eq!(
         (row["ownership"].as_str(), row["state"].as_str()),
@@ -605,14 +637,14 @@ fn a_relayed_orphan_is_reclaimed_only_after_the_grace_period_and_only_once() {
 
     // Stop the client: the relayed server is now an orphan managed by harness.
     c.stop();
+    let mut doc = Value::Null;
     world.until(
         "the relayed server is observed without a live client",
         || {
-            let doc = world.json(&["resource", "mcp", "--service", svc.as_str(), "--json"]);
+            doc = world.json(&["resource", "mcp", "--service", svc.as_str(), "--json"]);
             instance_pid(&doc, server).is_some_and(|row| row["state"] == "orphan")
         },
     );
-    let doc = world.json(&["resource", "mcp", "--service", svc.as_str(), "--json"]);
     let row = find_instance(&doc, server);
     assert_eq!(row["ownership"], "harness", "{row}");
     assert_eq!(row["eligible_for_reclaim"], true);
@@ -763,9 +795,19 @@ fn a_server_whose_stdio_peer_is_still_held_by_a_live_consumer_stays_active() {
     world.until("second holder holds the pipes", || {
         dir.join("held.txt").exists()
     });
-    let doc = world.json(&["resource", "mcp", "--service", svc.as_str(), "--json"]);
+    let mut doc = Value::Null;
+    world.until("the scan sees both holders of the stdio peer", || {
+        doc = world.json(&["resource", "mcp", "--service", svc.as_str(), "--json"]);
+        instance_pid(&doc, server).is_some_and(|row| {
+            row["stdio"]["held_by"]
+                .as_array()
+                .is_some_and(|held| held.len() >= 2)
+        })
+    });
     let row = find_instance(&doc, server);
-    let held_by = row["stdio"]["held_by"].as_array().unwrap();
+    let held_by = row["stdio"]["held_by"]
+        .as_array()
+        .expect("the scan that saw both holders still names them");
     assert!(
         held_by.len() >= 2,
         "both the client and the second holder hold the peer ends: {row}"
@@ -834,7 +876,11 @@ fn a_receipt_for_a_reused_pid_is_stale_never_matched_and_leaves_the_process_alon
     )
     .unwrap();
 
-    let doc = world.json(&["resource", "mcp", "--service", svc.as_str(), "--json"]);
+    let mut doc = Value::Null;
+    world.until("the reused-pid process is in the scan", || {
+        doc = world.json(&["resource", "mcp", "--service", svc.as_str(), "--json"]);
+        instance_pid(&doc, server).is_some()
+    });
     let row = find_instance(&doc, server);
     assert_eq!(
         row["ownership"], "external",
@@ -906,7 +952,15 @@ fn a_process_lease_also_marks_harness_management_and_is_released_when_due() {
         "test stand-in",
     ]);
     assert!(text.contains("holds process"), "{text}");
-    let doc = world.json(&["resource", "mcp", "--service", svc.as_str(), "--json"]);
+    let mut doc = Value::Null;
+    world.until(
+        "the leased live server is scanned as harness-managed",
+        || {
+            doc = world.json(&["resource", "mcp", "--service", svc.as_str(), "--json"]);
+            instance_pid(&doc, server)
+                .is_some_and(|row| row["ownership"] == "harness" && row["state"] == "active")
+        },
+    );
     let row = find_instance(&doc, server);
     assert_eq!(row["ownership"], "harness", "{row}");
     assert_eq!(row["state"], "active");
@@ -918,16 +972,20 @@ fn a_process_lease_also_marks_harness_management_and_is_released_when_due() {
         let doc = world.json(&["resource", "mcp", "--service", svc.as_str(), "--json"]);
         instance_pid(&doc, server).is_some_and(|row| row["state"] == "orphan")
     });
-    let doc = world.json(&[
-        "resource",
-        "mcp",
-        "--service",
-        svc.as_str(),
-        "--apply",
-        "--grace",
-        "0s",
-        "--json",
-    ]);
+    let mut doc = Value::Null;
+    world.until("apply still sees the leased orphan", || {
+        doc = world.json(&[
+            "resource",
+            "mcp",
+            "--service",
+            svc.as_str(),
+            "--apply",
+            "--grace",
+            "0s",
+            "--json",
+        ]);
+        instance_pid(&doc, server).is_some_and(|row| row["state"] == "orphan")
+    });
     let row = find_instance(&doc, server);
     assert_eq!(row["state"], "orphan", "{row}");
     assert_eq!(
@@ -993,7 +1051,7 @@ fn a_process_lease_also_marks_harness_management_and_is_released_when_due() {
     assert_eq!(reclaimed["ok"], true, "{doc}");
     world.until("leased orphan stopped", || !world.alive(server));
     let mut listed = world.command(HARNESS, &["lease", "list"]);
-    listed.env("HARNESS_NOW", second);
+    listed.env("HARNESS_NOW", &second);
     let out = listed.output().unwrap();
     let listed = String::from_utf8_lossy(&out.stdout).into_owned();
     assert!(
@@ -1008,7 +1066,11 @@ fn the_scan_is_read_only_and_leaves_existing_clients_able_to_call_tools() {
     let svc = world.name("livecall");
     let mut client = world.spawn_client(&svc, true, &["--token", "do-not-print-this-token"]);
     let server = client.child_pid();
-    let before = world.json(&["resource", "mcp", "--service", svc.as_str(), "--json"]);
+    let mut before = Value::Null;
+    world.until("the live client server is in the scan", || {
+        before = world.json(&["resource", "mcp", "--service", svc.as_str(), "--json"]);
+        instance_pid(&before, server).is_some_and(|row| row["state"] == "active")
+    });
     let after = world.json(&[
         "resource",
         "mcp",

@@ -12,8 +12,24 @@ use crate::tripwires::{fnmatch_case, git_command, pushed, Context, Hit};
 /// Words that name production, and words beside them that say it is not (`pre-prod`, `prod-test`).
 const PRODUCTION: [&str; 3] = ["prod", "production", "prd"];
 const NOT_PRODUCTION: [&str; 18] = [
-    "pre", "non", "not", "no", "dev", "development", "test", "testing", "staging", "stage", "stg", "qa",
-    "uat", "sandbox", "demo", "preview", "local", "ci",
+    "pre",
+    "non",
+    "not",
+    "no",
+    "dev",
+    "development",
+    "test",
+    "testing",
+    "staging",
+    "stage",
+    "stg",
+    "qa",
+    "uat",
+    "sandbox",
+    "demo",
+    "preview",
+    "local",
+    "ci",
 ];
 /// Clusters that run on this machine, whatever they are called.
 const LOCAL: [&str; 7] = [
@@ -40,7 +56,11 @@ pub fn is_production(name: &str, context: &Context) -> bool {
     if name.is_empty() || is_local(name, context) {
         return false;
     }
-    if context.production.iter().any(|pattern| fnmatch_case(name, pattern)) {
+    if context
+        .production
+        .iter()
+        .any(|pattern| fnmatch_case(name, pattern))
+    {
         return true;
     }
     let words = tokens(name);
@@ -52,7 +72,10 @@ pub fn is_production(name: &str, context: &Context) -> bool {
 
 pub fn is_local(name: &str, context: &Context) -> bool {
     LOCAL.iter().any(|pattern| fnmatch_case(name, pattern))
-        || context.local.iter().any(|pattern| fnmatch_case(name, pattern))
+        || context
+            .local
+            .iter()
+            .any(|pattern| fnmatch_case(name, pattern))
 }
 
 /// Where a cluster command goes.
@@ -102,7 +125,9 @@ impl Parsed {
     }
 
     fn has(&self, names: &[&str]) -> bool {
-        self.options.iter().any(|(name, _)| names.contains(&name.as_str()))
+        self.options
+            .iter()
+            .any(|(name, _)| names.contains(&name.as_str()))
     }
 
     fn word(&self, index: usize) -> &str {
@@ -120,22 +145,68 @@ impl Parsed {
 // --- kubernetes ----------------------------------------------------------------------------------
 
 const KUBE_VALUED: [&str; 24] = [
-    "--context", "--kube-context", "--cluster", "--user", "-n", "--namespace", "--kubeconfig", "-s",
-    "--server", "--token", "--as", "--request-timeout", "-f", "--filename", "-k", "--kustomize",
-    "--values", "-l", "--selector", "-o", "--output", "-c", "--container", "--replicas",
+    "--context",
+    "--kube-context",
+    "--cluster",
+    "--user",
+    "-n",
+    "--namespace",
+    "--kubeconfig",
+    "-s",
+    "--server",
+    "--token",
+    "--as",
+    "--request-timeout",
+    "-f",
+    "--filename",
+    "-k",
+    "--kustomize",
+    "--values",
+    "-l",
+    "--selector",
+    "-o",
+    "--output",
+    "-c",
+    "--container",
+    "--replicas",
 ];
 const KUBE_WRITES: [&str; 20] = [
-    "apply", "delete", "scale", "patch", "replace", "set", "edit", "drain", "cordon", "uncordon",
-    "taint", "label", "annotate", "autoscale", "create", "expose", "run", "rollout", "auth",
+    "apply",
+    "delete",
+    "scale",
+    "patch",
+    "replace",
+    "set",
+    "edit",
+    "drain",
+    "cordon",
+    "uncordon",
+    "taint",
+    "label",
+    "annotate",
+    "autoscale",
+    "create",
+    "expose",
+    "run",
+    "rollout",
+    "auth",
     "certificate",
 ];
-const HELM_WRITES: [&str; 6] = ["upgrade", "install", "uninstall", "delete", "rollback", "push"];
+const HELM_WRITES: [&str; 6] = [
+    "upgrade",
+    "install",
+    "uninstall",
+    "delete",
+    "rollback",
+    "push",
+];
 
 /// The context a kubeconfig would use: the first file of `KUBECONFIG` that names one.
 fn current_context(segment: &Segment, given: Option<&str>) -> String {
     static NAMED: OnceLock<Regex> = OnceLock::new();
     let named = NAMED.get_or_init(|| {
-        Regex::new(r#"(?m)^current-context:[ \t]*["']?([^"'\s]+)"#).expect("current-context pattern")
+        Regex::new(r#"(?m)^current-context:[ \t]*["']?([^"'\s]+)"#)
+            .expect("current-context pattern")
     });
     let from_line = segment
         .env
@@ -188,11 +259,13 @@ fn cluster_reach(parsed: &Parsed, segment: &Segment, context: &Context) -> Reach
     }
     let named = names.into_iter().find(|name| production(name));
     if !explicit.is_empty() || !segment.remote.is_empty() {
-        return named.map(Reach::Production).unwrap_or(if explicit.is_empty() {
-            Reach::Unknown
-        } else {
-            Reach::Elsewhere
-        });
+        return named
+            .map(Reach::Production)
+            .unwrap_or(if explicit.is_empty() {
+                Reach::Unknown
+            } else {
+                Reach::Elsewhere
+            });
     }
     let current = current_context(segment, kubeconfig);
     if is_local(&current, context) {
@@ -246,11 +319,18 @@ fn cluster_target(parsed: &Parsed, verb: &str, place: &str) -> String {
     if matches!(verb, "rollout" | "rollback") {
         // Taking one service back is not taking another back, nor restarting it.
         let (act, thing) = if verb == "rollout" {
-            (format!("rollout-{}", parsed.word(1)), parsed.words[2..].join("/"))
+            (
+                format!("rollout-{}", parsed.word(1)),
+                parsed.words[2..].join("/"),
+            )
         } else {
             (verb.to_string(), parsed.word(1).to_string())
         };
-        let revision = if verb == "rollback" { parsed.word(2) } else { parsed.values(&["--to-revision"]).next().unwrap_or("") };
+        let revision = if verb == "rollback" {
+            parsed.word(2)
+        } else {
+            parsed.values(&["--to-revision"]).next().unwrap_or("")
+        };
         target = format!("{}{}:{}", act, &target[verb.len()..], thing);
         if !revision.is_empty() {
             target.push_str(&format!("@{}", revision));
@@ -259,20 +339,36 @@ fn cluster_target(parsed: &Parsed, verb: &str, place: &str) -> String {
         // Deleting one thing says nothing about the next.
         target.push(':');
         target.push_str(&parsed.words[1..].join("/"));
-        target.push_str(&parsed.values(&["-f", "--filename", "-l", "--selector"]).collect::<Vec<_>>().join("/"));
+        target.push_str(
+            &parsed
+                .values(&["-f", "--filename", "-l", "--selector"])
+                .collect::<Vec<_>>()
+                .join("/"),
+        );
     }
     target
 }
 
 /// Whether the command is about secrets or roles.
 fn guarded(segment: &Segment, parsed: &Parsed, verb: &str) -> bool {
-    let kind = parsed.word(1).split('/').next().unwrap_or("").to_lowercase();
+    let kind = parsed
+        .word(1)
+        .split('/')
+        .next()
+        .unwrap_or("")
+        .to_lowercase();
     segment.name() != "helm"
         && (matches!(verb, "auth" | "certificate")
             || matches!(
                 kind.trim_end_matches('s'),
-                "secret" | "role" | "rolebinding" | "clusterrole" | "clusterrolebinding"
-                    | "serviceaccount" | "sa" | "token"
+                "secret"
+                    | "role"
+                    | "rolebinding"
+                    | "clusterrole"
+                    | "clusterrolebinding"
+                    | "serviceaccount"
+                    | "sa"
+                    | "token"
             ))
 }
 
@@ -286,7 +382,10 @@ pub fn cluster_change(segment: &Segment, context: &Context) -> Option<Hit> {
         Reach::Production(place) => {
             let mut hit = Hit::new(cluster_target(&parsed, &verb, &place), "");
             if verb == "rollback" || (verb == "rollout" && parsed.word(1) == "undo") {
-                hit.facts.push("takes the code back; what was already written to the database stays as it is".to_string());
+                hit.facts.push(
+                    "takes the code back; what was already written to the database stays as it is"
+                        .to_string(),
+                );
             }
             Some(hit)
         }
@@ -306,7 +405,12 @@ pub fn cluster_access(segment: &Segment, context: &Context) -> Option<Hit> {
     }
     match cluster_reach(&parsed, segment, context) {
         Reach::Production(place) => {
-            let kind = parsed.word(1).split('/').next().unwrap_or("").to_lowercase();
+            let kind = parsed
+                .word(1)
+                .split('/')
+                .next()
+                .unwrap_or("")
+                .to_lowercase();
             Some(Hit::new(format!("{}/{}", place, kind), ""))
         }
         Reach::Elsewhere => None,
@@ -323,18 +427,36 @@ pub fn cluster_secrets(segment: &Segment, context: &Context) -> Option<Hit> {
         return None;
     }
     let args = segment.args();
-    let end = args.iter().position(|word| word == "--").unwrap_or(args.len());
+    let end = args
+        .iter()
+        .position(|word| word == "--")
+        .unwrap_or(args.len());
     let parsed = Parsed::of(&args[..end], &KUBE_VALUED);
     let inside = args[end..].join(" ");
-    let prints = |text: &str| text.split(|c: char| c.is_whitespace() || ";|&".contains(c)).any(|word| matches!(word, "env" | "printenv") || word.ends_with("/environ"));
+    let prints = |text: &str| {
+        text.split(|c: char| c.is_whitespace() || ";|&".contains(c))
+            .any(|word| matches!(word, "env" | "printenv") || word.ends_with("/environ"))
+    };
     let shown = || {
-        let short = args[..end].iter().any(|word| word.starts_with("-o") && word.len() > 2);
-        short || parsed.values(&["-o", "--output"]).any(|form| form != "name" && form != "wide")
+        let short = args[..end]
+            .iter()
+            .any(|word| word.starts_with("-o") && word.len() > 2);
+        short
+            || parsed
+                .values(&["-o", "--output"])
+                .any(|form| form != "name" && form != "wide")
     };
     let kinds = parsed.word(1).to_lowercase();
     let what = match parsed.word(0) {
         "exec" if prints(&inside) => "environment",
-        "get" if kinds.split(',').any(|kind| matches!(kind.split('/').next(), Some("secret" | "secrets"))) && shown() => "secret",
+        "get"
+            if kinds
+                .split(',')
+                .any(|kind| matches!(kind.split('/').next(), Some("secret" | "secrets")))
+                && shown() =>
+        {
+            "secret"
+        }
         _ => return None,
     };
     match cluster_reach(&parsed, segment, context) {
@@ -353,21 +475,44 @@ pub fn host_change(segment: &Segment, context: &Context) -> Option<Hit> {
     }
     let args = segment.args();
     // `docker compose --dry-run up`: a rehearsal, and docker refuses the flag where it does not know it.
-    if matches!(segment.name(), "docker" | "docker-compose") && args.iter().any(|word| word == "--dry-run") {
+    if matches!(segment.name(), "docker" | "docker-compose")
+        && args.iter().any(|word| word == "--dry-run")
+    {
         return None;
     }
-    let word = |index: usize| args.iter().filter(|word| !word.starts_with('-')).nth(index).map(String::as_str).unwrap_or("");
+    let word = |index: usize| {
+        args.iter()
+            .filter(|word| !word.starts_with('-'))
+            .nth(index)
+            .map(String::as_str)
+            .unwrap_or("")
+    };
     let acts = |verb: &str| {
         matches!(
             verb,
-            "restart" | "stop" | "start" | "reload" | "disable" | "enable" | "mask" | "kill" | "rm"
-                | "delete" | "down" | "up" | "prune" | "try-restart" | "reload-or-restart"
+            "restart"
+                | "stop"
+                | "start"
+                | "reload"
+                | "disable"
+                | "enable"
+                | "mask"
+                | "kill"
+                | "rm"
+                | "delete"
+                | "down"
+                | "up"
+                | "prune"
+                | "try-restart"
+                | "reload-or-restart"
         )
     };
     let verb = match segment.name() {
-        name @ ("rm" | "rmdir" | "mv" | "truncate" | "reboot" | "shutdown" | "poweroff" | "halt"
-        | "kill" | "pkill" | "killall") => name.to_string(),
-        "systemctl" | "supervisorctl" | "pm2" | "docker" | "podman" if acts(word(0)) => word(0).to_string(),
+        name @ ("rm" | "rmdir" | "mv" | "truncate" | "reboot" | "shutdown" | "poweroff"
+        | "halt" | "kill" | "pkill" | "killall") => name.to_string(),
+        "systemctl" | "supervisorctl" | "pm2" | "docker" | "podman" if acts(word(0)) => {
+            word(0).to_string()
+        }
         "docker" | "podman" if acts(word(1)) => word(1).to_string(),
         "docker-compose" if acts(word(0)) => word(0).to_string(),
         "service" if acts(word(1)) => word(1).to_string(),
@@ -382,12 +527,27 @@ pub fn host_change(segment: &Segment, context: &Context) -> Option<Hit> {
 /// `terraform apply` and its kind: provisioned things are changed for everybody at once.
 pub fn infra_apply(segment: &Segment, context: &Context) -> Option<Hit> {
     // The program first: a long line is thousands of commands, and hardly any is one of these.
-    if !matches!(segment.name(), "terraform" | "tofu" | "terragrunt" | "pulumi" | "cdk") {
+    if !matches!(
+        segment.name(),
+        "terraform" | "tofu" | "terragrunt" | "pulumi" | "cdk"
+    ) {
         return None;
     }
     let parsed = Parsed::of(
         segment.args(),
-        &["--stack", "-s", "-var-file", "--var-file", "-var", "--var", "--app", "-a", "--profile", "--cwd", "-C"],
+        &[
+            "--stack",
+            "-s",
+            "-var-file",
+            "--var-file",
+            "-var",
+            "--var",
+            "--app",
+            "-a",
+            "--profile",
+            "--cwd",
+            "-C",
+        ],
     );
     let verb = parsed.word(0);
     let applies = match segment.name() {
@@ -413,8 +573,15 @@ pub fn infra_apply(segment: &Segment, context: &Context) -> Option<Hit> {
             .map(str::to_string)
             .unwrap_or_else(|| parsed.words[1..].join("+"))
     } else {
-        let from_line = segment.env.get("TF_WORKSPACE").and_then(serde_json::Value::as_str);
-        let directory = if segment.cwd.is_empty() { context.cwd } else { &segment.cwd };
+        let from_line = segment
+            .env
+            .get("TF_WORKSPACE")
+            .and_then(serde_json::Value::as_str);
+        let directory = if segment.cwd.is_empty() {
+            context.cwd
+        } else {
+            &segment.cwd
+        };
         let directory = parsed
             .values(&["-chdir"])
             .next()
@@ -422,30 +589,52 @@ pub fn infra_apply(segment: &Segment, context: &Context) -> Option<Hit> {
             .unwrap_or_else(|| directory.to_string());
         from_line
             .map(str::to_string)
-            .or_else(|| std::fs::read_to_string(Path::new(&directory).join(".terraform/environment")).ok())
+            .or_else(|| {
+                std::fs::read_to_string(Path::new(&directory).join(".terraform/environment")).ok()
+            })
             .map(|name| name.trim().to_string())
             .unwrap_or_default()
     };
-    let target = if workspace.is_empty() { place } else { format!("{}:{}", place, workspace) };
+    let target = if workspace.is_empty() {
+        place
+    } else {
+        format!("{}:{}", place, workspace)
+    };
     Some(Hit::new(target, ""))
 }
 
 // --- deploy scripts --------------------------------------------------------------------------------
 
 const DEPLOYS: [&str; 11] = [
-    "deploy", "deploys", "deployment", "release", "rollout", "rollback", "migrate", "migration",
-    "migrations", "promote", "publish",
+    "deploy",
+    "deploys",
+    "deployment",
+    "release",
+    "rollout",
+    "rollback",
+    "migrate",
+    "migration",
+    "migrations",
+    "promote",
+    "publish",
 ];
 const TALKS_ABOUT: [&str; 14] = [
-    "test", "tests", "check", "lint", "plan", "status", "docs", "notes", "dry", "preview", "verify",
-    "log", "logs", "local",
+    "test", "tests", "check", "lint", "plan", "status", "docs", "notes", "dry", "preview",
+    "verify", "log", "logs", "local",
 ];
 const INTERPRETERS: [&str; 15] = [
-    "sh", "bash", "zsh", "dash", "ksh", "python", "python3", "python2", "node", "ruby", "perl", "deno",
-    "tsx", "ts-node", "php",
+    "sh", "bash", "zsh", "dash", "ksh", "python", "python3", "python2", "node", "ruby", "perl",
+    "deno", "tsx", "ts-node", "php",
 ];
 const STAGE_VARIABLES: [&str; 8] = [
-    "ENV", "ENVIRONMENT", "STAGE", "TARGET", "DEPLOY_ENV", "APP_ENV", "RAILS_ENV", "TARGET_ENV",
+    "ENV",
+    "ENVIRONMENT",
+    "STAGE",
+    "TARGET",
+    "DEPLOY_ENV",
+    "APP_ENV",
+    "RAILS_ENV",
+    "TARGET_ENV",
 ];
 
 fn deploys(name: &str) -> bool {
@@ -469,16 +658,39 @@ fn entry_point(segment: &Segment) -> Option<(String, Vec<String>, bool)> {
             Some((task, values, true))
         }
         "npm" | "pnpm" | "yarn" | "bun" => {
-            let words = bare(&["--prefix", "-C", "--dir", "--cwd", "-w", "--workspace", "--filter"]);
-            let runs = matches!(words.first().map(String::as_str), Some("run" | "run-script"));
+            let words = bare(&[
+                "--prefix",
+                "-C",
+                "--dir",
+                "--cwd",
+                "-w",
+                "--workspace",
+                "--filter",
+            ]);
+            let runs = matches!(
+                words.first().map(String::as_str),
+                Some("run" | "run-script")
+            );
             let task = if runs {
                 words.get(1)?
-            } else if name == "yarn" && words.first().is_some_and(|word| word != "publish" && word != "npm") {
+            } else if name == "yarn"
+                && words
+                    .first()
+                    .is_some_and(|word| word != "publish" && word != "npm")
+            {
                 words.first()?
             } else {
                 return None;
             };
-            Some((task.clone(), args.iter().skip_while(|word| *word != task).skip(1).cloned().collect(), true))
+            Some((
+                task.clone(),
+                args.iter()
+                    .skip_while(|word| *word != task)
+                    .skip(1)
+                    .cloned()
+                    .collect(),
+                true,
+            ))
         }
         _ if INTERPRETERS.contains(&name) => {
             let at = args.iter().position(|word| !word.starts_with('-'))?;
@@ -497,11 +709,15 @@ pub fn production_script(segment: &Segment, context: &Context) -> Option<Hit> {
     if !deploys(name) {
         return None;
     }
-    if given.iter().any(|word| word.starts_with("--dry-run") || matches!(word.as_str(), "--help" | "--check" | "--plan")) {
+    if given.iter().any(|word| {
+        word.starts_with("--dry-run") || matches!(word.as_str(), "--help" | "--check" | "--plan")
+    }) {
         return None;
     }
     let production = |name: &str| is_production(name, context);
-    let values = given.iter().map(|word| word.rsplit('=').next().unwrap_or(word).to_string());
+    let values = given
+        .iter()
+        .map(|word| word.rsplit('=').next().unwrap_or(word).to_string());
     let stages = STAGE_VARIABLES
         .iter()
         .filter_map(|name| segment.env.get(*name).and_then(serde_json::Value::as_str))
@@ -534,7 +750,10 @@ fn hosted(address: &str) -> String {
 }
 
 fn owner(repository: &str) -> &str {
-    repository.rsplit_once('/').map(|(owner, _)| owner).unwrap_or("")
+    repository
+        .rsplit_once('/')
+        .map(|(owner, _)| owner)
+        .unwrap_or("")
 }
 
 /// The address a push goes to: written on the line, or the one the named remote has.
@@ -544,7 +763,11 @@ fn address(remote: &str, directory: &str, context: &Context) -> String {
 
 /// [`address`], and `None` where git did not say it in time.
 fn address_in_time(remote: &str, directory: &str, context: &Context) -> Option<String> {
-    if remote.contains(':') || remote.contains('/') || remote.starts_with('.') || remote.starts_with('~') {
+    if remote.contains(':')
+        || remote.contains('/')
+        || remote.starts_with('.')
+        || remote.starts_with('~')
+    {
         return Some(remote.to_string());
     }
     if directory.is_empty() {
@@ -592,7 +815,11 @@ pub fn protected_push(segment: &Segment, context: &Context) -> Option<Hit> {
     let mut place = String::new();
     let mut branches = Vec::new();
     for push in pushed(segment, context) {
-        let directory = if segment.remote.is_empty() { push.directory.as_str() } else { "" };
+        let directory = if segment.remote.is_empty() {
+            push.directory.as_str()
+        } else {
+            ""
+        };
         if push.forced || push.removed || push.name == "?" {
             continue; // the red lines' question, or not to be read
         }
@@ -604,7 +831,11 @@ pub fn protected_push(segment: &Segment, context: &Context) -> Option<Hit> {
             continue; // a directory on this machine
         }
         place = hosted(&to);
-        let name = if push.name == "*" { "every-branch".to_string() } else { push.name.clone() };
+        let name = if push.name == "*" {
+            "every-branch".to_string()
+        } else {
+            push.name.clone()
+        };
         if seen.insert(name.clone()) {
             branches.push(name);
         }
@@ -614,7 +845,11 @@ pub fn protected_push(segment: &Segment, context: &Context) -> Option<Hit> {
     }
     let branches = branches.join("+");
     Some(Hit::new(
-        if place.is_empty() { branches } else { format!("{}:{}", place, branches) },
+        if place.is_empty() {
+            branches
+        } else {
+            format!("{}:{}", place, branches)
+        },
         "",
     ))
 }
@@ -630,15 +865,39 @@ pub fn pull_request_merge(segment: &Segment, context: &Context) -> Option<Hit> {
     });
     let parsed = Parsed::of(
         segment.args(),
-        &["-R", "--repo", "-X", "--method", "-f", "-F", "--field", "--raw-field", "-H", "--header", "--input", "-b", "--body", "-t", "--subject"],
+        &[
+            "-R",
+            "--repo",
+            "-X",
+            "--method",
+            "-f",
+            "-F",
+            "--field",
+            "--raw-field",
+            "-H",
+            "--header",
+            "--input",
+            "-b",
+            "--body",
+            "-t",
+            "--subject",
+        ],
     );
     let named = match segment.name() {
-        "gh" if parsed.word(0) == "pr" && parsed.word(1) == "merge" && !parsed.has(&["--disable-auto", "--help"]) => {
+        "gh" if parsed.word(0) == "pr"
+            && parsed.word(1) == "merge"
+            && !parsed.has(&["--disable-auto", "--help"]) =>
+        {
             parsed.values(&["-R", "--repo"]).next().map(str::to_string)
         }
         "gh" if parsed.word(0) == "api" => {
-            let writes = parsed.values(&["-X", "--method"]).any(|method| method.eq_ignore_ascii_case("put"));
-            let found = parsed.words.iter().find_map(|word| endpoint.captures(word))?;
+            let writes = parsed
+                .values(&["-X", "--method"])
+                .any(|method| method.eq_ignore_ascii_case("put"));
+            let found = parsed
+                .words
+                .iter()
+                .find_map(|word| endpoint.captures(word))?;
             if !writes {
                 return None;
             }
@@ -650,11 +909,19 @@ pub fn pull_request_merge(segment: &Segment, context: &Context) -> Option<Hit> {
         _ => return None,
     };
     let repository = named.map(|name| name.to_lowercase()).unwrap_or_else(|| {
-        let directory = if segment.cwd.is_empty() { context.cwd } else { &segment.cwd };
+        let directory = if segment.cwd.is_empty() {
+            context.cwd
+        } else {
+            &segment.cwd
+        };
         hosted(&address("origin", directory, context))
     });
     Some(Hit::new(
-        if repository.is_empty() { "this-repository".to_string() } else { repository },
+        if repository.is_empty() {
+            "this-repository".to_string()
+        } else {
+            repository
+        },
         "",
     ))
 }

@@ -50,7 +50,10 @@ fn empty_terms() -> Map<String, Value> {
     terms.insert("rules".to_string(), Value::Object(Map::new()));
     terms.insert("core".to_string(), empty_core());
     terms.insert("parts".to_string(), Value::Array(Vec::new()));
-    terms.insert("risk".to_string(), serde_json::json!(config::RiskConfig::default()));
+    terms.insert(
+        "risk".to_string(),
+        serde_json::json!(config::RiskConfig::default()),
+    );
     terms
 }
 
@@ -164,7 +167,10 @@ fn extract(config: &ProjectConfig, raw_items: Vec<Value>, raw_rules: Vec<Value>)
     // Left out when none is declared, for the same reason as the artifacts below: a contract
     // accepted before chain-only paths existed reads exactly as it did.
     if !config.core.chain.is_empty() {
-        core.insert("chain".to_string(), Value::Array(listed(&config.core.chain)));
+        core.insert(
+            "chain".to_string(),
+            Value::Array(listed(&config.core.chain)),
+        );
     }
     terms.insert("core".to_string(), Value::Object(core));
     // Left out when none is declared, for the same reason: a contract written before declared
@@ -208,7 +214,11 @@ fn extract(config: &ProjectConfig, raw_items: Vec<Value>, raw_rules: Vec<Value>)
     }
     let risk = config::RiskConfig {
         // A test level is asked of what is high: a low-risk change runs less than the gate.
-        low: config::RiskLevel { level: String::new(), ..config.risk.low.clone() }.neat(),
+        low: config::RiskLevel {
+            level: String::new(),
+            ..config.risk.low.clone()
+        }
+        .neat(),
         high: config.risk.high.neat(),
     };
     terms.insert("risk".to_string(), serde_json::json!(risk));
@@ -271,7 +281,9 @@ const PACK_REHEARSALS: &str = "pack_rehearsals";
 /// nothing, so what was accepted stands for it: a pack that cannot be fetched holds no task up, and loosens
 /// nothing either.
 fn with_pack(project: &Project, terms: &mut Terms) {
-    let Some(map) = terms.as_object_mut() else { return };
+    let Some(map) = terms.as_object_mut() else {
+        return;
+    };
     match crate::org_packs::pinned_tools(project) {
         crate::org_packs::PinnedTools::NoPin => {}
         crate::org_packs::PinnedTools::Synced(file) => {
@@ -279,10 +291,14 @@ fn with_pack(project: &Project, terms: &mut Terms) {
                 Some(path) => crate::catalogue::read_file(&path),
                 None => Ok(Default::default()),
             };
-            let Ok(tools) = read else { return keep_accepted_pack(project, map) };
+            let Ok(tools) = read else {
+                return keep_accepted_pack(project, map);
+            };
             let asks: Map<String, Value> = tools
                 .iter()
-                .filter_map(|(name, tool)| Some((name.clone(), serde_json::json!([tool.approval(name)?]))))
+                .filter_map(|(name, tool)| {
+                    Some((name.clone(), serde_json::json!([tool.approval(name)?])))
+                })
                 .collect();
             let rehearsals: Map<String, Value> = tools
                 .iter()
@@ -301,7 +317,9 @@ fn with_pack(project: &Project, terms: &mut Terms) {
 }
 
 fn keep_accepted_pack(project: &Project, map: &mut Map<String, Value>) {
-    let Some(record) = baseline(project, None) else { return };
+    let Some(record) = baseline(project, None) else {
+        return;
+    };
     let accepted = accepted(&record);
     for key in [PACK_TOOLS, PACK_REHEARSALS] {
         if let Some(value) = accepted.get(key) {
@@ -378,7 +396,10 @@ fn unnamed(project: &Project) -> Vec<String> {
     if let Ok(config) = project.config() {
         if let Some(policy) = &config.git_delivery {
             if policy.local() {
-                reasons.push(format!("allow local Git delivery on first use: {}", policy.terms()));
+                reasons.push(format!(
+                    "allow local Git delivery on first use: {}",
+                    policy.terms()
+                ));
             }
         }
     }
@@ -390,7 +411,10 @@ fn unnamed(project: &Project) -> Vec<String> {
 
 /// Whether a value is a contract record: its `contract` terms are an object.
 fn sound(record: &Value) -> bool {
-    record.get("contract").map(Value::is_object).unwrap_or(false)
+    record
+        .get("contract")
+        .map(Value::is_object)
+        .unwrap_or(false)
 }
 
 /// Whether a place-level record written before checkouts were kept apart belongs to the checkout
@@ -516,18 +540,37 @@ fn shown(value: Option<&Value>) -> String {
 
 /// What an entry says besides `name`, field by field: ` (command: `^ssh`; scenario: `data-loss`)`.
 fn whole(entry: &Value, name: &str) -> String {
-    let fields = entry.as_object().into_iter().flatten().filter(|(field, _)| *field != name);
-    let said: Vec<String> = fields.map(|(field, value)| format!("{field}: {}", shown(Some(value)))).collect();
+    let fields = entry
+        .as_object()
+        .into_iter()
+        .flatten()
+        .filter(|(field, _)| *field != name);
+    let said: Vec<String> = fields
+        .map(|(field, value)| format!("{field}: {}", shown(Some(value))))
+        .collect();
     format!(" ({})", said.join("; "))
 }
 
 /// The fields in which two versions of an entry differ, `names` of them or all: ` (run: `make lint` -> `true`)`.
 fn turned(old: &Value, new: &Value, names: &[&str]) -> String {
-    let fields: BTreeSet<&String> = [old, new].into_iter().filter_map(Value::as_object).flat_map(Map::keys).collect();
+    let fields: BTreeSet<&String> = [old, new]
+        .into_iter()
+        .filter_map(Value::as_object)
+        .flat_map(Map::keys)
+        .collect();
     let said: Vec<String> = fields
         .into_iter()
-        .filter(|field| (names.is_empty() || names.contains(&field.as_str())) && old.get(*field) != new.get(*field))
-        .map(|field| format!("{field}: {} -> {}", shown(old.get(field)), shown(new.get(field))))
+        .filter(|field| {
+            (names.is_empty() || names.contains(&field.as_str()))
+                && old.get(*field) != new.get(*field)
+        })
+        .map(|field| {
+            format!(
+                "{field}: {} -> {}",
+                shown(old.get(field)),
+                shown(new.get(field))
+            )
+        })
         .collect();
     format!(" ({})", said.join("; "))
 }
@@ -598,7 +641,12 @@ pub fn weakenings(old: &Value, new: &Value) -> Vec<String> {
                     .and_then(Value::as_array)
                     .map(|globs| globs.iter().filter_map(Value::as_str).collect())
                     .unwrap_or_default();
-                format!("`{}` (`{}`) reads {}", text("id"), text("run"), reads.join(", "))
+                format!(
+                    "`{}` (`{}`) reads {}",
+                    text("id"),
+                    text("run"),
+                    reads.join(", ")
+                )
             })
             .collect();
         out.push(format!(
@@ -616,20 +664,43 @@ pub fn weakenings(old: &Value, new: &Value) -> Vec<String> {
             is.low.run.join("`, `")
         ));
     }
-    for command in was.high.run.iter().filter(|command| !is.high.run.contains(command)) {
+    for command in was
+        .high
+        .run
+        .iter()
+        .filter(|command| !is.high.run.contains(command))
+    {
         out.push(format!("high-risk check `{command}` removed"));
     }
-    for path in was.high.path.iter().filter(|path| !path.starts_with('!') && !is.high.path.contains(path)) {
+    for path in was
+        .high
+        .path
+        .iter()
+        .filter(|path| !path.starts_with('!') && !is.high.path.contains(path))
+    {
         out.push(format!("high-risk path `{path}` removed"));
     }
-    if !was.high.level.is_empty() && config::test_level(&is.high.level) < config::test_level(&was.high.level) {
+    if !was.high.level.is_empty()
+        && config::test_level(&is.high.level) < config::test_level(&was.high.level)
+    {
         out.push(match is.high.level.as_str() {
-            "" => format!("a high-risk change need not be checked at the level `{}` any more", was.high.level),
-            level => format!("the test level of a high-risk change lowered from `{}` to `{level}`", was.high.level),
+            "" => format!(
+                "a high-risk change need not be checked at the level `{}` any more",
+                was.high.level
+            ),
+            level => format!(
+                "the test level of a high-risk change lowered from `{}` to `{level}`",
+                was.high.level
+            ),
         });
     }
     if !was.high.path.is_empty() {
-        for path in is.high.path.iter().filter(|path| path.starts_with('!') && !was.high.path.contains(path)) {
+        for path in is
+            .high
+            .path
+            .iter()
+            .filter(|path| path.starts_with('!') && !was.high.path.contains(path))
+        {
             out.push(format!("`{}` left out of the high-risk paths", &path[1..]));
         }
     }
@@ -637,7 +708,10 @@ pub fn weakenings(old: &Value, new: &Value) -> Vec<String> {
     for mode in clock::MODES {
         let (was, is) = (limits_of(old, mode), limits_of(new, mode));
         if is.lanes > was.lanes {
-            out.push(format!("{} lanes side by side in {mode} mode, up from {}", is.lanes, was.lanes));
+            out.push(format!(
+                "{} lanes side by side in {mode} mode, up from {}",
+                is.lanes, was.lanes
+            ));
         }
         if is.checks < was.checks {
             out.push(format!(
@@ -678,7 +752,10 @@ pub fn weakenings(old: &Value, new: &Value) -> Vec<String> {
             .and_then(Value::as_object)
             .and_then(|items| items.get(ident));
         let Some(now) = now else {
-            out.push(format!("project check `{ident}` removed{}", whole(item, "id")));
+            out.push(format!(
+                "project check `{ident}` removed{}",
+                whole(item, "id")
+            ));
             continue;
         };
         // Narrower or wider cannot be told from the text: any rewrite of an accepted check is asked about,
@@ -693,16 +770,23 @@ pub fn weakenings(old: &Value, new: &Value) -> Vec<String> {
         }
         let was = (item.get("run"), item.get("when"));
         let is = (now.get("run"), now.get("when"));
-        if !same_option((item.get("on"), item.get("read")), (now.get("on"), now.get("read")))
-            || !same_option((item.get("env"), item.get("provider")), (now.get("env"), now.get("provider")))
-        {
+        if !same_option(
+            (item.get("on"), item.get("read")),
+            (now.get("on"), now.get("read")),
+        ) || !same_option(
+            (item.get("env"), item.get("provider")),
+            (now.get("env"), now.get("provider")),
+        ) {
             out.push(format!(
                 "project check `{ident}` changed what it must run on, or how that is read{}",
                 turned(item, now, &["on", "read", "env", "provider"])
             ));
         }
         if item.get("signer") != now.get("signer") {
-            out.push(format!("project check `{ident}` changed who must sign it{}", turned(item, now, &["signer"])));
+            out.push(format!(
+                "project check `{ident}` changed who must sign it{}",
+                turned(item, now, &["signer"])
+            ));
         }
         // A party that is no longer claimed shares what was isolated; another action does something else.
         let does = ["claim", "prepare", "act"];
@@ -714,21 +798,40 @@ pub fn weakenings(old: &Value, new: &Value) -> Vec<String> {
         }
         let further = |item: &Value| item.get("further") == Some(&Value::Bool(true));
         if further(now) && !further(item) {
-            out.push(format!("project check `{ident}` may be left out when time is short"));
+            out.push(format!(
+                "project check `{ident}` may be left out when time is short"
+            ));
         }
         // Another name for the same check is how a unit test would pass for an integration test.
         if item.get("level") != now.get("level") {
-            let level = |item: &Value| item.get("level").and_then(Value::as_str).unwrap_or("none").to_string();
-            out.push(format!("project check `{ident}` changed its test level (`{}` -> `{}`)", level(item), level(now)));
+            let level = |item: &Value| {
+                item.get("level")
+                    .and_then(Value::as_str)
+                    .unwrap_or("none")
+                    .to_string()
+            };
+            out.push(format!(
+                "project check `{ident}` changed its test level (`{}` -> `{}`)",
+                level(item),
+                level(now)
+            ));
         }
         // The samples are what shows that a rule catches anything.
         let samples = ["path", "bad", "good"];
-        let proof = samples.iter().all(|key| item.get(*key) == now.get(*key) || item.get(*key).is_none());
+        let proof = samples
+            .iter()
+            .all(|key| item.get(*key) == now.get(*key) || item.get(*key).is_none());
         if !same_option(was, is) {
-            out.push(format!("project check `{ident}` changed{}", turned(item, now, &["run", "when"])));
+            out.push(format!(
+                "project check `{ident}` changed{}",
+                turned(item, now, &["run", "when"])
+            ));
         }
         if !proof {
-            out.push(format!("the path or the samples of project check `{ident}` changed{}", turned(item, now, &samples)));
+            out.push(format!(
+                "the path or the samples of project check `{ident}` changed{}",
+                turned(item, now, &samples)
+            ));
         }
     }
     for (ident, rule) in old
@@ -743,30 +846,47 @@ pub fn weakenings(old: &Value, new: &Value) -> Vec<String> {
             .and_then(Value::as_object)
             .and_then(|rules| rules.get(ident));
         let Some(now) = now else {
-            out.push(format!("project tripwire `{ident}` removed{}", whole(rule, "id")));
+            out.push(format!(
+                "project tripwire `{ident}` removed{}",
+                whole(rule, "id")
+            ));
             continue;
         };
         if now != rule {
-            out.push(format!("project tripwire `{ident}` changed{}", turned(rule, now, &[])));
+            out.push(format!(
+                "project tripwire `{ident}` changed{}",
+                turned(rule, now, &[])
+            ));
         }
     }
     // Whether two globs are narrower or wider cannot be told either.
     for area in owners_of(old) {
         if !owners_of(new).contains(&area) {
-            out.push(format!("owner area of `{}` ({}) removed or changed", area.owner, area.path.join(", ")));
+            out.push(format!(
+                "owner area of `{}` ({}) removed or changed",
+                area.owner,
+                area.path.join(", ")
+            ));
         }
     }
     // A date moved or a rehearsal taken out would be a duty ticked off by hand.
     for (name, entry) in upkeep_of(old) {
         match upkeep_of(new).get(&name) {
             None => out.push(format!("upkeep `{name}` removed{}", whole(&entry, "name"))),
-            Some(now) if *now != entry => out.push(format!("upkeep `{name}` changed{}", turned(&entry, now, &[]))),
+            Some(now) if *now != entry => out.push(format!(
+                "upkeep `{name}` changed{}",
+                turned(&entry, now, &[])
+            )),
             Some(_) => {}
         }
     }
     // What a core path may depend on is the human's decision: a path or a pattern taken away
     // takes the question away with it.
-    for (key, what) in [("paths", "core path"), ("patterns", "core dependency pattern"), ("chain", "core chain path")] {
+    for (key, what) in [
+        ("paths", "core path"),
+        ("patterns", "core dependency pattern"),
+        ("chain", "core chain path"),
+    ] {
         let of = |terms: &Value| {
             terms
                 .get("core")
@@ -777,7 +897,11 @@ pub fn weakenings(old: &Value, new: &Value) -> Vec<String> {
         };
         for value in of(old) {
             if !of(new).contains(&value) {
-                out.push(format!("{} `{}` removed", what, value.as_str().unwrap_or("")));
+                out.push(format!(
+                    "{} `{}` removed",
+                    what,
+                    value.as_str().unwrap_or("")
+                ));
             }
         }
     }
@@ -785,15 +909,23 @@ pub fn weakenings(old: &Value, new: &Value) -> Vec<String> {
     // what the human accepted. Adding one only keeps more, and takes effect at once.
     for value in artifacts_of(old) {
         if !artifacts_of(new).contains(&value) {
-            out.push(format!("declared artifact `{}` removed", value.as_str().unwrap_or("")));
+            out.push(format!(
+                "declared artifact `{}` removed",
+                value.as_str().unwrap_or("")
+            ));
         }
     }
     // A freeze window is a restriction: removing or changing an accepted one lets a grant through
     // again during that time. Any rewrite is asked about; a new window only tightens.
     for window in freezes_of(old) {
         if !freezes_of(new).contains(&window) {
-            let reason = window.get("reason").map_or(String::new(), |reason| format!(" {}", shown(Some(reason))));
-            out.push(format!("change freeze{reason}{} removed or changed", whole(&window, "reason")));
+            let reason = window
+                .get("reason")
+                .map_or(String::new(), |reason| format!(" {}", shown(Some(reason))));
+            out.push(format!(
+                "change freeze{reason}{} removed or changed",
+                whole(&window, "reason")
+            ));
         }
     }
     // The whole operation gone counts too: it could come back, or under another name, without asking.
@@ -812,7 +944,9 @@ pub fn weakenings(old: &Value, new: &Value) -> Vec<String> {
         let (asked, known) = (approvals_at(old, tools), rehearsals_at(old, rehearsals));
         for (name, command) in rehearsals_at(new, rehearsals) {
             if asked.contains_key(&name) && known.get(&name) != Some(&command) {
-                out.push(format!("{what} `{name}` is rehearsed without approval by `{command}`"));
+                out.push(format!(
+                    "{what} `{name}` is rehearsed without approval by `{command}`"
+                ));
             }
         }
     }
@@ -821,8 +955,14 @@ pub fn weakenings(old: &Value, new: &Value) -> Vec<String> {
 
 /// Where the terms keep the approvals operations need and the rehearsals that need none, and how they are
 /// named to the human: the project's own, and the organization pack's.
-const OPERATIONS: [(&str, &str, &str); 2] =
-    [("tools", "rehearsals", "operation"), (PACK_TOOLS, PACK_REHEARSALS, "the organization pack's operation")];
+const OPERATIONS: [(&str, &str, &str); 2] = [
+    ("tools", "rehearsals", "operation"),
+    (
+        PACK_TOOLS,
+        PACK_REHEARSALS,
+        "the organization pack's operation",
+    ),
+];
 
 /// The `[[freeze]]` windows of terms, as written.
 fn freezes_of(terms: &Value) -> Vec<Value> {
@@ -904,16 +1044,26 @@ fn owners_of(terms: &Value) -> Vec<config::OwnerArea> {
 }
 
 fn upkeep_of(terms: &Value) -> Map<String, Value> {
-    terms.get("upkeep").and_then(Value::as_object).cloned().unwrap_or_default()
+    terms
+        .get("upkeep")
+        .and_then(Value::as_object)
+        .cloned()
+        .unwrap_or_default()
 }
 
 /// Who owns what, as the human accepted it.
 pub fn owners(terms: &Value) -> config::OwnersConfig {
-    config::OwnersConfig { areas: owners_of(terms) }
+    config::OwnersConfig {
+        areas: owners_of(terms),
+    }
 }
 
 fn parts_of(terms: &Value) -> Vec<Value> {
-    terms.get("parts").and_then(Value::as_array).cloned().unwrap_or_default()
+    terms
+        .get("parts")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default()
 }
 
 /// Absent in a record means off: most projects never switch it on.
@@ -929,12 +1079,18 @@ fn risk_of(terms: &Value) -> config::RiskConfig {
 }
 
 fn time_of(terms: &Value) -> BTreeMap<String, config::TimeLimits> {
-    terms.get("time").and_then(|time| serde_json::from_value(time.clone()).ok()).unwrap_or_default()
+    terms
+        .get("time")
+        .and_then(|time| serde_json::from_value(time.clone()).ok())
+        .unwrap_or_default()
 }
 
 fn limits_of(terms: &Value, mode: clock::Mode) -> clock::Limits {
     let base = clock::limits(mode);
-    time_of(terms).get(mode.as_str()).and_then(|said| said.over(base).ok()).unwrap_or(base)
+    time_of(terms)
+        .get(mode.as_str())
+        .and_then(|said| said.over(base).ok())
+        .unwrap_or(base)
 }
 
 /// The limits of a time mode in this project, as accepted.
@@ -1074,7 +1230,11 @@ fn strictest(old: &Value, new: &Value) -> Terms {
     put(&mut terms, "rules", Value::Object(rules));
     put(&mut terms, "core", Value::Object(core));
     let (was, is) = (parts_of(old), parts_of(new));
-    let parts = if old_verify.is_empty() || is.is_empty() { is } else { was };
+    let parts = if old_verify.is_empty() || is.is_empty() {
+        is
+    } else {
+        was
+    };
     put(&mut terms, "parts", Value::Array(parts));
     for (key, rehearsed, _) in OPERATIONS {
         let mut tools = approvals_at(old, key);
@@ -1131,8 +1291,16 @@ fn strictest(old: &Value, new: &Value) -> Terms {
             }
         }
     }
-    let low = if old_verify.is_empty() || is.low.run.is_empty() { is.low } else { was.low };
-    put(&mut terms, "risk", serde_json::json!(config::RiskConfig { low, high }));
+    let low = if old_verify.is_empty() || is.low.run.is_empty() {
+        is.low
+    } else {
+        was.low
+    };
+    put(
+        &mut terms,
+        "risk",
+        serde_json::json!(config::RiskConfig { low, high }),
+    );
     let mut time = time_of(new);
     for mode in clock::MODES {
         let (was, is) = (limits_of(old, mode), limits_of(new, mode));
@@ -1332,10 +1500,16 @@ pub fn review(project: &Project, task: &str, session: &str) -> Result<Terms> {
     let mark = question_mark(&changes, record.is_some(), &now);
     // The words come from a file the agent writes: nothing in them may move the cursor of whoever decides, and a
     // second line, which a shell runs as a command of its own, may not pass for the end of the first.
-    let changes: Vec<String> =
-        changes.iter().map(|change| util::one_line(&change.replace('\n', " ⏎ "), usize::MAX)).collect();
+    let changes: Vec<String> = changes
+        .iter()
+        .map(|change| util::one_line(&change.replace('\n', " ⏎ "), usize::MAX))
+        .collect();
     let scope = format!("contract#{}", mark);
-    retire(project, &scope, "the project file no longer makes this change to the contract");
+    retire(
+        project,
+        &scope,
+        "the project file no longer makes this change to the contract",
+    );
     let refused = crate::auth::find_for(Some(project), SCENARIO, &scope, &["denied"])?;
     if let Some(refused) = refused {
         put(&mut verdict, "state", Value::String("refused".into()));
@@ -1364,9 +1538,14 @@ pub fn review(project: &Project, task: &str, session: &str) -> Result<Terms> {
         changes.join("; ")
     );
     let what = util::truncate(&whole, 300);
-    let facts = if what == whole { &[] } else { changes.as_slice() };
-    let (request, status) =
-        crate::auth::file_contract(project, SCENARIO, &scope, &what, facts, REASON, &mark, task, session)?;
+    let facts = if what == whole {
+        &[]
+    } else {
+        changes.as_slice()
+    };
+    let (request, status) = crate::auth::file_contract(
+        project, SCENARIO, &scope, &what, facts, REASON, &mark, task, session,
+    )?;
     if status == "approved" {
         let ident = request.get("id").and_then(Value::as_str).unwrap_or("");
         store(project, &now, ident)?;
@@ -1506,7 +1685,15 @@ mod tests {
         let wt = root.parent().unwrap().join(name);
         testutil::git(
             root,
-            &["git", "worktree", "add", "-q", wt.to_str().unwrap(), "-b", name],
+            &[
+                "git",
+                "worktree",
+                "add",
+                "-q",
+                wt.to_str().unwrap(),
+                "-b",
+                name,
+            ],
         );
         util::realpath(&wt)
     }
@@ -1719,8 +1906,12 @@ mod tests {
         let project = project_with(&repo, "true");
         let bare = std::fs::read_to_string(project.config_path()).unwrap();
         let write = |areas: &[(&str, &str)], bad: &str| {
-            let areas: String =
-                areas.iter().map(|(owner, path)| format!("[[owners.area]]\nowner = \"{owner}\"\npath = \"{path}\"\n")).collect();
+            let areas: String = areas
+                .iter()
+                .map(|(owner, path)| {
+                    format!("[[owners.area]]\nowner = \"{owner}\"\npath = \"{path}\"\n")
+                })
+                .collect();
             let rule = format!("[[dod.item]]\nid = \"r\"\nrun = \"x {{path}}\"\npath = \"src\"\nbad = \"{bad}\"\ngood = \"g\"\n");
             std::fs::write(project.config_path(), format!("{bare}\n{areas}{rule}")).unwrap();
             Project::new(&repo)
@@ -1728,16 +1919,33 @@ mod tests {
         let both = [("payments", "payments/**"), ("platform", "infra/**")];
         review(&project, "", "").unwrap();
         // Adding is nobody's question.
-        assert_eq!(state_of(&review(&write(&both[..1], "b"), "", "").unwrap()), "ok");
+        assert_eq!(
+            state_of(&review(&write(&both[..1], "b"), "", "").unwrap()),
+            "ok"
+        );
         assert_eq!(state_of(&review(&write(&both, "b"), "", "").unwrap()), "ok");
         let (moved, gone) = ([both[0], ("platform", "ops/**")], &both[..1]);
-        for (areas, bad, told) in [(&moved[..], "b", "platform"), (gone, "b", "platform"), (&both[..], "c", "samples of project check `r` changed")] {
+        for (areas, bad, told) in [
+            (&moved[..], "b", "platform"),
+            (gone, "b", "platform"),
+            (&both[..], "c", "samples of project check `r` changed"),
+        ] {
             let now = write(areas, bad);
-            assert!(dispute(&now).join(";").contains(told), "{:?}", dispute(&now));
+            assert!(
+                dispute(&now).join(";").contains(told),
+                "{:?}",
+                dispute(&now)
+            );
             let kept = owners(&in_force(&now)).areas;
-            assert!(kept.iter().any(|area| area.path == ["infra/**"]), "the accepted area still holds");
+            assert!(
+                kept.iter().any(|area| area.path == ["infra/**"]),
+                "the accepted area still holds"
+            );
         }
-        assert_eq!(state_of(&review(&write(gone, "b"), "", "").unwrap()), "pending");
+        assert_eq!(
+            state_of(&review(&write(gone, "b"), "", "").unwrap()),
+            "pending"
+        );
     }
 
     #[test]
@@ -1758,26 +1966,44 @@ mod tests {
         let project = write(&added);
         let verdict = review(&project, "", "").unwrap();
         assert_eq!(state_of(&verdict), "ok", "{verdict}");
-        assert!(owners(&in_force(&project)).areas.iter().any(|area| area.owner == "ops"));
+        assert!(owners(&in_force(&project))
+            .areas
+            .iter()
+            .any(|area| area.owner == "ops"));
         assert!(auth::pending(Some(&project)).unwrap().is_empty());
         // Removing it asks, and the accepted area stays in force until the human answers.
         let project = write(both);
         let verdict = review(&project, "", "").unwrap();
         assert_eq!(state_of(&verdict), "pending");
-        assert_eq!(dispute(&project), vec!["owner area of `ops` (ops/**) removed or changed".to_string()]);
-        assert!(owners(&in_force(&project)).areas.iter().any(|area| area.owner == "ops"));
+        assert_eq!(
+            dispute(&project),
+            vec!["owner area of `ops` (ops/**) removed or changed".to_string()]
+        );
+        assert!(owners(&in_force(&project))
+            .areas
+            .iter()
+            .any(|area| area.owner == "ops"));
         let ident = request_of(&verdict);
         auth::decide(&ident, true, "tty", false, "", false, "").unwrap();
         let project = Project::new(&repo);
         assert_eq!(state_of(&review(&project, "", "").unwrap()), "ok");
-        assert!(!owners(&in_force(&project)).areas.iter().any(|area| area.owner == "ops"));
+        assert!(!owners(&in_force(&project))
+            .areas
+            .iter()
+            .any(|area| area.owner == "ops"));
         // Renaming an owner and changing its glob each ask, one at a time.
         let renamed = both.replace("owner = \"platform\"", "owner = \"infra-team\"");
         let project = write(&renamed);
         let verdict = review(&project, "", "").unwrap();
         assert_eq!(state_of(&verdict), "pending");
-        assert_eq!(dispute(&project), vec!["owner area of `platform` (infra/**) removed or changed".to_string()]);
-        assert!(owners(&in_force(&project)).areas.iter().any(|area| area.owner == "platform"));
+        assert_eq!(
+            dispute(&project),
+            vec!["owner area of `platform` (infra/**) removed or changed".to_string()]
+        );
+        assert!(owners(&in_force(&project))
+            .areas
+            .iter()
+            .any(|area| area.owner == "platform"));
         auth::decide(&request_of(&verdict), true, "tty", false, "", false, "").unwrap();
         let project = Project::new(&repo);
         review(&project, "", "").unwrap();
@@ -1785,9 +2011,14 @@ mod tests {
         let project = write(&widened);
         let verdict = review(&project, "", "").unwrap();
         assert_eq!(state_of(&verdict), "pending");
-        assert_eq!(dispute(&project), vec!["owner area of `infra-team` (infra/**) removed or changed".to_string()]);
+        assert_eq!(
+            dispute(&project),
+            vec!["owner area of `infra-team` (infra/**) removed or changed".to_string()]
+        );
         let kept = owners(&in_force(&project)).areas;
-        assert!(kept.iter().any(|area| area.owner == "infra-team" && area.path == ["infra/**"]));
+        assert!(kept
+            .iter()
+            .any(|area| area.owner == "infra-team" && area.path == ["infra/**"]));
         // A file under infra/ is still infra-team's, once: the accepted area and the pending edit
         // name the same owner and make one crossing with payments, not two.
         let in_force_owners = crate::contract::owners(&in_force(&project));
@@ -1806,7 +2037,14 @@ mod tests {
         review(&project, "", "").unwrap();
         assert!(in_force(&project).get("owners").is_none());
         // An empty `[owners]` table is the same as none.
-        fs::write(project.config_path(), format!("{}\n[owners]\n", fs::read_to_string(project.config_path()).unwrap())).unwrap();
+        fs::write(
+            project.config_path(),
+            format!(
+                "{}\n[owners]\n",
+                fs::read_to_string(project.config_path()).unwrap()
+            ),
+        )
+        .unwrap();
         let project = Project::new(&repo);
         assert_eq!(state_of(&review(&project, "", "").unwrap()), "ok");
         assert!(in_force(&project).get("owners").is_none());
@@ -1827,11 +2065,23 @@ mod tests {
         let restore = "[[upkeep]]\nname = \"restore\"\nevery = \"90d\"\ncheck = \"make restore\"\n";
         review(&project, "", "").unwrap();
         // Adding one, and adding or repairing a wrong one, is nobody's question.
-        for items in [tls("2027-03-01"), format!("{}[[upkeep]]\nname = \"restore\"\n", tls("2027-03-01")), format!("{}{restore}", tls("2027-03-01"))] {
-            assert_eq!(state_of(&review(&write(&items), "", "").unwrap()), "ok", "{items}");
+        for items in [
+            tls("2027-03-01"),
+            format!("{}[[upkeep]]\nname = \"restore\"\n", tls("2027-03-01")),
+            format!("{}{restore}", tls("2027-03-01")),
+        ] {
+            assert_eq!(
+                state_of(&review(&write(&items), "", "").unwrap()),
+                "ok",
+                "{items}"
+            );
         }
         let easier = restore.replace("make restore", "true");
-        for (items, told) in [(tls("2037-03-01") + restore, "upkeep `tls`"), (tls("2027-03-01"), "upkeep `restore`"), (tls("2027-03-01") + &easier, "upkeep `restore`")] {
+        for (items, told) in [
+            (tls("2037-03-01") + restore, "upkeep `tls`"),
+            (tls("2027-03-01"), "upkeep `restore`"),
+            (tls("2027-03-01") + &easier, "upkeep `restore`"),
+        ] {
             let now = write(&items);
             assert_eq!(dispute(&now).len(), 1);
             assert!(dispute(&now)[0].contains(told), "{:?}", dispute(&now));
@@ -1839,7 +2089,10 @@ mod tests {
             assert_eq!(kept["tls"]["until"], "2027-03-01");
             assert_eq!(kept["restore"]["check"], "make restore");
         }
-        assert_eq!(state_of(&review(&write(restore), "", "").unwrap()), "pending");
+        assert_eq!(
+            state_of(&review(&write(restore), "", "").unwrap()),
+            "pending"
+        );
     }
 
     #[test]
@@ -2326,13 +2579,12 @@ mod tests {
     fn a_sentence_says_from_what_to_what() {
         let one = |table: &str, entry: Value| serde_json::json!({"verify": "make test", table: {"x": entry}});
         let check = |field: &str, value: &str| {
-            let mut check = serde_json::json!({"id": "x", "run": "make x", "text": "old words", "bad": "b"});
+            let mut check =
+                serde_json::json!({"id": "x", "run": "make x", "text": "old words", "bad": "b"});
             check[field] = Value::from(value);
             one("items", check)
         };
-        let window = |targets: &str| {
-            serde_json::json!({"verify": "make test", "freeze": [{"from": "1 May", "reason": "Launch", "targets": [targets], "until": "2 May"}]})
-        };
+        let window = |targets: &str| serde_json::json!({"verify": "make test", "freeze": [{"from": "1 May", "reason": "Launch", "targets": [targets], "until": "2 May"}]});
         for (old, new, said) in [
             (check("signer", "legal"), check("signer", "me"), "project check `x` changed who must sign it (signer: `legal` -> `me`)"),
             (check("bad", "b"), check("bad", "c"), "the path or the samples of project check `x` changed (bad: `b` -> `c`)"),
@@ -2383,18 +2635,35 @@ mod tests {
             "items": {"hil": {"id": "hil", "run": "make hil", "on": {"hw": "B"}, "read": {"hw": "cat rev"}}},
         });
         for (changed, said) in [
-            (serde_json::json!({"id": "hil", "run": "make hil"}), r#"on: `{"hw":"B"}` -> none; read: `{"hw":"cat rev"}` -> none"#),
-            (serde_json::json!({"id": "hil", "run": "make hil", "on": {"hw": "A"}, "read": {"hw": "cat rev"}}), r#"on: `{"hw":"B"}` -> `{"hw":"A"}`"#),
-            (serde_json::json!({"id": "hil", "run": "make hil", "on": {"hw": "B"}, "read": {"hw": "echo B"}}), r#"read: `{"hw":"cat rev"}` -> `{"hw":"echo B"}`"#),
-            (serde_json::json!({"id": "hil", "run": "make hil", "on": {"hw": "B"}, "read": {"hw": "cat rev"},
-                                "env": {"ext.supplier": "sandbox"}}), r#"env: none -> `{"ext.supplier":"sandbox"}`"#),
-            (serde_json::json!({"id": "hil", "run": "make hil", "on": {"hw": "B"}, "read": {"hw": "cat rev"},
-                                "provider": "lane"}), "provider: none -> `lane`"),
+            (
+                serde_json::json!({"id": "hil", "run": "make hil"}),
+                r#"on: `{"hw":"B"}` -> none; read: `{"hw":"cat rev"}` -> none"#,
+            ),
+            (
+                serde_json::json!({"id": "hil", "run": "make hil", "on": {"hw": "A"}, "read": {"hw": "cat rev"}}),
+                r#"on: `{"hw":"B"}` -> `{"hw":"A"}`"#,
+            ),
+            (
+                serde_json::json!({"id": "hil", "run": "make hil", "on": {"hw": "B"}, "read": {"hw": "echo B"}}),
+                r#"read: `{"hw":"cat rev"}` -> `{"hw":"echo B"}`"#,
+            ),
+            (
+                serde_json::json!({"id": "hil", "run": "make hil", "on": {"hw": "B"}, "read": {"hw": "cat rev"},
+                                "env": {"ext.supplier": "sandbox"}}),
+                r#"env: none -> `{"ext.supplier":"sandbox"}`"#,
+            ),
+            (
+                serde_json::json!({"id": "hil", "run": "make hil", "on": {"hw": "B"}, "read": {"hw": "cat rev"},
+                                "provider": "lane"}),
+                "provider: none -> `lane`",
+            ),
         ] {
             let new = serde_json::json!({"verify": "make test", "items": {"hil": changed}});
             assert_eq!(
                 weakenings(&old, &new),
-                vec![format!("project check `hil` changed what it must run on, or how that is read ({said})")],
+                vec![format!(
+                    "project check `hil` changed what it must run on, or how that is read ({said})"
+                )],
                 "{changed}"
             );
         }
@@ -2402,10 +2671,19 @@ mod tests {
         let party = serde_json::json!({"verify": "make test", "items": {"im": {"id": "im", "run": "make im",
             "claim": ["phone", "tablet"], "act": {"send": "hi"}}}});
         for (changed, said) in [
-            (serde_json::json!({"id": "im", "run": "make im", "claim": ["phone"], "act": {"send": "hi"}}), r#"claim: `["phone","tablet"]` -> `["phone"]`"#),
-            (serde_json::json!({"id": "im", "run": "make im", "claim": ["phone", "tablet"], "act": {"send": "all"}}), r#"act: `{"send":"hi"}` -> `{"send":"all"}`"#),
-            (serde_json::json!({"id": "im", "run": "make im", "claim": ["phone", "tablet"], "act": {"send": "hi"},
-                                "prepare": {"config.push": "real"}}), r#"prepare: none -> `{"config.push":"real"}`"#),
+            (
+                serde_json::json!({"id": "im", "run": "make im", "claim": ["phone"], "act": {"send": "hi"}}),
+                r#"claim: `["phone","tablet"]` -> `["phone"]`"#,
+            ),
+            (
+                serde_json::json!({"id": "im", "run": "make im", "claim": ["phone", "tablet"], "act": {"send": "all"}}),
+                r#"act: `{"send":"hi"}` -> `{"send":"all"}`"#,
+            ),
+            (
+                serde_json::json!({"id": "im", "run": "make im", "claim": ["phone", "tablet"], "act": {"send": "hi"},
+                                "prepare": {"config.push": "real"}}),
+                r#"prepare: none -> `{"config.push":"real"}`"#,
+            ),
         ] {
             let new = serde_json::json!({"verify": "make test", "items": {"im": changed}});
             assert_eq!(
@@ -2544,10 +2822,18 @@ mod tests {
         );
         assert_eq!(state_of(&review(&project, "", "").unwrap()), "pending");
         let (entries, _) = crate::catalogue::entries(Some(&project)).unwrap();
-        assert_eq!(entries["deploy"].scenarios(), ["shared-change"], "still in force until the human answers");
+        assert_eq!(
+            entries["deploy"].scenarios(),
+            ["shared-change"],
+            "still in force until the human answers"
+        );
         let mut problems = Vec::new();
         let rules = crate::catalogue::rules(Some(&project), &mut problems);
-        let typed = |command: &str| rules.iter().any(|rule| rule["command"] == command && rule.get("unless").is_none());
+        let typed = |command: &str| {
+            rules
+                .iter()
+                .any(|rule| rule["command"] == command && rule.get("unless").is_none())
+        };
         assert!(typed("acme deploy") && typed("acme wipe"), "{rules:#?}");
 
         // A revision nobody synced here says nothing: what was accepted stands, and nothing is asked.
@@ -2584,7 +2870,10 @@ mod tests {
             ]
         );
         let held = crate::core::Rule::in_force(&in_force(&project));
-        assert!(held.asks(), "the accepted rule stays in force until the human says yes");
+        assert!(
+            held.asks(),
+            "the accepted rule stays in force until the human says yes"
+        );
         assert!(held.is_core("src/order.go"));
         // A pattern added only tightens: in force at once, and nothing is asked.
         fs::write(
@@ -2606,7 +2895,11 @@ mod tests {
         )
         .unwrap();
         let project = Project::new(&repo);
-        assert!(dispute(&project).is_empty(), "declaring more is no weakening: {:?}", dispute(&project));
+        assert!(
+            dispute(&project).is_empty(),
+            "declaring more is no weakening: {:?}",
+            dispute(&project)
+        );
         accept(&project, "test").unwrap();
         assert!(crate::core::Rule::in_force(&in_force(&project)).is_request_path("report/daily.go"));
         fs::write(
@@ -2616,10 +2909,19 @@ mod tests {
         )
         .unwrap();
         let project = Project::new(&repo);
-        assert_eq!(dispute(&project), vec!["core chain path `report/**` removed".to_string()]);
+        assert_eq!(
+            dispute(&project),
+            vec!["core chain path `report/**` removed".to_string()]
+        );
         let still = crate::core::Rule::in_force(&in_force(&project));
-        assert!(still.is_request_path("report/daily.go"), "the accepted chain path stays in force");
-        assert!(!still.is_core("report/daily.go"), "a chain path never asks about dependencies");
+        assert!(
+            still.is_request_path("report/daily.go"),
+            "the accepted chain path stays in force"
+        );
+        assert!(
+            !still.is_core("report/daily.go"),
+            "a chain path never asks about dependencies"
+        );
         // A record the Python wrote has no `core` at all: it declares nothing.
         let bare = serde_json::json!({"verify": "true", "disable": [], "items": {}, "rules": {}});
         assert!(!crate::core::Rule::in_force(&bare).asks());
@@ -2693,15 +2995,31 @@ mod tests {
             (&other.root, "shop/web", "a"),
             (&lost.root, "", ""),
         ]);
-        assert_eq!(state_of(&review(&a, "", "").unwrap()), "ok", "the project's first contract");
-        assert_eq!(state_of(&review(&b, "", "").unwrap()), "pending", "a looser Branch asks");
+        assert_eq!(
+            state_of(&review(&a, "", "").unwrap()),
+            "ok",
+            "the project's first contract"
+        );
+        assert_eq!(
+            state_of(&review(&b, "", "").unwrap()),
+            "pending",
+            "a looser Branch asks"
+        );
         assert_eq!(in_force(&b)["verify"], "make test");
-        assert_eq!(state_of(&review(&other, "", "").unwrap()), "ok", "another project is another place");
+        assert_eq!(
+            state_of(&review(&other, "", "").unwrap()),
+            "ok",
+            "another project is another place"
+        );
 
         // A mount the records do not name is never a first sight, however good its terms look.
         let verdict = review(&lost, "", "").unwrap();
         assert_eq!(state_of(&verdict), "pending");
-        assert!(describe(&verdict).contains("could not be identified"), "{}", describe(&verdict));
+        assert!(
+            describe(&verdict).contains("could not be identified"),
+            "{}",
+            describe(&verdict)
+        );
         assert!(stored(&lost).is_none());
         // A yes takes the whole file there, so other terms in it are another question.
         let other_terms = review(&project_with(&lost.root, "true"), "", "").unwrap();
@@ -2757,7 +3075,11 @@ mod tests {
             .get("checkouts")
             .and_then(Value::as_object)
             .expect("a checkouts map");
-        assert_eq!(entries.len(), 2, "both checkouts recorded in the place file");
+        assert_eq!(
+            entries.len(),
+            2,
+            "both checkouts recorded in the place file"
+        );
         assert_eq!(
             entries
                 .get(&paths::checkout(&repo))
@@ -2999,7 +3321,10 @@ mod tests {
     }
 
     fn gate_of(root: &Path) -> String {
-        in_force(&Project::new(root))["verify"].as_str().unwrap_or("").to_string()
+        in_force(&Project::new(root))["verify"]
+            .as_str()
+            .unwrap_or("")
+            .to_string()
     }
 
     fn waiting() -> usize {
@@ -3012,7 +3337,10 @@ mod tests {
             let mut home = Home::new("contract-once-");
             let (_dir, roots) = place_with(&mut home, "contract-once-", &["second", "third"]);
             home.set_more("HARNESS_NOW", "2026-03-01T09:00:00Z");
-            let asked: Vec<String> = roots.iter().map(|root| request_of(&wants(root, "true"))).collect();
+            let asked: Vec<String> = roots
+                .iter()
+                .map(|root| request_of(&wants(root, "true")))
+                .collect();
             let project = Project::new(&roots[0]);
             // Every checkout has a request of its own, which holds up its own tasks and nobody else's ...
             assert_eq!(waiting(), 3);
@@ -3032,15 +3360,26 @@ mod tests {
             assert_eq!(outcome.also.len(), 2);
             assert_eq!(waiting(), 0, "nothing is left to answer");
             for (root, ident) in roots.iter().zip(&asked) {
-                assert_eq!(state_of(&review(&Project::new(root), "", "").unwrap()), state);
+                assert_eq!(
+                    state_of(&review(&Project::new(root), "", "").unwrap()),
+                    state
+                );
                 assert_eq!(gate_of(root), gate);
                 let request = auth::get_request(ident).unwrap();
                 assert_eq!(request["via"], "tty");
-                assert_eq!(request["state"], if yes { "used" } else { "denied" }, "each spends its own");
+                assert_eq!(
+                    request["state"],
+                    if yes { "used" } else { "denied" },
+                    "each spends its own"
+                );
             }
             assert_eq!(waiting(), 0);
             let answers = journal::tail(100, &["auth.approve", "auth.denied"], "");
-            assert_eq!(answers.len(), 1, "one answer was given, and it says what it settled: {answers:?}");
+            assert_eq!(
+                answers.len(),
+                1,
+                "one answer was given, and it says what it settled: {answers:?}"
+            );
             assert_eq!(answers[0]["also"].as_array().unwrap().len(), 2);
         }
     }
@@ -3051,7 +3390,16 @@ mod tests {
             let mut home = Home::new("contract-later-");
             let (_dir, roots) = place_with(&mut home, "contract-later-", &["second", "third"]);
             home.set_more("HARNESS_NOW", "2026-03-01T09:00:00Z");
-            auth::decide(&request_of(&wants(&roots[0], "true")), yes, "tty", false, "", false, "").unwrap();
+            auth::decide(
+                &request_of(&wants(&roots[0], "true")),
+                yes,
+                "tty",
+                false,
+                "",
+                false,
+                "",
+            )
+            .unwrap();
             let there = review(&Project::new(&roots[0]), "", "").unwrap();
             assert_eq!(state_of(&there), if yes { "ok" } else { "refused" });
 
@@ -3082,7 +3430,10 @@ mod tests {
             .collect();
         assert_eq!(auth::questions(auth::pending(None).unwrap()).len(), 3);
         home.set_more("HARNESS_NOW", "2026-03-01T10:00:00Z");
-        assert!(auth::decide(&asked[0], true, "tty", false, "", false, "").unwrap().also.is_empty());
+        assert!(auth::decide(&asked[0], true, "tty", false, "", false, "")
+            .unwrap()
+            .also
+            .is_empty());
         for (at, gate) in [(0, "true"), (1, "test -f app.txt"), (2, "make verify")] {
             let verdict = review(&Project::new(&roots[at]), "", "").unwrap();
             assert_eq!(state_of(&verdict), if at == 0 { "ok" } else { "pending" });
@@ -3104,18 +3455,43 @@ mod tests {
         }
         let asked: Vec<Value> = roots
             .iter()
-            .map(|root| auth::get_request(&request_of(&review(&project_with(root, "true"), "", "").unwrap())).unwrap())
+            .map(|root| {
+                auth::get_request(&request_of(
+                    &review(&project_with(root, "true"), "", "").unwrap(),
+                ))
+                .unwrap()
+            })
             .collect();
-        assert!(asked[0]["what"].as_str().unwrap().contains("merge:acme/shop"), "the human sees which: {}", asked[0]);
+        assert!(
+            asked[0]["what"]
+                .as_str()
+                .unwrap()
+                .contains("merge:acme/shop"),
+            "the human sees which: {}",
+            asked[0]
+        );
         assert_eq!(auth::questions(asked.clone()).len(), 2);
         let ident = asked[0]["id"].as_str().unwrap();
-        assert!(auth::decide(ident, true, "tty", false, "", false, "").unwrap().also.is_empty());
-        assert_eq!(state_of(&review(&Project::new(&roots[1]), "", "").unwrap()), "pending");
-        assert_eq!(freezes_of(&in_force(&Project::new(&roots[1]))).len(), 1, "the wider window holds");
+        assert!(auth::decide(ident, true, "tty", false, "", false, "")
+            .unwrap()
+            .also
+            .is_empty());
+        assert_eq!(
+            state_of(&review(&Project::new(&roots[1]), "", "").unwrap()),
+            "pending"
+        );
+        assert_eq!(
+            freezes_of(&in_force(&Project::new(&roots[1]))).len(),
+            1,
+            "the wider window holds"
+        );
         // Another window in the file is in force at once, and the question about the first is the one that waits.
         add_window(&roots[1], &WINDOW.replace("2026-12", "2027-12"));
         let again = review(&Project::new(&roots[1]), "", "").unwrap();
-        assert_eq!((request_of(&again).as_str(), waiting()), (asked[1]["id"].as_str().unwrap(), 1));
+        assert_eq!(
+            (request_of(&again).as_str(), waiting()),
+            (asked[1]["id"].as_str().unwrap(), 1)
+        );
         assert_eq!(freezes_of(&in_force(&Project::new(&roots[1]))).len(), 2);
     }
 
@@ -3135,49 +3511,96 @@ mod tests {
             request
         };
         let words = ["project", "scenario", "scope", "what", "facts", "origin"];
-        let every: BTreeSet<&str> = one.as_object().unwrap().keys().map(String::as_str).chain(words).collect();
+        let every: BTreeSet<&str> = one
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .chain(words)
+            .collect();
         // `overtime` is written into a request long after it was filed.
-        for name in every.into_iter().chain(["overtime", "a field of next year"]) {
+        for name in every
+            .into_iter()
+            .chain(["overtime", "a field of next year"])
+        {
             let changed = with(other, name, Value::from("else"));
-            assert_eq!(auth::same_question(one, &changed), !words.contains(&name), "{name}");
-            assert_eq!(auth::same_question(&changed, one), !words.contains(&name), "{name}");
+            assert_eq!(
+                auth::same_question(one, &changed),
+                !words.contains(&name),
+                "{name}"
+            );
+            assert_eq!(
+                auth::same_question(&changed, one),
+                !words.contains(&name),
+                "{name}"
+            );
         }
         // Alike in every word, and still each for itself: a red line, a change freeze, anything but a contract.
         let freeze = |until: &str| serde_json::json!({"until": until});
         home.set_more("HARNESS_NOW", "2026-03-01T12:00:00Z");
-        for (name, value) in
-            [("level", Value::from("red")), ("freeze", freeze("2026-03-02T00:00:00Z")), ("origin", Value::from("declared"))]
-        {
-            for (left, right) in [(one, &with(other, name, value.clone())), (&with(one, name, value.clone()), other)] {
+        for (name, value) in [
+            ("level", Value::from("red")),
+            ("freeze", freeze("2026-03-02T00:00:00Z")),
+            ("origin", Value::from("declared")),
+        ] {
+            for (left, right) in [
+                (one, &with(other, name, value.clone())),
+                (&with(one, name, value.clone()), other),
+            ] {
                 assert!(!auth::same_question(left, right), "{name}");
             }
-            assert!(!auth::same_question(&with(one, name, value.clone()), &with(other, name, value)), "{name}");
+            assert!(
+                !auth::same_question(&with(one, name, value.clone()), &with(other, name, value)),
+                "{name}"
+            );
         }
         // A freeze that is over holds nothing back any more.
-        assert!(auth::same_question(one, &with(other, "freeze", freeze("2026-03-01T11:00:00Z"))));
+        assert!(auth::same_question(
+            one,
+            &with(other, "freeze", freeze("2026-03-01T11:00:00Z"))
+        ));
     }
 
     #[test]
     fn a_red_line_drawn_while_a_question_waits_takes_an_answer_for_each() {
         let mut home = Home::new("contract-red-");
         let (_dir, roots) = place_with(&mut home, "contract-red-", &["second"]);
-        let asked: Vec<String> = roots.iter().map(|root| request_of(&wants(root, "true"))).collect();
+        let asked: Vec<String> = roots
+            .iter()
+            .map(|root| request_of(&wants(root, "true")))
+            .collect();
         let says = |ident: &str| {
             let request = auth::get_request(ident).unwrap();
-            (auth::request_reach(&request), auth::reason_of(&request).contains("one answer settles it"))
+            (
+                auth::request_reach(&request),
+                auth::reason_of(&request).contains("one answer settles it"),
+            )
         };
-        let reach = "only this change to the contract, in every checkout that waits with this question";
+        let reach =
+            "only this change to the contract, in every checkout that waits with this question";
         assert_eq!(says(&asked[0]), (reach.to_string(), true));
         fs::create_dir_all(home.engineer()).unwrap();
-        fs::write(home.engineer().join("policy.toml"), "[scenario.owner-decision]\nlevel = \"red\"\n").unwrap();
-        let answer = |ident: &str| auth::decide_checked(ident, true, "tty", false, "", false, "", "contract", None);
+        fs::write(
+            home.engineer().join("policy.toml"),
+            "[scenario.owner-decision]\nlevel = \"red\"\n",
+        )
+        .unwrap();
+        let answer = |ident: &str| {
+            auth::decide_checked(ident, true, "tty", false, "", false, "", "contract", None)
+        };
         assert!(answer(&asked[0]).unwrap().also.is_empty());
         assert_eq!(waiting(), 1);
         // One that is asked on the line says so itself.
         let third = linked_worktree(&roots[0], "third");
         accept(&project_with(&third, "test -f app.txt"), "tty").unwrap();
         let there = request_of(&wants(&third, "true"));
-        assert_eq!(says(&there), ("only this change to the contract, in this checkout".to_string(), false));
+        assert_eq!(
+            says(&there),
+            (
+                "only this change to the contract, in this checkout".to_string(),
+                false
+            )
+        );
     }
 
     #[test]
@@ -3186,19 +3609,33 @@ mod tests {
         let messages = messages(&home);
         let (_dir, roots) = place_with(&mut home, "contract-overtime-", &["second", "third"]);
         home.set_more("HARNESS_NOW", "2026-03-01T09:00:00Z");
-        let asked: Vec<String> = roots.iter().map(|root| request_of(&wants(root, "true"))).collect();
+        let asked: Vec<String> = roots
+            .iter()
+            .map(|root| request_of(&wants(root, "true")))
+            .collect();
         // Each session learns by itself that its wait is over.
         for (root, minute) in roots.iter().zip(1..) {
             home.set_more("HARNESS_NOW", &format!("2026-03-01T13:0{minute}:00Z"));
             assert_eq!(crate::waits::ran_out(&Project::new(root)).unwrap().len(), 1);
-            assert_eq!(state_of(&review(&Project::new(root), "", "").unwrap()), "pending");
+            assert_eq!(
+                state_of(&review(&Project::new(root), "", "").unwrap()),
+                "pending"
+            );
         }
-        let stamps: BTreeSet<String> =
-            asked.iter().map(|ident| auth::get_request(ident).unwrap()["overtime"].to_string()).collect();
+        let stamps: BTreeSet<String> = asked
+            .iter()
+            .map(|ident| auth::get_request(ident).unwrap()["overtime"].to_string())
+            .collect();
         assert_eq!(stamps.len(), 3);
         assert_eq!(auth::questions(auth::pending(None).unwrap()).len(), 1);
         assert_eq!(messages(), [format!("Approval needed: {}", asked[0])]);
-        assert_eq!(auth::decide(&asked[2], true, "tty", false, "", false, "").unwrap().also.len(), 2);
+        assert_eq!(
+            auth::decide(&asked[2], true, "tty", false, "", false, "")
+                .unwrap()
+                .also
+                .len(),
+            2
+        );
     }
 
     #[test]
@@ -3208,11 +3645,18 @@ mod tests {
         let lint = "\n[[dod.item]]\nid = \"lint\"\ntext = \"Lint is clean\"\nrun = \"make lint\"\n";
         let write = |verify: &str, rest: &str| {
             let project = project_with(&repo, verify);
-            fs::write(project.config_path(), fs::read_to_string(project.config_path()).unwrap() + rest).unwrap();
+            fs::write(
+                project.config_path(),
+                fs::read_to_string(project.config_path()).unwrap() + rest,
+            )
+            .unwrap();
             review(&Project::new(&repo), "", "").unwrap()
         };
         let later = WINDOW.replace("2026-12", "2027-12");
-        assert_eq!(state_of(&write("make test", &format!("{lint}{WINDOW}"))), "ok");
+        assert_eq!(
+            state_of(&write("make test", &format!("{lint}{WINDOW}"))),
+            "ok"
+        );
         let refused = request_of(&write("true", &format!("{lint}{WINDOW}")));
         auth::decide(&refused, false, "tty", false, "", false, "").unwrap();
         for rest in [
@@ -3221,7 +3665,11 @@ mod tests {
             format!("{lint}{later}{WINDOW}"),
         ] {
             let verdict = write("true", &rest);
-            assert_eq!((state_of(&verdict).as_str(), request_of(&verdict)), ("refused", refused.clone()), "{rest}");
+            assert_eq!(
+                (state_of(&verdict).as_str(), request_of(&verdict)),
+                ("refused", refused.clone()),
+                "{rest}"
+            );
         }
         assert_eq!(waiting(), 0);
         assert_eq!(in_force(&Project::new(&repo))["verify"], "make test");
@@ -3243,14 +3691,22 @@ mod tests {
             format!("[ ! -e '{}' ] || exit 1", down.display()),
             "case \"$HARNESS_EVENT_TITLE\" in".to_string(),
             format!("No*) echo \"$HARNESS_EVENT_TITLE\" >> '{to}' ;;"),
-            format!("*) echo \"${{HARNESS_EVENT_TITLE%%:*}}: $HARNESS_EVENT_REQUEST\" >> '{to}' ;;"),
+            format!(
+                "*) echo \"${{HARNESS_EVENT_TITLE%%:*}}: $HARNESS_EVENT_REQUEST\" >> '{to}' ;;"
+            ),
             "esac\n".to_string(),
         ];
         fs::write(&script, lines.join("\n")).unwrap();
         let text = format!("[notify]\ncommand = \"sh '{}'\"\n", script.display());
         fs::write(home.engineer().join("engineer.toml"), text).unwrap();
         config::forget();
-        move || fs::read_to_string(&told).unwrap_or_default().lines().map(str::to_string).collect()
+        move || {
+            fs::read_to_string(&told)
+                .unwrap_or_default()
+                .lines()
+                .map(str::to_string)
+                .collect()
+        }
     }
 
     #[test]
@@ -3268,15 +3724,23 @@ mod tests {
         assert_eq!(messages(), said, "one message for the three of them");
         for ident in &asked[1..] {
             let request = auth::get_request(ident).unwrap();
-            assert_eq!((&request["notified"], &request["told_with"]), (&Value::Bool(false), &Value::from(asked[0].as_str())));
+            assert_eq!(
+                (&request["notified"], &request["told_with"]),
+                (&Value::Bool(false), &Value::from(asked[0].as_str()))
+            );
         }
 
         // The first is taken back. The question still waits, so nobody hears that it is over; whoever answers
         // the id they were told hears which one to answer, and the next to look at its question tells of it.
         auth::withdraw(&asked[0], "the change was reverted here").unwrap();
         assert_eq!(messages(), said);
-        let refused = auth::decide(&asked[0], true, "tty", false, "", false, "").unwrap_err().to_string();
-        assert!(refused.contains("is already withdrawn; the same question waits as R-"), "{refused}");
+        let refused = auth::decide(&asked[0], true, "tty", false, "", false, "")
+            .unwrap_err()
+            .to_string();
+        assert!(
+            refused.contains("is already withdrawn; the same question waits as R-"),
+            "{refused}"
+        );
         let look = |at: usize| review(&Project::new(&roots[at]), "", "").unwrap();
         // A message that does not arrive tells nobody: the next look tries again.
         let down = home.engineer().join("down");
@@ -3316,13 +3780,21 @@ mod tests {
         // The first lapses, and nobody was told of the second under its own id.
         home.set_more("HARNESS_NOW", "2026-03-02T09:30:00Z");
         auth::withdraw(&asked[1], "the change was reverted here").unwrap();
-        assert_eq!(messages(), [format!("Approval needed: {}", asked[0]), format!("No longer needed: {}", asked[0])]);
+        assert_eq!(
+            messages(),
+            [
+                format!("Approval needed: {}", asked[0]),
+                format!("No longer needed: {}", asked[0])
+            ]
+        );
     }
 
     /// The file of the checkout at `root` with one more check in it.
     fn add_check(root: &Path, ident: &str) {
         let path = root.join(".harness/project.toml");
-        let check = format!("\n[[dod.item]]\nid = \"{ident}\"\ntext = \"{ident}\"\nrun = \"make {ident}\"\n");
+        let check = format!(
+            "\n[[dod.item]]\nid = \"{ident}\"\ntext = \"{ident}\"\nrun = \"make {ident}\"\n"
+        );
         fs::write(&path, fs::read_to_string(&path).unwrap() + &check).unwrap();
     }
 
@@ -3332,26 +3804,46 @@ mod tests {
             let mut home = Home::new("contract-stricter-");
             let (_dir, roots) = place_with(&mut home, "contract-stricter-", &["second"]);
             let look = |at: usize| review(&Project::new(&roots[at]), "", "").unwrap();
-            let checks = |at: usize| in_force(&Project::new(&roots[at]))["items"].as_object().unwrap().len();
+            let checks = |at: usize| {
+                in_force(&Project::new(&roots[at]))["items"]
+                    .as_object()
+                    .unwrap()
+                    .len()
+            };
             // The first checkout has a check to give up, so what gives way and what is added share a table.
             add_check(&roots[0], "old");
             look(0);
             project_with(&roots[0], "test -f app.txt");
             let first = request_of(&look(0));
             add_check(&roots[0], "new");
-            assert_eq!(request_of(&look(0)), first, "the check is in force, and the question is the one that waits");
+            assert_eq!(
+                request_of(&look(0)),
+                first,
+                "the check is in force, and the question is the one that waits"
+            );
             assert_eq!((waiting(), checks(0)), (1, 2));
             auth::withdraw(&first, "the check stays").unwrap();
             accept(&project_with(&roots[0], "test -f app.txt"), "tty").unwrap();
 
             // Two checkouts loosen the same thing, and one of them has a check that the other has not.
-            let asked = [request_of(&wants(&roots[0], "true")), request_of(&wants(&roots[1], "true"))];
+            let asked = [
+                request_of(&wants(&roots[0], "true")),
+                request_of(&wants(&roots[1], "true")),
+            ];
             add_check(&roots[0], "lint");
             assert_eq!(request_of(&look(0)), asked[0]);
-            assert_eq!(auth::decide(&asked[1], yes, "tty", false, "", false, "").unwrap().also, [asked[0].clone()]);
+            assert_eq!(
+                auth::decide(&asked[1], yes, "tty", false, "", false, "")
+                    .unwrap()
+                    .also,
+                [asked[0].clone()]
+            );
             for at in [0, 1] {
                 assert_eq!(state_of(&look(at)), state);
-                assert_eq!(gate_of(&roots[at]), if yes { "true" } else { "test -f app.txt" });
+                assert_eq!(
+                    gate_of(&roots[at]),
+                    if yes { "true" } else { "test -f app.txt" }
+                );
             }
             assert_eq!((checks(0), checks(1)), (1, 0));
             // Neither answer is asked for again because of another check.
@@ -3377,30 +3869,50 @@ mod tests {
             fs::write(repo.join(".harness/project.toml"), text).unwrap();
             review(&Project::new(&repo), "", "").unwrap()
         };
-        let rehearsed = |name: &str| operation(name) + &format!("dry_run = \"echo would {name}\"\n");
+        let rehearsed =
+            |name: &str| operation(name) + &format!("dry_run = \"echo would {name}\"\n");
         assert_eq!(state_of(&look(&[operation("wipe")])), "ok");
         // To rehearse it without a yes is looser. An operation that is new here, rehearsal and all, is not.
         let first = request_of(&look(&[rehearsed("wipe")]));
         assert_eq!(rehearsals(&Project::new(&repo)).len(), 0);
-        assert_eq!(request_of(&look(&[rehearsed("wipe"), rehearsed("drop")])), first);
-        assert_eq!(rehearsals(&Project::new(&repo)).into_keys().collect::<Vec<_>>(), ["drop"]);
+        assert_eq!(
+            request_of(&look(&[rehearsed("wipe"), rehearsed("drop")])),
+            first
+        );
+        assert_eq!(
+            rehearsals(&Project::new(&repo))
+                .into_keys()
+                .collect::<Vec<_>>(),
+            ["drop"]
+        );
     }
 
     #[test]
     fn a_question_about_other_terms_replaces_the_one_that_waited() {
         let mut home = Home::new("contract-anew-");
         let (_dir, roots) = place_with(&mut home, "contract-anew-", &["second"]);
-        let note_of = |ident: &str| auth::get_request(ident).unwrap()["note"].as_str().unwrap().to_string();
+        let note_of = |ident: &str| {
+            auth::get_request(ident).unwrap()["note"]
+                .as_str()
+                .unwrap()
+                .to_string()
+        };
         let first = request_of(&wants(&roots[0], "true"));
         // The human takes other terms here. The file wants the same as before, and more gives way to it now.
         accept(&project_with(&roots[0], "make verify"), "tty").unwrap();
         let second = request_of(&wants(&roots[0], "true"));
         assert_ne!(first, second);
         assert_eq!(waiting(), 1, "one checkout, one question");
-        assert_eq!(note_of(&first), "the project file no longer makes this change to the contract");
+        assert_eq!(
+            note_of(&first),
+            "the project file no longer makes this change to the contract"
+        );
         // They take these too, by hand, while the question waits.
         accept(&Project::new(&roots[0]), "tty").unwrap();
-        assert_eq!(state_of(&review(&Project::new(&roots[0]), "", "").unwrap()), "ok");
+        assert_eq!(
+            state_of(&review(&Project::new(&roots[0]), "", "").unwrap()),
+            "ok"
+        );
         assert_eq!((waiting(), note_of(&second).as_str()), (0, SETTLED));
         // And a change that is taken out of the file takes its question with it.
         let third = request_of(&wants(&roots[1], "true"));
@@ -3412,23 +3924,43 @@ mod tests {
     fn what_the_file_says_cannot_move_the_cursor_of_whoever_decides() {
         let mut home = Home::new("contract-cursor-");
         let (_dir, roots) = place_with(&mut home, "contract-cursor-", &[]);
-        let request = auth::get_request(&request_of(&wants(&roots[0], "true\\u001b[2K\\rmake verify"))).unwrap();
+        let request = auth::get_request(&request_of(&wants(
+            &roots[0],
+            "true\\u001b[2K\\rmake verify",
+        )))
+        .unwrap();
         let what = request["what"].as_str().unwrap();
-        assert!(what.contains("make verify") && !what.chars().any(char::is_control), "{what:?}");
+        assert!(
+            what.contains("make verify") && !what.chars().any(char::is_control),
+            "{what:?}"
+        );
         // A shell runs the second line. On one line it would read as the end of a comment.
-        let request = auth::get_request(&request_of(&wants(&roots[0], "make test #\\ntrue"))).unwrap();
-        assert!(request["what"].as_str().unwrap().contains("`make test # ⏎ true`"), "{request}");
+        let request =
+            auth::get_request(&request_of(&wants(&roots[0], "make test #\\ntrue"))).unwrap();
+        assert!(
+            request["what"]
+                .as_str()
+                .unwrap()
+                .contains("`make test # ⏎ true`"),
+            "{request}"
+        );
     }
 
     #[test]
     fn a_question_that_does_not_fit_its_line_says_the_whole_elsewhere() {
         let _home = Home::new("contract-whole-");
         let (_dir, repo) = repo_dir("contract-whole-");
-        let check = |n: usize| format!("[[dod.item]]\nid = \"check-{n}\"\ntext = \"check {n}\"\nrun = \"make check-{n}\"\n");
+        let check = |n: usize| {
+            format!("[[dod.item]]\nid = \"check-{n}\"\ntext = \"check {n}\"\nrun = \"make check-{n}\"\n")
+        };
         let write = |count: usize| {
             fs::create_dir_all(repo.join(".harness")).unwrap();
             let items: String = (0..count).map(check).collect();
-            fs::write(repo.join(".harness/project.toml"), format!("[project]\nid = \"demo\"\n\n{items}")).unwrap();
+            fs::write(
+                repo.join(".harness/project.toml"),
+                format!("[project]\nid = \"demo\"\n\n{items}"),
+            )
+            .unwrap();
             Project::new(&repo)
         };
         review(&write(12), "", "").unwrap();
@@ -3437,30 +3969,49 @@ mod tests {
         let what = request["what"].as_str().unwrap();
         assert!(what.ends_with('…') && !what.contains("check-9"), "{what}");
         let whole = auth::in_full(&request).join("\n");
-        assert!((0..12).all(|n| whole.contains(&format!("`make check-{n}`"))), "{whole}");
-        assert!(request["reason"].as_str().unwrap().contains("until they answer"), "{request}");
+        assert!(
+            (0..12).all(|n| whole.contains(&format!("`make check-{n}`"))),
+            "{whole}"
+        );
+        assert!(
+            request["reason"]
+                .as_str()
+                .unwrap()
+                .contains("until they answer"),
+            "{request}"
+        );
         // One that fits says it once.
         auth::withdraw(&ident, "only one check goes").unwrap();
         let short = auth::get_request(&request_of(&review(&write(11), "", "").unwrap())).unwrap();
-        assert!(auth::in_full(&short).is_empty() && short["what"].as_str().unwrap().contains("check-11"));
+        assert!(
+            auth::in_full(&short).is_empty()
+                && short["what"].as_str().unwrap().contains("check-11")
+        );
     }
 
     #[test]
     fn letting_the_gate_skip_a_part_is_a_question_and_taking_it_back_is_not() {
         let terms = |parts: Value| serde_json::json!({"verify": "make test", "parts": parts});
-        let docs = |reads: &str| serde_json::json!([{"id": "docs", "run": "make docs", "reads": [reads]}]);
+        let docs =
+            |reads: &str| serde_json::json!([{"id": "docs", "run": "make docs", "reads": [reads]}]);
         let none = terms(serde_json::json!([]));
         let some = terms(docs("docs/**"));
         let asked = weakenings(&none, &some);
         assert_eq!(asked.len(), 1);
-        assert!(asked[0].contains("`docs` (`make docs`) reads docs/**"), "{asked:?}");
+        assert!(
+            asked[0].contains("`docs` (`make docs`) reads docs/**"),
+            "{asked:?}"
+        );
         assert_eq!(weakenings(&some, &terms(docs("docs/*.md"))).len(), 1);
         assert!(weakenings(&some, &some).is_empty());
         assert!(weakenings(&some, &none).is_empty());
         assert_eq!(strictest(&none, &some)["parts"], none["parts"]);
         assert_eq!(strictest(&some, &terms(docs("x")))["parts"], some["parts"]);
         // A record from before parts were known accepted none.
-        assert_eq!(weakenings(&serde_json::json!({"verify": "make test"}), &some).len(), 1);
+        assert_eq!(
+            weakenings(&serde_json::json!({"verify": "make test"}), &some).len(),
+            1
+        );
     }
 
     #[test]
@@ -3475,7 +4026,12 @@ mod tests {
         let mut config = ProjectConfig::default();
         config.gates.part = vec![good.clone()];
         assert_eq!(parts_of(&extract(&config, vec![], vec![])).len(), 1);
-        for bad in [good.clone(), part("", "x", &["a"]), part("x", " ", &["a"]), part("x", "x", &["!a"])] {
+        for bad in [
+            good.clone(),
+            part("", "x", &["a"]),
+            part("x", " ", &["a"]),
+            part("x", "x", &["!a"]),
+        ] {
             config.gates.part = vec![good.clone(), bad];
             assert!(config.gates.parts().is_err());
             assert!(parts_of(&extract(&config, vec![], vec![])).is_empty());
@@ -3500,26 +4056,55 @@ scenarios = [\"shared-change\"]\ntargets = [\"pull-request-merge:*\"]\n";
         review(&project, "", "").unwrap();
         add_window(&repo, WINDOW);
         let project = Project::new(&repo);
-        assert_eq!(state_of(&review(&project, "", "").unwrap()), "ok", "a new window only tightens");
+        assert_eq!(
+            state_of(&review(&project, "", "").unwrap()),
+            "ok",
+            "a new window only tightens"
+        );
         assert_eq!(freezes_of(&in_force(&project)).len(), 1);
         // Removing the window is a weakening: until the human says yes it stays in force.
         let path = repo.join(".harness/project.toml");
-        fs::write(&path, fs::read_to_string(&path).unwrap().replace(WINDOW, "")).unwrap();
+        fs::write(
+            &path,
+            fs::read_to_string(&path).unwrap().replace(WINDOW, ""),
+        )
+        .unwrap();
         let project = Project::new(&repo);
         let verdict = review(&project, "", "").unwrap();
         assert_eq!(state_of(&verdict), "pending");
         assert_eq!(
             dispute(&project),
-            [r#"change freeze `Year-end release freeze` (from: `2026-12-24T00:00:00+08:00`; scenarios: `["shared-change"]`; targets: `["pull-request-merge:*"]`; until: `2026-12-26T00:00:00+08:00`) removed or changed"#]
+            [
+                r#"change freeze `Year-end release freeze` (from: `2026-12-24T00:00:00+08:00`; scenarios: `["shared-change"]`; targets: `["pull-request-merge:*"]`; until: `2026-12-26T00:00:00+08:00`) removed or changed"#
+            ]
         );
-        assert_eq!(freezes_of(&in_force(&project)).len(), 1, "the accepted window stays in force");
+        assert_eq!(
+            freezes_of(&in_force(&project)).len(),
+            1,
+            "the accepted window stays in force"
+        );
         let request = auth::pending(Some(&project)).unwrap();
         assert_eq!(request.len(), 1);
-        assert!(request[0]["what"].as_str().unwrap().contains("change freeze"));
-        auth::decide(request_of(&verdict).as_str(), true, "tty", false, "", false, "").unwrap();
+        assert!(request[0]["what"]
+            .as_str()
+            .unwrap()
+            .contains("change freeze"));
+        auth::decide(
+            request_of(&verdict).as_str(),
+            true,
+            "tty",
+            false,
+            "",
+            false,
+            "",
+        )
+        .unwrap();
         let project = Project::new(&repo);
         assert_eq!(state_of(&review(&project, "", "").unwrap()), "ok");
-        assert!(freezes_of(&in_force(&project)).is_empty(), "accepted: the window is gone");
+        assert!(
+            freezes_of(&in_force(&project)).is_empty(),
+            "accepted: the window is gone"
+        );
     }
 
     #[test]
@@ -3531,16 +4116,37 @@ scenarios = [\"shared-change\"]\ntargets = [\"pull-request-merge:*\"]\n";
         review(&project, "", "").unwrap();
         for change in [
             WINDOW.replace("2026-12-26T00:00:00+08:00", "2026-12-25T00:00:00+08:00"),
-            WINDOW.replace("mode = ", "").replace("reason = \"Year-end release freeze\"\n", "reason = \"Year-end release freeze\"\nmode = \"ask\"\n"),
-            WINDOW.replace("targets = [\"pull-request-merge:*\"]", "targets = [\"pull-request-merge:acme/shop\"]"),
+            WINDOW.replace("mode = ", "").replace(
+                "reason = \"Year-end release freeze\"\n",
+                "reason = \"Year-end release freeze\"\nmode = \"ask\"\n",
+            ),
+            WINDOW.replace(
+                "targets = [\"pull-request-merge:*\"]",
+                "targets = [\"pull-request-merge:acme/shop\"]",
+            ),
         ] {
             let path = repo.join(".harness/project.toml");
             let base = fs::read_to_string(&path).unwrap();
             let prefix = base.split("\n[[freeze]]").next().unwrap().to_string();
-            fs::write(&path, format!("{prefix}\n{}", change.trim_start_matches('\n'))).unwrap();
+            fs::write(
+                &path,
+                format!("{prefix}\n{}", change.trim_start_matches('\n')),
+            )
+            .unwrap();
             let project = Project::new(&repo);
-            assert!(!weakenings(&Value::Object(accepted(&record_on_disk(&repo))), &current(&project).unwrap()).is_empty(), "{change}");
-            assert_eq!(state_of(&review(&project, "", "").unwrap()), "pending", "{change}");
+            assert!(
+                !weakenings(
+                    &Value::Object(accepted(&record_on_disk(&repo))),
+                    &current(&project).unwrap()
+                )
+                .is_empty(),
+                "{change}"
+            );
+            assert_eq!(
+                state_of(&review(&project, "", "").unwrap()),
+                "pending",
+                "{change}"
+            );
             // restore the accepted window for the next case
             fs::write(&path, format!("{prefix}{WINDOW}")).unwrap();
             let restored = Project::new(&repo);
@@ -3558,9 +4164,20 @@ scenarios = [\"shared-change\"]\ntargets = [\"pull-request-merge:*\"]\n";
         add_window(&repo, "\n[[freeze]]\nfrom = \"2026-12-26T00:00:00Z\"\nuntil = \"2026-12-24T00:00:00Z\"\nreason = \"Backwards\"\n");
         let project = Project::new(&repo);
         let verdict = review(&project, "", "").unwrap();
-        assert_eq!(state_of(&verdict), "ok", "a broken window cannot be accepted as a restriction");
+        assert_eq!(
+            state_of(&verdict),
+            "ok",
+            "a broken window cannot be accepted as a restriction"
+        );
         let policy = auth::load_policy(Some(&project), true);
-        assert!(policy.problems.iter().any(|problem| problem.contains("freeze #1")), "{:?}", policy.problems);
+        assert!(
+            policy
+                .problems
+                .iter()
+                .any(|problem| problem.contains("freeze #1")),
+            "{:?}",
+            policy.problems
+        );
         assert!(policy.freezes.is_empty());
     }
 
@@ -3569,9 +4186,18 @@ scenarios = [\"shared-change\"]\ntargets = [\"pull-request-merge:*\"]\n";
     fn set_artifacts(repo: &Path, artifacts: &[&str]) {
         let path = repo.join(".harness/project.toml");
         let base = fs::read_to_string(&path).unwrap();
-        let head = base.split("\n[evidence]").next().unwrap_or(&base).trim_end().to_string();
+        let head = base
+            .split("\n[evidence]")
+            .next()
+            .unwrap_or(&base)
+            .trim_end()
+            .to_string();
         let list: Vec<String> = artifacts.iter().map(|one| format!("{one:?}")).collect();
-        fs::write(&path, format!("{head}\n\n[evidence]\nartifacts = [{}]\n", list.join(", "))).unwrap();
+        fs::write(
+            &path,
+            format!("{head}\n\n[evidence]\nartifacts = [{}]\n", list.join(", ")),
+        )
+        .unwrap();
     }
 
     #[test]
@@ -3603,8 +4229,20 @@ scenarios = [\"shared-change\"]\ntargets = [\"pull-request-merge:*\"]\n";
         );
         let request = auth::pending(Some(&project)).unwrap();
         assert_eq!(request.len(), 1);
-        assert!(request[0]["what"].as_str().unwrap().contains("declared artifact"));
-        auth::decide(request_of(&verdict).as_str(), true, "tty", false, "", false, "").unwrap();
+        assert!(request[0]["what"]
+            .as_str()
+            .unwrap()
+            .contains("declared artifact"));
+        auth::decide(
+            request_of(&verdict).as_str(),
+            true,
+            "tty",
+            false,
+            "",
+            false,
+            "",
+        )
+        .unwrap();
         let project = Project::new(&repo);
         assert_eq!(state_of(&review(&project, "", "").unwrap()), "ok");
         assert_eq!(declared_artifacts(&project), vec!["dist/**".to_string()]);
@@ -3622,10 +4260,23 @@ scenarios = [\"shared-change\"]\ntargets = [\"pull-request-merge:*\"]\n";
         let fewer = with(&["dist/**"]);
         let none = serde_json::json!({"verify": "true"});
         let asked = weakenings(&some, &fewer);
-        assert_eq!(asked, vec!["declared artifact `reports/report.html` removed".to_string()]);
-        assert!(weakenings(&fewer, &some).is_empty(), "adding a path only keeps more");
+        assert_eq!(
+            asked,
+            vec!["declared artifact `reports/report.html` removed".to_string()]
+        );
+        assert!(
+            weakenings(&fewer, &some).is_empty(),
+            "adding a path only keeps more"
+        );
         assert!(weakenings(&some, &some).is_empty());
-        assert!(weakenings(&none, &some).is_empty(), "a contract written before them declared none");
-        assert_eq!(strictest(&fewer, &some)["artifacts"], some["artifacts"], "an unagreed removal keeps the accepted paths");
+        assert!(
+            weakenings(&none, &some).is_empty(),
+            "a contract written before them declared none"
+        );
+        assert_eq!(
+            strictest(&fewer, &some)["artifacts"],
+            some["artifacts"],
+            "an unagreed removal keeps the accepted paths"
+        );
     }
 }

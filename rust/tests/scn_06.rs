@@ -25,7 +25,8 @@ impl Drop for World {
 
 impl World {
     fn new(name: &str) -> Self {
-        let base = std::env::temp_dir().join(format!("harness-scn06-{name}-{}", std::process::id()));
+        let base =
+            std::env::temp_dir().join(format!("harness-scn06-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         std::fs::create_dir_all(&base).unwrap();
         World { base }
@@ -101,8 +102,12 @@ impl World {
             "{engineer} {now} {args:?}: {}",
             String::from_utf8_lossy(&out.stderr)
         );
-        serde_json::from_slice(&out.stdout)
-            .unwrap_or_else(|error| panic!("{args:?}: {error}\n{}", String::from_utf8_lossy(&out.stdout)))
+        serde_json::from_slice(&out.stdout).unwrap_or_else(|error| {
+            panic!(
+                "{args:?}: {error}\n{}",
+                String::from_utf8_lossy(&out.stdout)
+            )
+        })
     }
 
     /// Every file under `dir` with its bytes; directories are recorded as empty entries.
@@ -131,9 +136,30 @@ impl World {
 fn setup(world: &World, engineer: &str, id: &str, name: &str, role: &str) -> PathBuf {
     world.engineer(engineer);
     world.git(engineer, &["init", "-q", "-b", "main"]);
-    world.git(engineer, &["-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "--allow-empty", "-m", "first"]);
-    world.ok(engineer, "2026-12-25T09:00:00Z", &["setup", "--id", id, "--name", name, "--role", role]);
-    world.ok(engineer, "2026-12-25T09:00:00Z", &["init", "--verify", "true"]);
+    world.git(
+        engineer,
+        &[
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@example.invalid",
+            "commit",
+            "-q",
+            "--allow-empty",
+            "-m",
+            "first",
+        ],
+    );
+    world.ok(
+        engineer,
+        "2026-12-25T09:00:00Z",
+        &["setup", "--id", id, "--name", name, "--role", role],
+    );
+    world.ok(
+        engineer,
+        "2026-12-25T09:00:00Z",
+        &["init", "--verify", "true"],
+    );
     world.base.join(engineer).join("home")
 }
 
@@ -171,11 +197,30 @@ fn two_machines_export_preview_and_merge_ordered_summaries_without_rankings_or_m
         "alice",
         alice_now,
         &[
-            "task", "new", "Fix overdue invoicing flow", "--due", "2026-12-24T10:00:00Z", "--dod", "Invoice fixed",
-            "--check", "Invoice fixed :: true",
+            "task",
+            "new",
+            "Fix overdue invoicing flow",
+            "--due",
+            "2026-12-24T10:00:00Z",
+            "--dod",
+            "Invoice fixed",
+            "--check",
+            "Invoice fixed :: true",
         ],
     );
-    world.ok("alice", alice_now, &["task", "new", "Design docs for API", "--due", "2026-12-27T10:00:00Z", "--dod", "Reviewed"]);
+    world.ok(
+        "alice",
+        alice_now,
+        &[
+            "task",
+            "new",
+            "Design docs for API",
+            "--due",
+            "2026-12-27T10:00:00Z",
+            "--dod",
+            "Reviewed",
+        ],
+    );
     let alice_tasks = world.json("alice", alice_now, &["task", "list", "--json"]);
     let by_title = |title: &str| {
         alice_tasks
@@ -190,23 +235,63 @@ fn two_machines_export_preview_and_merge_ordered_summaries_without_rankings_or_m
     };
     let overdue_id = by_title("Fix overdue invoicing flow");
     let docs_id = by_title("Design docs for API");
-    world.ok("alice", alice_now, &["checkpoint", "-t", &overdue_id, "-m", "flow traced", "--next", "fix the flow with the prod key"]);
     world.ok(
         "alice",
         alice_now,
         &[
-            "task", "block", "-t", &overdue_id, "--reason", "Waiting on prod credentials", "--need", "Prod key from lead",
-            "--recommend", "Use staging key",
+            "checkpoint",
+            "-t",
+            &overdue_id,
+            "-m",
+            "flow traced",
+            "--next",
+            "fix the flow with the prod key",
+        ],
+    );
+    world.ok(
+        "alice",
+        alice_now,
+        &[
+            "task",
+            "block",
+            "-t",
+            &overdue_id,
+            "--reason",
+            "Waiting on prod credentials",
+            "--need",
+            "Prod key from lead",
+            "--recommend",
+            "Use staging key",
         ],
     );
     // A real run on the task gives its summary an evidence id.
-    world.ok("alice", alice_now, &["prove", "--label", "invoice-check", "-t", &overdue_id, "--", "true"]);
+    world.ok(
+        "alice",
+        alice_now,
+        &[
+            "prove",
+            "--label",
+            "invoice-check",
+            "-t",
+            &overdue_id,
+            "--",
+            "true",
+        ],
+    );
     let _ = world.told("alice", alice_now, &["dod", "check", "-t", &overdue_id]);
     let (code, request_out, _) = world.told(
         "alice",
         alice_now,
         &[
-            "auth", "request", "publish", "--what", "Publish report v2 to customer", "--scope", "report-v2", "-t", &docs_id,
+            "auth",
+            "request",
+            "publish",
+            "--what",
+            "Publish report v2 to customer",
+            "--scope",
+            "report-v2",
+            "-t",
+            &docs_id,
         ],
     );
     assert_eq!(code, 3, "{request_out}");
@@ -218,20 +303,80 @@ fn two_machines_export_preview_and_merge_ordered_summaries_without_rankings_or_m
     let (code, _, _) = world.told(
         "alice",
         alice_now,
-        &["auth", "plan", &request_id, "--impact", "Readers get v2", "--rollback", "Yank it"],
+        &[
+            "auth",
+            "plan",
+            &request_id,
+            "--impact",
+            "Readers get v2",
+            "--rollback",
+            "Yank it",
+        ],
     );
     assert_eq!(code, 3);
-    let (code, _, _) = world.told("alice", alice_now, &["inbox", "add", "--summary", &format!("{INBOX_SENTINEL} please rotate the token")]);
+    let (code, _, _) = world.told(
+        "alice",
+        alice_now,
+        &[
+            "inbox",
+            "add",
+            "--summary",
+            &format!("{INBOX_SENTINEL} please rotate the token"),
+        ],
+    );
     assert_eq!(code, 0);
     // A task whose title carries a fake phone number: the export replaces it.
-    world.ok("alice", alice_now, &["task", "new", &format!("Call vendor {PHONE} about renewal"), "--due", "2026-12-29T10:00:00Z", "--dod", "Called"]);
+    world.ok(
+        "alice",
+        alice_now,
+        &[
+            "task",
+            "new",
+            &format!("Call vendor {PHONE} about renewal"),
+            "--due",
+            "2026-12-29T10:00:00Z",
+            "--dod",
+            "Called",
+        ],
+    );
 
-    let alice_evidence = world.json("alice", alice_now, &["evidence", "list", "--json", "-t", &overdue_id]);
-    let evidence_id = alice_evidence["evidence"][0]["id"].as_str().unwrap().to_string();
+    let alice_evidence = world.json(
+        "alice",
+        alice_now,
+        &["evidence", "list", "--json", "-t", &overdue_id],
+    );
+    let evidence_id = alice_evidence["evidence"][0]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
 
     // --- Bob: a task waiting on a question for the lead, and one plain task due sooner.
-    world.ok("bob", bob_now, &["task", "new", "Polish settings page", "--due", "2026-12-30T10:00:00Z", "--dod", "Reviewed"]);
-    world.ok("bob", bob_now, &["task", "new", "Fix mobile nav overlap", "--due", "2026-12-26T10:00:00Z", "--dod", "Fixed"]);
+    world.ok(
+        "bob",
+        bob_now,
+        &[
+            "task",
+            "new",
+            "Polish settings page",
+            "--due",
+            "2026-12-30T10:00:00Z",
+            "--dod",
+            "Reviewed",
+        ],
+    );
+    world.ok(
+        "bob",
+        bob_now,
+        &[
+            "task",
+            "new",
+            "Fix mobile nav overlap",
+            "--due",
+            "2026-12-26T10:00:00Z",
+            "--dod",
+            "Fixed",
+        ],
+    );
     let bob_tasks = world.json("bob", bob_now, &["task", "list", "--json"]);
     let bob_polish = bob_tasks
         .as_array()
@@ -246,13 +391,40 @@ fn two_machines_export_preview_and_merge_ordered_summaries_without_rankings_or_m
         "bob",
         bob_now,
         &[
-            "ask", "add", "Approve the new copy", "--who", "product", "--for", "Reviewed", "--why", "only product decides",
-            "--default", "ship draft", "-t", &bob_polish,
+            "ask",
+            "add",
+            "Approve the new copy",
+            "--who",
+            "product",
+            "--for",
+            "Reviewed",
+            "--why",
+            "only product decides",
+            "--default",
+            "ship draft",
+            "-t",
+            &bob_polish,
         ],
     );
-    let bob_asks = world.json("bob", bob_now, &["ask", "list", "-t", &bob_polish, "--json"]);
+    let bob_asks = world.json(
+        "bob",
+        bob_now,
+        &["ask", "list", "-t", &bob_polish, "--json"],
+    );
     let ask_id = bob_asks["asks"][0]["id"].as_str().unwrap().to_string();
-    world.ok("bob", bob_now, &["ask", "send", &ask_id, "--channel", "human", "-t", &bob_polish]);
+    world.ok(
+        "bob",
+        bob_now,
+        &[
+            "ask",
+            "send",
+            &ask_id,
+            "--channel",
+            "human",
+            "-t",
+            &bob_polish,
+        ],
+    );
 
     // --- Export preview: text, nothing written, and none of what is left out.
     let alice_before = world.files(&alice_home);
@@ -269,25 +441,67 @@ fn two_machines_export_preview_and_merge_ordered_summaries_without_rankings_or_m
         &evidence_id,
         "[redacted]",
     ] {
-        assert!(preview.contains(expected), "preview lacks {expected:?}:\n{preview}");
+        assert!(
+            preview.contains(expected),
+            "preview lacks {expected:?}:\n{preview}"
+        );
     }
-    for forbidden in [PHONE, INBOX_SENTINEL, "per-person", "interceptions: ", "corrections: "].iter().take(2) {
-        assert!(!preview.contains(forbidden), "preview leaks {forbidden:?}:\n{preview}");
+    for forbidden in [
+        PHONE,
+        INBOX_SENTINEL,
+        "per-person",
+        "interceptions: ",
+        "corrections: ",
+    ]
+    .iter()
+    .take(2)
+    {
+        assert!(
+            !preview.contains(forbidden),
+            "preview leaks {forbidden:?}:\n{preview}"
+        );
     }
-    assert_eq!(world.files(&alice_home), alice_before, "preview must not write in the engineer home");
+    assert_eq!(
+        world.files(&alice_home),
+        alice_before,
+        "preview must not write in the engineer home"
+    );
 
     // --- A dry run with --out writes nothing either.
     let alice_json = world.base.join("alice-summary.json");
-    let dry = world.ok("alice", alice_now, &["summary", "export", "--out", alice_json.to_str().unwrap(), "--dry-run"]);
+    let dry = world.ok(
+        "alice",
+        alice_now,
+        &[
+            "summary",
+            "export",
+            "--out",
+            alice_json.to_str().unwrap(),
+            "--dry-run",
+        ],
+    );
     assert!(dry.contains("Dry run: would write"), "{dry}");
     assert!(!alice_json.exists(), "dry run wrote a file");
-    assert_eq!(world.files(&alice_home), alice_before, "dry run must not write in the engineer home");
+    assert_eq!(
+        world.files(&alice_home),
+        alice_before,
+        "dry run must not write in the engineer home"
+    );
 
     // --- Export to files: two independent homes, each seeing only its own engineer.
-    world.ok("alice", alice_now, &["summary", "export", "--out", alice_json.to_str().unwrap()]);
+    world.ok(
+        "alice",
+        alice_now,
+        &["summary", "export", "--out", alice_json.to_str().unwrap()],
+    );
     let bob_json = world.base.join("bob-summary.json");
-    world.ok("bob", bob_now, &["summary", "export", "--out", bob_json.to_str().unwrap()]);
-    let alice = serde_json::from_str::<Value>(&std::fs::read_to_string(&alice_json).unwrap()).unwrap();
+    world.ok(
+        "bob",
+        bob_now,
+        &["summary", "export", "--out", bob_json.to_str().unwrap()],
+    );
+    let alice =
+        serde_json::from_str::<Value>(&std::fs::read_to_string(&alice_json).unwrap()).unwrap();
     let bob = serde_json::from_str::<Value>(&std::fs::read_to_string(&bob_json).unwrap()).unwrap();
 
     assert_eq!(alice["schema"], "harness.team.summary/v1");
@@ -297,7 +511,12 @@ fn two_machines_export_preview_and_merge_ordered_summaries_without_rankings_or_m
     assert_eq!(bob["engineer"]["id"], "bob");
     assert_eq!(bob["generated_at"], bob_now);
     // Each home's summary has only its own tasks.
-    assert!(item_ids(&alice).iter().all(|id| id.contains("alice") || !id.contains("bob")), "{alice:#}");
+    assert!(
+        item_ids(&alice)
+            .iter()
+            .all(|id| id.contains("alice") || !id.contains("bob")),
+        "{alice:#}"
+    );
     assert!(!alice.to_string().contains("Polish settings page"));
     assert!(!bob.to_string().contains("Fix overdue invoicing flow"));
 
@@ -308,7 +527,14 @@ fn two_machines_export_preview_and_merge_ordered_summaries_without_rankings_or_m
     assert_eq!(overdue["blocked"]["reason"], "Waiting on prod credentials");
     assert_eq!(overdue["blocked"]["need"], "Prod key from lead");
     assert_eq!(overdue["blocked"]["recommend"], "Use staging key");
-    assert!(overdue["evidence"].as_array().unwrap().iter().any(|id| id.as_str() == Some(evidence_id.as_str())), "{overdue:#}");
+    assert!(
+        overdue["evidence"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|id| id.as_str() == Some(evidence_id.as_str())),
+        "{overdue:#}"
+    );
     let docs = item(&alice, "Design docs for API");
     assert_eq!(docs["deadline"], "2026-12-27T10:00:00Z");
     let decisions = docs["pending_decisions"].as_array().unwrap();
@@ -325,18 +551,44 @@ fn two_machines_export_preview_and_merge_ordered_summaries_without_rankings_or_m
     assert_eq!(bob_decisions[0]["default"], "ship draft");
 
     // Redaction and omissions hold in the file itself.
-    assert!(item(&alice, "Call vendor")["title"].as_str().unwrap().contains("[redacted]"));
-    for text in [&std::fs::read_to_string(&alice_json).unwrap(), &std::fs::read_to_string(&bob_json).unwrap()] {
+    assert!(item(&alice, "Call vendor")["title"]
+        .as_str()
+        .unwrap()
+        .contains("[redacted]"));
+    for text in [
+        &std::fs::read_to_string(&alice_json).unwrap(),
+        &std::fs::read_to_string(&bob_json).unwrap(),
+    ] {
         assert!(!text.contains(PHONE), "phone number left the machine");
-        assert!(!text.contains(INBOX_SENTINEL), "message body left the machine");
-        for key in ["interceptions", "corrections", "messages", "message_body", "commands", "logs", "counts"] {
-            assert!(!text.contains(&format!("\"{key}\"")), "summary carries {key}");
+        assert!(
+            !text.contains(INBOX_SENTINEL),
+            "message body left the machine"
+        );
+        for key in [
+            "interceptions",
+            "corrections",
+            "messages",
+            "message_body",
+            "commands",
+            "logs",
+            "counts",
+        ] {
+            assert!(
+                !text.contains(&format!("\"{key}\"")),
+                "summary carries {key}"
+            );
         }
     }
     for home in [&alice_home, &bob_home] {
         let home_text = home.to_string_lossy();
-        for text in [&std::fs::read_to_string(&alice_json).unwrap(), &std::fs::read_to_string(&bob_json).unwrap()] {
-            assert!(!text.contains(home_text.as_ref()), "engineer home path left the machine");
+        for text in [
+            &std::fs::read_to_string(&alice_json).unwrap(),
+            &std::fs::read_to_string(&bob_json).unwrap(),
+        ] {
+            assert!(
+                !text.contains(home_text.as_ref()),
+                "engineer home path left the machine"
+            );
         }
     }
 
@@ -344,7 +596,12 @@ fn two_machines_export_preview_and_merge_ordered_summaries_without_rankings_or_m
     let (code, merge_preview, err) = world.told(
         "alice",
         "2026-12-25T11:00:00Z",
-        &["summary", "merge", alice_json.to_str().unwrap(), bob_json.to_str().unwrap()],
+        &[
+            "summary",
+            "merge",
+            alice_json.to_str().unwrap(),
+            bob_json.to_str().unwrap(),
+        ],
     );
     assert_eq!(code, 0, "{err}");
     for expected in [
@@ -356,18 +613,32 @@ fn two_machines_export_preview_and_merge_ordered_summaries_without_rankings_or_m
         "Polish settings page",
         "Fix mobile nav overlap",
     ] {
-        assert!(merge_preview.contains(expected), "merge preview lacks {expected:?}:\n{merge_preview}");
+        assert!(
+            merge_preview.contains(expected),
+            "merge preview lacks {expected:?}:\n{merge_preview}"
+        );
     }
     // No per-person ranking in the text either.
-    assert!(!merge_preview.contains(RANKING_MARKERS[0]), "{merge_preview}");
+    assert!(
+        !merge_preview.contains(RANKING_MARKERS[0]),
+        "{merge_preview}"
+    );
 
     let merged_json = world.base.join("team-merged.json");
     world.ok(
         "alice",
         "2026-12-25T11:00:00Z",
-        &["summary", "merge", "--out", merged_json.to_str().unwrap(), alice_json.to_str().unwrap(), bob_json.to_str().unwrap()],
+        &[
+            "summary",
+            "merge",
+            "--out",
+            merged_json.to_str().unwrap(),
+            alice_json.to_str().unwrap(),
+            bob_json.to_str().unwrap(),
+        ],
     );
-    let merged = serde_json::from_str::<Value>(&std::fs::read_to_string(&merged_json).unwrap()).unwrap();
+    let merged =
+        serde_json::from_str::<Value>(&std::fs::read_to_string(&merged_json).unwrap()).unwrap();
     assert_eq!(merged["schema"], "harness.team.summary/v1");
     assert_eq!(merged["kind"], "merge");
     assert_eq!(merged["generated_at"], "2026-12-25T11:00:00Z");
@@ -377,7 +648,10 @@ fn two_machines_export_preview_and_merge_ordered_summaries_without_rankings_or_m
     for source in sources {
         assert_eq!(source["stale"], false, "{source:#}");
         assert_eq!(source["latest"], true);
-        assert!(source["generated_at"].as_str().unwrap().starts_with("2026-12-25T"));
+        assert!(source["generated_at"]
+            .as_str()
+            .unwrap()
+            .starts_with("2026-12-25T"));
     }
     let order: Vec<&str> = merged["items"]
         .as_array()
@@ -418,7 +692,11 @@ fn two_machines_export_preview_and_merge_ordered_summaries_without_rankings_or_m
     assert!(!merged_text.contains(PHONE));
     assert!(!merged_text.contains(INBOX_SENTINEL));
     // Merging wrote nothing in either engineer home.
-    assert_eq!(world.files(&alice_home), alice_before, "merge wrote in Alice's home");
+    assert_eq!(
+        world.files(&alice_home),
+        alice_before,
+        "merge wrote in Alice's home"
+    );
 }
 
 const RANKING_MARKERS: [&str; 2] = ["interceptions", "corrections"];
@@ -430,18 +708,78 @@ fn a_stale_or_superseded_summary_is_marked_not_latest_and_ordered_after_fresh_on
     let bob_home = setup(&world, "bob", "bob", "Bob", "frontend engineer");
 
     // Alice exports at 10:00 with an overdue task.
-    world.ok("alice", "2026-12-25T10:00:00Z", &["task", "new", "Fix overdue invoicing flow", "--due", "2026-12-24T10:00:00Z", "--dod", "Fixed"]);
-    world.ok("alice", "2026-12-25T10:00:00Z", &["task", "new", "Write runbook", "--due", "2026-12-28T10:00:00Z", "--dod", "Reviewed"]);
+    world.ok(
+        "alice",
+        "2026-12-25T10:00:00Z",
+        &[
+            "task",
+            "new",
+            "Fix overdue invoicing flow",
+            "--due",
+            "2026-12-24T10:00:00Z",
+            "--dod",
+            "Fixed",
+        ],
+    );
+    world.ok(
+        "alice",
+        "2026-12-25T10:00:00Z",
+        &[
+            "task",
+            "new",
+            "Write runbook",
+            "--due",
+            "2026-12-28T10:00:00Z",
+            "--dod",
+            "Reviewed",
+        ],
+    );
     let alice_json = world.base.join("alice.json");
-    world.ok("alice", "2026-12-25T10:00:00Z", &["summary", "export", "--out", alice_json.to_str().unwrap()]);
+    world.ok(
+        "alice",
+        "2026-12-25T10:00:00Z",
+        &["summary", "export", "--out", alice_json.to_str().unwrap()],
+    );
 
     // Bob exports twice: an old summary at 08:00 and a fresh one at 10:30.
-    world.ok("bob", "2026-12-25T08:00:00Z", &["task", "new", "Polish settings page", "--due", "2026-12-30T10:00:00Z", "--dod", "Reviewed"]);
+    world.ok(
+        "bob",
+        "2026-12-25T08:00:00Z",
+        &[
+            "task",
+            "new",
+            "Polish settings page",
+            "--due",
+            "2026-12-30T10:00:00Z",
+            "--dod",
+            "Reviewed",
+        ],
+    );
     let bob_old = world.base.join("bob-old.json");
-    world.ok("bob", "2026-12-25T08:00:00Z", &["summary", "export", "--out", bob_old.to_str().unwrap()]);
-    world.ok("bob", "2026-12-25T10:30:00Z", &["task", "new", "Fix mobile nav overlap", "--due", "2026-12-26T10:00:00Z", "--dod", "Fixed"]);
+    world.ok(
+        "bob",
+        "2026-12-25T08:00:00Z",
+        &["summary", "export", "--out", bob_old.to_str().unwrap()],
+    );
+    world.ok(
+        "bob",
+        "2026-12-25T10:30:00Z",
+        &[
+            "task",
+            "new",
+            "Fix mobile nav overlap",
+            "--due",
+            "2026-12-26T10:00:00Z",
+            "--dod",
+            "Fixed",
+        ],
+    );
     let bob_new = world.base.join("bob-new.json");
-    world.ok("bob", "2026-12-25T10:30:00Z", &["summary", "export", "--out", bob_new.to_str().unwrap()]);
+    world.ok(
+        "bob",
+        "2026-12-25T10:30:00Z",
+        &["summary", "export", "--out", bob_new.to_str().unwrap()],
+    );
 
     // Merge at 11:00 with a 90-minute threshold: Alice (1h old) is latest, Bob's old one (3h) is not.
     // Bob's new summary is 30 minutes old and supersedes his old one.
@@ -450,15 +788,29 @@ fn a_stale_or_superseded_summary_is_marked_not_latest_and_ordered_after_fresh_on
         "alice",
         "2026-12-25T11:00:00Z",
         &[
-            "summary", "merge", "--stale-after", "90m", "--out", merged_json.to_str().unwrap(),
-            alice_json.to_str().unwrap(), bob_old.to_str().unwrap(), bob_new.to_str().unwrap(),
+            "summary",
+            "merge",
+            "--stale-after",
+            "90m",
+            "--out",
+            merged_json.to_str().unwrap(),
+            alice_json.to_str().unwrap(),
+            bob_old.to_str().unwrap(),
+            bob_new.to_str().unwrap(),
         ],
     );
-    let merged = serde_json::from_str::<Value>(&std::fs::read_to_string(&merged_json).unwrap()).unwrap();
+    let merged =
+        serde_json::from_str::<Value>(&std::fs::read_to_string(&merged_json).unwrap()).unwrap();
     assert_eq!(merged["stale_after"], "90m");
     assert_eq!(merged["stale_before"], "2026-12-25T09:30:00Z");
     let sources = merged["sources"].as_array().unwrap();
-    let row = |file: &str| sources.iter().find(|source| source["file"] == file).unwrap().clone();
+    let row = |file: &str| {
+        sources
+            .iter()
+            .find(|source| source["file"] == file)
+            .unwrap()
+            .clone()
+    };
     assert_eq!(row("alice.json")["stale"], false);
     assert_eq!(row("alice.json")["latest"], true);
     assert_eq!(row("bob-old.json")["stale"], true);
@@ -474,7 +826,15 @@ fn a_stale_or_superseded_summary_is_marked_not_latest_and_ordered_after_fresh_on
         .iter()
         .map(|item| item["title"].as_str().unwrap())
         .collect();
-    assert_eq!(titles, ["Fix overdue invoicing flow", "Fix mobile nav overlap", "Write runbook", "Polish settings page"]);
+    assert_eq!(
+        titles,
+        [
+            "Fix overdue invoicing flow",
+            "Fix mobile nav overlap",
+            "Write runbook",
+            "Polish settings page"
+        ]
+    );
     assert_eq!(merged["superseded"], serde_json::json!(["bob-old.json"]));
 
     // A too-small threshold makes every source stale even when overdue: stale sources are kept
@@ -484,11 +844,18 @@ fn a_stale_or_superseded_summary_is_marked_not_latest_and_ordered_after_fresh_on
         "alice",
         "2026-12-25T11:00:00Z",
         &[
-            "summary", "merge", "--stale-after", "15m", "--out", all_stale.to_str().unwrap(),
-            alice_json.to_str().unwrap(), bob_new.to_str().unwrap(),
+            "summary",
+            "merge",
+            "--stale-after",
+            "15m",
+            "--out",
+            all_stale.to_str().unwrap(),
+            alice_json.to_str().unwrap(),
+            bob_new.to_str().unwrap(),
         ],
     );
-    let stale = serde_json::from_str::<Value>(&std::fs::read_to_string(&all_stale).unwrap()).unwrap();
+    let stale =
+        serde_json::from_str::<Value>(&std::fs::read_to_string(&all_stale).unwrap()).unwrap();
     for source in stale["sources"].as_array().unwrap() {
         assert_eq!(source["stale"], true, "{source:#}");
         assert_eq!(source["latest"], false);
@@ -503,7 +870,14 @@ fn a_stale_or_superseded_summary_is_marked_not_latest_and_ordered_after_fresh_on
     let preview = world.ok(
         "alice",
         "2026-12-25T11:00:00Z",
-        &["summary", "merge", "--stale-after", "15m", alice_json.to_str().unwrap(), bob_new.to_str().unwrap()],
+        &[
+            "summary",
+            "merge",
+            "--stale-after",
+            "15m",
+            alice_json.to_str().unwrap(),
+            bob_new.to_str().unwrap(),
+        ],
     );
     assert!(preview.contains("STALE"), "{preview}");
     assert!(preview.contains("not latest"), "{preview}");
@@ -516,7 +890,11 @@ fn unreadable_or_foreign_input_is_refused_and_usage_is_clear() {
     let _home = setup(&world, "alice", "alice", "Alice", "backend engineer");
     let foreign = world.base.join("foreign.json");
     std::fs::write(&foreign, "{\"schema\":\"harness.board/v1\"}").unwrap();
-    let (code, _, err) = world.told("alice", "2026-12-25T11:00:00Z", &["summary", "merge", foreign.to_str().unwrap()]);
+    let (code, _, err) = world.told(
+        "alice",
+        "2026-12-25T11:00:00Z",
+        &["summary", "merge", foreign.to_str().unwrap()],
+    );
     assert_eq!(code, 1, "{err}");
     assert!(err.contains("expected harness.team.summary/v1"), "{err}");
 
@@ -525,16 +903,38 @@ fn unreadable_or_foreign_input_is_refused_and_usage_is_clear() {
     assert!(err.contains("summary file"), "{err}");
 
     let missing = world.base.join("nope.json");
-    let (code, _, err) = world.told("alice", "2026-12-25T11:00:00Z", &["summary", "merge", missing.to_str().unwrap()]);
+    let (code, _, err) = world.told(
+        "alice",
+        "2026-12-25T11:00:00Z",
+        &["summary", "merge", missing.to_str().unwrap()],
+    );
     assert_eq!(code, 1, "{err}");
     assert!(err.contains("nope.json"), "{err}");
 
     // An already merged file is not a summary an engineer exported.
     let alice_json = world.base.join("alice.json");
-    world.ok("alice", "2026-12-25T10:00:00Z", &["summary", "export", "--out", alice_json.to_str().unwrap()]);
+    world.ok(
+        "alice",
+        "2026-12-25T10:00:00Z",
+        &["summary", "export", "--out", alice_json.to_str().unwrap()],
+    );
     let merged = world.base.join("merged.json");
-    world.ok("alice", "2026-12-25T11:00:00Z", &["summary", "merge", "--out", merged.to_str().unwrap(), alice_json.to_str().unwrap()]);
-    let (code, _, err) = world.told("alice", "2026-12-25T11:00:00Z", &["summary", "merge", merged.to_str().unwrap()]);
+    world.ok(
+        "alice",
+        "2026-12-25T11:00:00Z",
+        &[
+            "summary",
+            "merge",
+            "--out",
+            merged.to_str().unwrap(),
+            alice_json.to_str().unwrap(),
+        ],
+    );
+    let (code, _, err) = world.told(
+        "alice",
+        "2026-12-25T11:00:00Z",
+        &["summary", "merge", merged.to_str().unwrap()],
+    );
     assert_eq!(code, 1, "{err}");
     assert!(err.contains("expected engineer"), "{err}");
 }

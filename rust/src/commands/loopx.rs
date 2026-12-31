@@ -142,10 +142,10 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
 mod tests {
     use super::*;
     use crate::commands::work;
-    use serde_json::Value;
     use crate::commands::{capture, Capture};
     use crate::testutil::{self, Home};
     use crate::util::TempDir;
+    use serde_json::Value;
     use std::fs;
     use std::os::unix::fs::PermissionsExt;
 
@@ -296,15 +296,11 @@ mod tests {
             )
         );
 
-        let (result, cell) = run_in(&world, || {
-            cmd_loopx_push(&args("loopx push", &[], &[]))
-        });
+        let (result, cell) = run_in(&world, || cmd_loopx_push(&args("loopx push", &[], &[])));
         assert_eq!(result.unwrap(), 0);
         assert_eq!(
             out_of(&cell).lines().next(),
-            Some(
-                format!("LoopX todo todo_abc123 in goal goal-shop mirrors {task_id}.").as_str()
-            ),
+            Some(format!("LoopX todo todo_abc123 in goal goal-shop mirrors {task_id}.").as_str()),
             "a task is pushed once: the second push is the stored link"
         );
         assert!(

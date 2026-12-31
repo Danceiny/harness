@@ -24,7 +24,8 @@ fn the_host102_bootstrap_tests_and_the_replay_hold() {
     let script = root.join("experiments/host-102/replay.sh");
     let mut cmd = Command::new("sh");
     cmd.arg(&script).current_dir(&root);
-    cmd.env("GIT_CONFIG_GLOBAL", "/dev/null").env("GIT_CONFIG_NOSYSTEM", "1");
+    cmd.env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1");
     cmd.env("PATH", std::env::var("PATH").unwrap_or_default());
     let output = cmd.output().expect("sh runs");
     let stdout = String::from_utf8_lossy(&output.stdout);
@@ -58,7 +59,11 @@ fn the_host102_bootstrap_tests_and_the_replay_hold() {
     ] {
         assert!(stdout.contains(name), "missing {name} in:\n{stdout}");
     }
-    let last = stdout.lines().rev().find(|line| !line.trim().is_empty()).unwrap_or("");
+    let last = stdout
+        .lines()
+        .rev()
+        .find(|line| !line.trim().is_empty())
+        .unwrap_or("");
     assert!(
         last.starts_with("host102-replay-ok "),
         "the replay's last line must be assertable: {last:?}\n{stdout}"

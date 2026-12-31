@@ -77,7 +77,10 @@ fn the_shipped_catalog_validates_with_its_splits_and_groups() {
         .iter()
         .find(|seed| !seed.reference.variant_of.is_empty())
         .expect("the variant holdout");
-    assert_eq!(variant.reference.variant_of, "brief-default-budget-fits-levels");
+    assert_eq!(
+        variant.reference.variant_of,
+        "brief-default-budget-fits-levels"
+    );
     assert_eq!(variant.reference.group, brief_group.id);
     // And one holdout is a problem of its own, so a rotation can swap the hidden seed and not
     // only the inputs around a problem the exploration set is learned on.
@@ -112,8 +115,16 @@ fn the_shipped_catalog_validates_with_its_splits_and_groups() {
         let script = seed.hidden_dir.join(&seed.reference.acceptance.script);
         assert!(script.is_file(), "{}: hidden script missing", seed.card.id);
         let text = fs::read_to_string(&script).unwrap();
-        assert!(text.starts_with("#!/bin/sh"), "{}: not a shell script", seed.card.id);
-        assert!(!text.contains("/Users/") && !text.contains("/home/"), "{}", seed.card.id);
+        assert!(
+            text.starts_with("#!/bin/sh"),
+            "{}: not a shell script",
+            seed.card.id
+        );
+        assert!(
+            !text.contains("/Users/") && !text.contains("/home/"),
+            "{}",
+            seed.card.id
+        );
     }
 }
 
@@ -124,17 +135,25 @@ fn the_shipped_gaps_name_screened_out_candidates_and_gaps() {
         .expect("rsi/gaps.json loads")
         .expect("rsi/gaps.json exists");
     let filtered = gaps["filtered"].as_array().expect("filtered candidates");
-    assert!(filtered.len() >= 2, "screened-out candidates carry reasons: {filtered:?}");
+    assert!(
+        filtered.len() >= 2,
+        "screened-out candidates carry reasons: {filtered:?}"
+    );
     for entry in filtered {
         assert!(
-            entry["reason"].as_str().is_some_and(|reason| reason.len() > 20),
+            entry["reason"]
+                .as_str()
+                .is_some_and(|reason| reason.len() > 20),
             "{entry}"
         );
     }
     let items = gaps["gaps"].as_array().expect("gaps");
     assert!(items.len() >= 5, "gaps: {items:?}");
     for entry in items {
-        assert!(entry["area"].is_string() && entry["gap"].is_string(), "{entry}");
+        assert!(
+            entry["area"].is_string() && entry["gap"].is_string(),
+            "{entry}"
+        );
     }
 }
 
@@ -155,7 +174,9 @@ fn the_shipped_blind_bundle_carries_no_reference_answer() {
     assert_eq!(bundle.withheld.len(), 1, "{:?}", bundle.withheld);
     assert_eq!(bundle.withheld[0].0, "report-pyramid-defaults");
     assert!(
-        bundle.withheld[0].1.contains("seed zcode-integrate-timeout-ms"),
+        bundle.withheld[0]
+            .1
+            .contains("seed zcode-integrate-timeout-ms"),
         "{:?}",
         bundle.withheld
     );
@@ -173,7 +194,11 @@ fn the_shipped_blind_bundle_carries_no_reference_answer() {
             files.push(entry.path());
         }
     }
-    assert_eq!(files.len(), 36, "manifest, README, 17 tasks, 17 start scripts");
+    assert_eq!(
+        files.len(),
+        36,
+        "manifest, README, 17 tasks, 17 start scripts"
+    );
     // A task's own start SHA is visible by design (the generator must export that tree); every
     // other fix SHA, tree hash and commit is not — including the ZCode fix, which is only a start
     // SHA of the seed that was just held back.
@@ -185,8 +210,12 @@ fn the_shipped_blind_bundle_carries_no_reference_answer() {
     let withheld_fixes: Vec<String> = joined
         .iter()
         .flat_map(|seed| {
-            std::iter::once(seed.reference.fix_sha[..12].to_string())
-                .chain(seed.reference.fix_commits.iter().map(|sha| sha[..12].to_string()))
+            std::iter::once(seed.reference.fix_sha[..12].to_string()).chain(
+                seed.reference
+                    .fix_commits
+                    .iter()
+                    .map(|sha| sha[..12].to_string()),
+            )
         })
         .filter(|sha| !bundle_starts.iter().any(|start| start.starts_with(sha)))
         .collect();
@@ -203,20 +232,37 @@ fn the_shipped_blind_bundle_carries_no_reference_answer() {
         "the ZCode fix is no longer any bundled task's start SHA: {withheld_fixes:?}"
     );
     for file in &files {
-        let text = fs::read_to_string(file).unwrap_or_else(|error| panic!("{}: {error}", file.display()));
+        let text =
+            fs::read_to_string(file).unwrap_or_else(|error| panic!("{}: {error}", file.display()));
         all.push_str(&text);
         let lower = text.to_lowercase();
         for seed in &joined {
-            assert!(!text.contains(&seed.card.id), "{}: names a seed id", file.display());
+            assert!(
+                !text.contains(&seed.card.id),
+                "{}: names a seed id",
+                file.display()
+            );
             assert!(
                 !text.contains(&seed.reference.base_tree[..12])
                     && !text.contains(&seed.reference.fix_tree[..12]),
                 "{}: names a tree hash",
                 file.display()
             );
-            assert!(!text.contains("accept.sh"), "{}: names the hidden script", file.display());
-            assert!(!text.contains("fix_sha"), "{}: carries a forbidden field", file.display());
-            assert!(!text.contains("hidden/"), "{}: names the hidden directory", file.display());
+            assert!(
+                !text.contains("accept.sh"),
+                "{}: names the hidden script",
+                file.display()
+            );
+            assert!(
+                !text.contains("fix_sha"),
+                "{}: carries a forbidden field",
+                file.display()
+            );
+            assert!(
+                !text.contains("hidden/"),
+                "{}: names the hidden directory",
+                file.display()
+            );
             for assertion in &seed.reference.acceptance.assertions {
                 assert!(
                     !lower.contains(&assertion.to_lowercase()),
@@ -226,15 +272,28 @@ fn the_shipped_blind_bundle_carries_no_reference_answer() {
             }
         }
         for sha in &withheld_fixes {
-            assert!(!text.contains(sha.as_str()), "{}: names a fix SHA {sha}", file.display());
+            assert!(
+                !text.contains(sha.as_str()),
+                "{}: names a fix SHA {sha}",
+                file.display()
+            );
         }
-        assert!(!lower.contains("diff --git"), "{}: carries a diff", file.display());
+        assert!(
+            !lower.contains("diff --git"),
+            "{}: carries a diff",
+            file.display()
+        );
     }
     // The holdout variant's start exists in exploration through its sibling, not as a task.
     for task in &bundle.tasks {
         assert!(!task.card.id.contains("resume"), "{}", task.card.id);
         assert!(task.blind_id.starts_with("rsi-"));
-        assert_eq!(task.blind_id.len(), 12, "rsi- plus 8 hex: {}", task.blind_id);
+        assert_eq!(
+            task.blind_id.len(),
+            12,
+            "rsi- plus 8 hex: {}",
+            task.blind_id
+        );
         assert!(task.card.start_sha.len() == 40);
         assert!(!task.card.task.description.trim().is_empty());
         assert!(!task.card.environment.os.trim().is_empty());
@@ -250,9 +309,20 @@ fn the_shipped_blind_bundle_carries_no_reference_answer() {
 #[test]
 fn rsi_seeds_prints_the_report_and_json_from_the_command_line() {
     let dir = scratch("report");
-    let (code, out, err) = run(&dir, &["rsi", "seeds", "--dir", root().join("rsi").to_str().unwrap()]);
+    let (code, out, err) = run(
+        &dir,
+        &[
+            "rsi",
+            "seeds",
+            "--dir",
+            root().join("rsi").to_str().unwrap(),
+        ],
+    );
     assert_eq!(code, 0, "{err}");
-    assert!(out.contains("seeds: 20 total — exploration 18 · filter 0 · holdout 2"), "{out}");
+    assert!(
+        out.contains("seeds: 20 total — exploration 18 · filter 0 · holdout 2"),
+        "{out}"
+    );
     assert!(
         out.contains("2 held out, 1 of them independent of exploration"),
         "the report states the sample size in problems: {out}"
@@ -261,19 +331,46 @@ fn rsi_seeds_prints_the_report_and_json_from_the_command_line() {
     assert!(out.contains("screened out: 7"), "{out}");
     assert!(out.contains("gaps: "), "{out}");
 
-    let (code, out, err) = run(&dir, &["rsi", "seeds", "--report", "--dir", root().join("rsi").to_str().unwrap()]);
+    let (code, out, err) = run(
+        &dir,
+        &[
+            "rsi",
+            "seeds",
+            "--report",
+            "--dir",
+            root().join("rsi").to_str().unwrap(),
+        ],
+    );
     assert_eq!(code, 0, "{err}");
     assert!(out.contains("holdout:"), "{out}");
     assert!(out.contains("brief-resume-budget-fits-levels"), "{out}");
 
-    let (code, out, err) = run(&dir, &["rsi", "seeds", "--json", "--dir", root().join("rsi").to_str().unwrap()]);
+    let (code, out, err) = run(
+        &dir,
+        &[
+            "rsi",
+            "seeds",
+            "--json",
+            "--dir",
+            root().join("rsi").to_str().unwrap(),
+        ],
+    );
     assert_eq!(code, 0, "{err}");
     let value: serde_json::Value = serde_json::from_str(&out).expect("--json prints JSON");
     assert_eq!(value["seeds"].as_array().unwrap().len(), 20);
     assert_eq!(value["exploration"].as_array().unwrap().len(), 18);
     assert_eq!(value["holdout"].as_array().unwrap().len(), 2);
     for seed in value["seeds"].as_array().unwrap() {
-        for key in ["id", "start_sha", "task", "environment", "source_pr", "fix_sha", "group", "split"] {
+        for key in [
+            "id",
+            "start_sha",
+            "task",
+            "environment",
+            "source_pr",
+            "fix_sha",
+            "group",
+            "split",
+        ] {
             assert!(!seed[key].is_null(), "{key} missing in {seed}");
         }
     }
@@ -287,25 +384,47 @@ fn rsi_seeds_blind_writes_the_bundle_and_refuses_a_leaking_catalog() {
     let rsi = root().join("rsi");
     let (code, stdout, err) = run(
         &dir,
-        &["rsi", "seeds", "--dir", rsi.to_str().unwrap(), "--blind", out.to_str().unwrap()],
+        &[
+            "rsi",
+            "seeds",
+            "--dir",
+            rsi.to_str().unwrap(),
+            "--blind",
+            out.to_str().unwrap(),
+        ],
     );
     assert_eq!(code, 0, "{err}");
     // Seventeen of the eighteen exploration seeds: one starts at the commit that fixes another, so
     // the bundle holds it back rather than hand the generator that fix as a diff.
-    assert!(stdout.contains("blind bundle: 17 task(s) for exploration"), "{stdout}");
-    assert!(stdout.contains("no reference fix, no hidden assertions"), "{stdout}");
+    assert!(
+        stdout.contains("blind bundle: 17 task(s) for exploration"),
+        "{stdout}"
+    );
+    assert!(
+        stdout.contains("no reference fix, no hidden assertions"),
+        "{stdout}"
+    );
     assert!(out.join("tasks").is_dir() && out.join("start").is_dir());
     // The holdout bundle carries only the held-out seeds.
     let holdout_out = dir.join("holdout");
     let (code, stdout, err) = run(
         &dir,
         &[
-            "rsi", "seeds", "--dir", rsi.to_str().unwrap(),
-            "--blind", holdout_out.to_str().unwrap(), "--split", "holdout",
+            "rsi",
+            "seeds",
+            "--dir",
+            rsi.to_str().unwrap(),
+            "--blind",
+            holdout_out.to_str().unwrap(),
+            "--split",
+            "holdout",
         ],
     );
     assert_eq!(code, 0, "{err}");
-    assert!(stdout.contains("blind bundle: 2 task(s) for holdout"), "{stdout}");
+    assert!(
+        stdout.contains("blind bundle: 2 task(s) for holdout"),
+        "{stdout}"
+    );
 
     // A catalog whose card carries an answer field is refused before anything is written.
     let bad = dir.join("bad-rsi");
@@ -325,11 +444,21 @@ fn rsi_seeds_blind_writes_the_bundle_and_refuses_a_leaking_catalog() {
     let bad_out = dir.join("bad-bundle");
     let (code, _stdout, err) = run(
         &dir,
-        &["rsi", "seeds", "--dir", bad.to_str().unwrap(), "--blind", bad_out.to_str().unwrap()],
+        &[
+            "rsi",
+            "seeds",
+            "--dir",
+            bad.to_str().unwrap(),
+            "--blind",
+            bad_out.to_str().unwrap(),
+        ],
     );
     assert_ne!(code, 0);
     assert!(err.contains("fix commit"), "{err}");
-    assert!(!bad_out.exists(), "nothing is written for a leaking catalog");
+    assert!(
+        !bad_out.exists(),
+        "nothing is written for a leaking catalog"
+    );
     let _ = fs::remove_dir_all(&dir);
 }
 

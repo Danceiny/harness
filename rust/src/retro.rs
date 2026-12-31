@@ -104,7 +104,11 @@ fn in_window(event: &Value, since: &str, project_id: Option<&str>) -> bool {
 fn verification_share(runs: &[&Value], turns: &[&Value]) -> Option<(i64, i64, i64)> {
     let span = |event: &&Value| -> Option<(i64, i64)> {
         let end = util::parse_iso(field(event, "ts")?).ok()?.timestamp();
-        let took = event.get("duration_s").and_then(Value::as_f64)?.max(0.0).round() as i64;
+        let took = event
+            .get("duration_s")
+            .and_then(Value::as_f64)?
+            .max(0.0)
+            .round() as i64;
         Some((end - took, end))
     };
     let checks: Vec<(i64, i64)> = runs
@@ -298,7 +302,12 @@ pub fn summarize(days: i64, project: Option<&Project>) -> Result<Vec<String>> {
     let approved = of("auth.approve");
     let denied = of("auth.denied");
     // As many requests as were asked for: one answer may settle several.
-    let settled = |answers: &[&Value]| answers.iter().map(|answer| crate::auth::settled(answer)).sum::<usize>();
+    let settled = |answers: &[&Value]| {
+        answers
+            .iter()
+            .map(|answer| crate::auth::settled(answer))
+            .sum::<usize>()
+    };
     let automatic = of("auth.auto");
     let refused = of("auth.deny");
     let grants = of("auth.promote");
@@ -395,7 +404,10 @@ pub fn summarize(days: i64, project: Option<&Project>) -> Result<Vec<String>> {
     if let Some(project) = project {
         let used = crate::usage::report(project, days, "", None)?;
         if used.known > 0 {
-            lines.extend(crate::usage::share_line(&used).map(|line| format!("Tokens: {line} (`harness economics usage`)")));
+            lines.extend(
+                crate::usage::share_line(&used)
+                    .map(|line| format!("Tokens: {line} (`harness economics usage`)")),
+            );
             suggestions.extend(used.notes);
         }
     }
@@ -481,19 +493,33 @@ fn idle_approvals(project: Option<&Project>, since: &str, days: i64) -> Option<S
         .collect();
     // Whoever takes an answered request back leaves who had answered it.
     let by_human = |request: &&Value| {
-        !field(request, "by").unwrap_or("").is_empty() || !matches!(field(request, "via").unwrap_or(""), "" | "asker")
+        !field(request, "by").unwrap_or("").is_empty()
+            || !matches!(field(request, "via").unwrap_or(""), "" | "asker")
     };
     let answered = asked.iter().filter(by_human).count();
-    if asked.len() < APPROVALS_ENOUGH || answered as f64 >= asked.len() as f64 * APPROVALS_ANSWERED {
+    if asked.len() < APPROVALS_ENOUGH || answered as f64 >= asked.len() as f64 * APPROVALS_ANSWERED
+    {
         return None;
     }
-    let ended = |state: &str| asked.iter().filter(|one| !by_human(one) && field(one, "state") == Some(state)).count();
+    let ended = |state: &str| {
+        asked
+            .iter()
+            .filter(|one| !by_human(one) && field(one, "state") == Some(state))
+            .count()
+    };
     let mut words: BTreeMap<&str, usize> = BTreeMap::new();
     for request in &asked {
-        *words.entry(field(request, "what").unwrap_or("")).or_default() += 1;
+        *words
+            .entry(field(request, "what").unwrap_or(""))
+            .or_default() += 1;
     }
-    let again = words.into_iter().max_by_key(|(_, times)| *times).filter(|(_, times)| *times > 2);
-    let contract = asked.iter().any(|one| !by_human(&one) && field(one, "origin") == Some("contract"));
+    let again = words
+        .into_iter()
+        .max_by_key(|(_, times)| *times)
+        .filter(|(_, times)| *times > 2);
+    let contract = asked
+        .iter()
+        .any(|one| !by_human(&one) && field(one, "origin") == Some("contract"));
     Some(format!(
         "[context-not-control] {} approval(s) asked for in {} day(s), {} answered by the human: {} lapsed, {} taken \
          back, {} waiting.{} A question nobody answers protects nothing and holds work up. The human can allow what \
@@ -524,7 +550,10 @@ pub const RENEWALS: usize = 3;
 /// Every item of `project` whose waiver has been renewed `least` times or more, as (task, item).
 /// Read from the task records, not from the journal window: a waiver renewed over months would
 /// fall outside any window, and it is the standing state that is the finding.
-fn renewed_often(project: Option<&Project>, least: usize) -> Result<Vec<(String, crate::tasks::Item)>> {
+fn renewed_often(
+    project: Option<&Project>,
+    least: usize,
+) -> Result<Vec<(String, crate::tasks::Item)>> {
     let mut found = Vec::new();
     for task in tasks::all_tasks()? {
         // By the project's id, not by the spelling of its path: on macOS a sandbox under
@@ -768,12 +797,19 @@ mod tests {
     fn an_answer_counts_for_every_request_it_settled() {
         let (_dir, _env) = sandbox("retro-also-");
         for _ in 0..5 {
-            journal::log("auth.request", None, vec![("scenario", json!("owner-decision"))]);
+            journal::log(
+                "auth.request",
+                None,
+                vec![("scenario", json!("owner-decision"))],
+            );
         }
         journal::log("auth.approve", None, vec![("also", json!(["R-2", "R-3"]))]);
         journal::log("auth.denied", None, vec![("also", json!(["R-5"]))]);
         let said = summarize(7, None).unwrap().join("\n");
-        assert!(said.contains("Authorization: 5 request(s) (owner-decision ×5) — 3 approved, 2 denied"), "{said}");
+        assert!(
+            said.contains("Authorization: 5 request(s) (owner-decision ×5) — 3 approved, 2 denied"),
+            "{said}"
+        );
     }
 
     #[test]
@@ -830,12 +866,18 @@ mod tests {
         journal::log(
             "auth.unclassified",
             None,
-            vec![("what", json!("which cluster this reaches: kubectl apply -f x.yaml"))],
+            vec![(
+                "what",
+                json!("which cluster this reaches: kubectl apply -f x.yaml"),
+            )],
         );
         journal::log(
             "auth.script_hit",
             None,
-            vec![("entry", json!("make ship")), ("rule", json!("publish.registry"))],
+            vec![
+                ("entry", json!("make ship")),
+                ("rule", json!("publish.registry")),
+            ],
         );
         let lines = summarize(7, None).unwrap();
         for expected in [
@@ -866,16 +908,33 @@ mod tests {
         let (_dir, mut env) = sandbox("retro-share-");
         let mut log = |at: &str, kind: &str, took: i64| {
             env.set_more("HARNESS_NOW", at);
-            journal::log(kind, None, vec![("duration_s", json!(took)), ("exit_code", json!(0)), ("label", json!("verify"))]);
+            journal::log(
+                kind,
+                None,
+                vec![
+                    ("duration_s", json!(took)),
+                    ("exit_code", json!(0)),
+                    ("label", json!("verify")),
+                ],
+            );
         };
         log("2026-06-08T09:50:00Z", "evidence", 600); // inside the turn
         log("2026-06-08T09:55:00Z", "evidence", 600); // half of it beside the one above
-        assert!(!summarize(7, None).unwrap().iter().any(|line| line.contains("Time on")), "no turn, no share");
+        assert!(
+            !summarize(7, None)
+                .unwrap()
+                .iter()
+                .any(|line| line.contains("Time on")),
+            "no turn, no share"
+        );
         log("2026-06-08T10:00:00Z", "turn", 3600);
         log("2026-06-08T11:00:00Z", "evidence", 1200); // the human's own, between turns
         let lines = summarize(7, None).unwrap();
         // 15 + 20 minutes of checks in 60 + 20 at work.
-        assert!(lines.contains(&"Time on verification: 43% (35m of 1h20m at work)".to_string()), "{lines:?}");
+        assert!(
+            lines.contains(&"Time on verification: 43% (35m of 1h20m at work)".to_string()),
+            "{lines:?}"
+        );
     }
 
     #[test]
@@ -1002,13 +1061,27 @@ mod tests {
         let project = project_in(&dir, "idle-repo", "idle");
         let ask = |what: &str| {
             let (request, _) = crate::auth::file_request(
-                Some(&project), "shared-change", what, what, "", "", "declared", "", "", "", "", "",
+                Some(&project),
+                "shared-change",
+                what,
+                what,
+                "",
+                "",
+                "declared",
+                "",
+                "",
+                "",
+                "",
+                "",
             )
             .unwrap();
             request["id"].as_str().unwrap().to_string()
         };
         let finding = |days: i64, project: Option<&Project>| {
-            hygiene(days, project).unwrap().into_iter().find(|line| line.contains("approval(s) asked for"))
+            hygiene(days, project)
+                .unwrap()
+                .into_iter()
+                .find(|line| line.contains("approval(s) asked for"))
         };
         env.set_more("HARNESS_NOW", "2026-06-03T09:00:00Z");
         ask("Merge PR 1");
@@ -1016,16 +1089,29 @@ mod tests {
         env.set_more("HARNESS_NOW", "2026-06-04T12:00:00Z");
         crate::auth::withdraw(&ask("Merge PR 1"), "opened a new PR instead").unwrap();
         ask("Merge PR 1");
-        assert_eq!(finding(7, Some(&project)), None, "four are too few to judge");
+        assert_eq!(
+            finding(7, Some(&project)),
+            None,
+            "four are too few to judge"
+        );
         env.set_more("HARNESS_NOW", "2026-06-08T12:00:00Z");
         ask("Merge PR 1");
         let told = finding(7, Some(&project)).expect("a finding");
-        assert!(told.contains("5 approval(s) asked for in 7 day(s), 0 answered by the human"), "{told}");
+        assert!(
+            told.contains("5 approval(s) asked for in 7 day(s), 0 answered by the human"),
+            "{told}"
+        );
         assert!(told.contains("3 lapsed, 1 taken back, 1 waiting"), "{told}");
-        assert!(told.contains("Filed 4 times in the same words: \"Merge PR 1\""), "{told}");
+        assert!(
+            told.contains("Filed 4 times in the same words: \"Merge PR 1\""),
+            "{told}"
+        );
         // The window counts, and so does the project.
         assert_eq!(finding(1, Some(&project)), None);
-        assert_eq!(finding(7, Some(&project_in(&dir, "other-repo", "other"))), None);
+        assert_eq!(
+            finding(7, Some(&project_in(&dir, "other-repo", "other"))),
+            None
+        );
         assert!(finding(7, None).is_some());
         assert!(!told.contains("project contract"), "{told}");
         // One answer in five is a queue that somebody works through, whatever became of the action since.
@@ -1041,18 +1127,50 @@ mod tests {
         let (dir, mut env) = sandbox("retro-hygiene-renewals-");
         let project = project_in(&dir, "renew-repo", "renew");
         env.set_more("HARNESS_NOW", "2026-06-01T09:00:00Z");
-        let mut task = tasks::create(&project.root, None, "Rotate the leaked key", "", "", None, true, &["Reviewed"], &[], &[], None).unwrap();
+        let mut task = tasks::create(
+            &project.root,
+            None,
+            "Rotate the leaked key",
+            "",
+            "",
+            None,
+            true,
+            &["Reviewed"],
+            &[],
+            &[],
+            None,
+        )
+        .unwrap();
         // One waiver, renewed up to the limit: each renewal from the second carries the human's word.
-        tasks::dod_waive_with(&mut task, "D1", "the sandbox is down", "2h", "", "gate", "").unwrap();
+        tasks::dod_waive_with(&mut task, "D1", "the sandbox is down", "2h", "", "gate", "")
+            .unwrap();
         tasks::dod_waive_with(&mut task, "D1", "still down", "4h", "", "gate", "").unwrap();
-        let renewal = |task: &mut tasks::Task, until: &str| tasks::dod_waive_with(task, "D1", "still down", until, "", "gate", "the human").unwrap();
+        let renewal = |task: &mut tasks::Task, until: &str| {
+            tasks::dod_waive_with(task, "D1", "still down", until, "", "gate", "the human").unwrap()
+        };
         renewal(&mut task, "6h");
-        let found = |lines: &[String]| lines.iter().any(|line| line.contains("has been waived and renewed"));
-        assert!(!found(&hygiene(7, Some(&project)).unwrap()), "two renewals is the human's call, not yet a finding");
+        let found = |lines: &[String]| {
+            lines
+                .iter()
+                .any(|line| line.contains("has been waived and renewed"))
+        };
+        assert!(
+            !found(&hygiene(7, Some(&project)).unwrap()),
+            "two renewals is the human's call, not yet a finding"
+        );
         renewal(&mut task, "8h");
         let lines = hygiene(7, Some(&project)).unwrap();
-        let told = lines.iter().find(|line| line.contains("has been waived and renewed")).unwrap_or_else(|| panic!("{lines:?}"));
-        for part in ["[process-theater]", "D1 on", "renewed 3 times", "first due back 2026-06-01T11:00:00Z", "harness dod rm D1 --why"] {
+        let told = lines
+            .iter()
+            .find(|line| line.contains("has been waived and renewed"))
+            .unwrap_or_else(|| panic!("{lines:?}"));
+        for part in [
+            "[process-theater]",
+            "D1 on",
+            "renewed 3 times",
+            "first due back 2026-06-01T11:00:00Z",
+            "harness dod rm D1 --why",
+        ] {
             assert!(told.contains(part), "no {part:?} in: {told}");
         }
         // The same project reached by another spelling of its path is the same project. On macOS a
@@ -1060,12 +1178,20 @@ mod tests {
         // lost this finding there while every Linux run stayed green.
         let link = dir.path().join("renew-link");
         std::os::unix::fs::symlink(&project.root, &link).unwrap();
-        assert!(found(&hygiene(7, Some(&Project::lenient(&link))).unwrap()), "the same project by another path");
+        assert!(
+            found(&hygiene(7, Some(&Project::lenient(&link))).unwrap()),
+            "the same project by another path"
+        );
         // It is the standing state, not the window: an old renewal is still the thing to decide.
         env.set_more("HARNESS_NOW", "2027-06-01T09:00:00Z");
-        assert!(found(&hygiene(7, Some(&project)).unwrap()), "a waiver renewed long ago still asks for the decision");
+        assert!(
+            found(&hygiene(7, Some(&project)).unwrap()),
+            "a waiver renewed long ago still asks for the decision"
+        );
         // Another project's board is not this one's finding.
-        assert!(!found(&hygiene(7, Some(&project_in(&dir, "other-repo", "other"))).unwrap()));
+        assert!(!found(
+            &hygiene(7, Some(&project_in(&dir, "other-repo", "other"))).unwrap()
+        ));
     }
 
     #[test]

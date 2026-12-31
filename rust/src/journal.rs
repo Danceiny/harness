@@ -182,13 +182,21 @@ mod tests {
             assert!(child.wait().unwrap().success());
         }
         let events = tail(1000, &["task.state"], "");
-        assert_eq!(events.len(), 160, "every concurrent append is one readable line");
+        assert_eq!(
+            events.len(),
+            160,
+            "every concurrent append is one readable line"
+        );
         let directory = paths::journal_dir();
         for entry in std::fs::read_dir(&directory).unwrap().flatten() {
             let text = std::fs::read_to_string(entry.path()).unwrap();
             for (number, line) in text.lines().enumerate() {
                 serde_json::from_str::<Value>(line).unwrap_or_else(|error| {
-                    panic!("{}:{} torn line: {error}: {line}", entry.path().display(), number + 1)
+                    panic!(
+                        "{}:{} torn line: {error}: {line}",
+                        entry.path().display(),
+                        number + 1
+                    )
                 });
             }
         }

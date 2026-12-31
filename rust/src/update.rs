@@ -186,7 +186,9 @@ fn waits_for() -> Result<Vec<(PathBuf, Vec<String>)>> {
     for name in machine::names() {
         let home = machine::engineer_home(&name);
         let path = home.join("engineer.toml");
-        let Ok(text) = fs::read_to_string(&path) else { continue };
+        let Ok(text) = fs::read_to_string(&path) else {
+            continue;
+        };
         let table = config::parse_toml(&path, &text)?;
         match table.get("update").and_then(|update| update.get("after")) {
             None => {}
@@ -196,7 +198,10 @@ fn waits_for() -> Result<Vec<(PathBuf, Vec<String>)>> {
                     waits.push((home, ids));
                 }
             }
-            Some(_) => bail!("[update] after in {} is a text: \"@ada\", several with commas", path.display()),
+            Some(_) => bail!(
+                "[update] after in {} is a text: \"@ada\", several with commas",
+                path.display()
+            ),
         }
     }
     Ok(waits)
@@ -206,14 +211,22 @@ fn waits_for() -> Result<Vec<(PathBuf, Vec<String>)>> {
 fn vouched(waits: &[(PathBuf, Vec<String>)]) -> Result<Option<Version>> {
     let mut words = Vec::new();
     for (home, names) in waits {
-        words.extend(exchange::vouched(home, names)?.iter().map(|word| word.as_deref().and_then(stable)));
+        words.extend(
+            exchange::vouched(home, names)?
+                .iter()
+                .map(|word| word.as_deref().and_then(stable)),
+        );
     }
     // One without a word is less than any release.
     Ok(words.into_iter().min().flatten())
 }
 
 fn at_names(waits: &[(PathBuf, Vec<String>)]) -> String {
-    let names: std::collections::BTreeSet<String> = waits.iter().flat_map(|(_, names)| names).map(|name| format!("@{name}")).collect();
+    let names: std::collections::BTreeSet<String> = waits
+        .iter()
+        .flat_map(|(_, names)| names)
+        .map(|name| format!("@{name}"))
+        .collect();
     names.into_iter().collect::<Vec<_>>().join(", ")
 }
 
@@ -327,6 +340,9 @@ fn latest(repo: &str) -> Result<Version> {
 
 fn target() -> Result<String> {
     let os = match std::env::consts::OS {
+        "macos" if std::env::consts::ARCH != "aarch64" => {
+            bail!("macOS releases require Apple Silicon. On Intel Macs build from source with --source")
+        }
         "macos" => "apple-darwin",
         "linux" => "unknown-linux-musl",
         other => bail!("there is no release for {other}"),
@@ -491,7 +507,10 @@ fn update_now(install: &Install, asked: bool, say: &mut dyn FnMut(&str)) -> Resu
         // Put on because they vouched for it, and they no longer do.
         let doubted = state["vouched"] == json!(show(current)) && word < Some(current);
         if doubted != (state["doubted"] == json!(true)) {
-            install.remember(vec![("doubted", json!(doubted)), ("notice", json!(doubted))])?;
+            install.remember(vec![
+                ("doubted", json!(doubted)),
+                ("notice", json!(doubted)),
+            ])?;
         }
         found = word.map_or(current, |word| word.min(newest));
         if found <= current {
@@ -529,7 +548,14 @@ fn update_now(install: &Install, asked: bool, say: &mut dyn FnMut(&str)) -> Resu
     }
     install_release(install, &repo, current, found)?;
     install.remember(vec![
-        ("vouched", if waits.is_empty() { Value::Null } else { json!(show(found)) }),
+        (
+            "vouched",
+            if waits.is_empty() {
+                Value::Null
+            } else {
+                json!(show(found))
+            },
+        ),
         ("doubted", json!(false)),
     ])?;
     say(&format!(
@@ -623,7 +649,11 @@ pub fn take_notice() -> Option<String> {
         let version = stable(crate::VERSION)?;
         let waits = waits_for().unwrap_or_default();
         return Some(if chinese() {
-            format!("{} 不再认可 harness {}，这台机器正在用它。`harness self rollback` 可以退回。", at_names(&waits), show(version))
+            format!(
+                "{} 不再认可 harness {}，这台机器正在用它。`harness self rollback` 可以退回。",
+                at_names(&waits),
+                show(version)
+            )
         } else {
             doubt(&waits, version)
         });
@@ -777,10 +807,13 @@ fn entry(text: &str) -> Entry {
 
 /// Up to and with its full stop.
 fn first_sentence(text: &str) -> &str {
-    let end = [text.find(". ").map(|at| at + 1), text.find('。').map(|at| at + 3)]
-        .into_iter()
-        .flatten()
-        .min();
+    let end = [
+        text.find(". ").map(|at| at + 1),
+        text.find('。').map(|at| at + 3),
+    ]
+    .into_iter()
+    .flatten()
+    .min();
     text[..end.unwrap_or(text.len())].trim()
 }
 
@@ -901,11 +934,22 @@ pub fn health() -> Option<(bool, String, String)> {
     };
     if state["doubted"] == json!(true) {
         let version = stable(crate::VERSION).unwrap_or_default();
-        return Some((false, doubt(&waits, version), "`harness self rollback`, or wait for their next word".to_string()));
+        return Some((
+            false,
+            doubt(&waits, version),
+            "`harness self rollback`, or wait for their next word".to_string(),
+        ));
     }
     if !waits.is_empty() {
         let last = state["checked_at"].as_str().unwrap_or("never");
-        return Some((true, format!("installs a release once it has the word of {}; last checked {last}", at_names(&waits)), String::new()));
+        return Some((
+            true,
+            format!(
+                "installs a release once it has the word of {}; last checked {last}",
+                at_names(&waits)
+            ),
+            String::new(),
+        ));
     }
     Some((
         true,
@@ -1011,13 +1055,15 @@ fn recorded_source(receipt: &str) -> Option<String> {
         .lines()
         .find_map(|line| line.strip_prefix("source="))?
         .trim();
-    Some(match source {
-        "release" => "release tag",
-        "source" => "source build",
-        "in-place" => "checkout build",
-        _ => return None,
-    }
-    .to_string())
+    Some(
+        match source {
+            "release" => "release tag",
+            "source" => "source build",
+            "in-place" => "checkout build",
+            _ => return None,
+        }
+        .to_string(),
+    )
 }
 
 /// What the binary at `path` prints for `harness version`, without network.
@@ -1068,8 +1114,8 @@ pub fn missing_changes(root: &Path, installed: &str, checkout: &str) -> Vec<Stri
             continue;
         };
         let name = name.trim();
-        let wanted =
-            name == "Unreleased" || stable(name).is_some_and(|version| version > from && version <= to);
+        let wanted = name == "Unreleased"
+            || stable(name).is_some_and(|version| version > from && version <= to);
         if !wanted {
             continue;
         }
@@ -1100,8 +1146,8 @@ mod tests {
     #[test]
     fn a_binary_older_than_the_checkout_names_both_versions() {
         let dir = checkout("0.2.19");
-        let (mine, theirs) = behind_checkout(Some("0.2.18"), dir.path())
-            .expect("the binary is behind the checkout");
+        let (mine, theirs) =
+            behind_checkout(Some("0.2.18"), dir.path()).expect("the binary is behind the checkout");
         assert_eq!(mine, "0.2.18");
         assert_eq!(theirs, "0.2.19");
     }
@@ -1153,7 +1199,11 @@ mod tests {
         )
         .unwrap();
         let missing = missing_changes(dir.path(), "0.2.18", "0.2.19");
-        assert_eq!(missing, vec!["Newest fix", "A thing in 0.2.19"], "{missing:?}");
+        assert_eq!(
+            missing,
+            vec!["Newest fix", "A thing in 0.2.19"],
+            "{missing:?}"
+        );
         // A binary at the checkout's version has nothing missing.
         assert!(missing_changes(dir.path(), "0.2.19", "0.2.19") == vec!["Newest fix"]);
         // A directory with no changelog says nothing rather than failing.
@@ -1167,7 +1217,11 @@ mod tests {
         let bin = dir.path().join("bin");
         fs::create_dir_all(&bin).unwrap();
         let script = bin.join("harness");
-        fs::write(&script, "#!/bin/sh\ncase \"$1\" in version) echo 'harness 0.2.18' ;; esac\n").unwrap();
+        fs::write(
+            &script,
+            "#!/bin/sh\ncase \"$1\" in version) echo 'harness 0.2.18' ;; esac\n",
+        )
+        .unwrap();
         {
             use std::os::unix::fs::PermissionsExt;
             fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();

@@ -363,13 +363,24 @@ prints that it is waiting. The place queue is per place, not machine-wide. `HARN
 A gate that actually runs also takes a machine-wide heavy slot from the same engineer home,
 before the place slot, so two repositories cannot pile heavy gates onto one machine.
 
+A gate stops with the run that started it. When `harness prove` or `harness verify` is out of time, or when one of
+them or `harness queue run` is told to stop by Ctrl-C, `kill` or a closed terminal, the command and everything it
+started are stopped first, and then the slot is free. What has not ended a few seconds later is killed.
+
 **Why.** After checkout isolation, concurrent verify was correct, and an external lock was the remaining
 scheduler. That lock waited even when the machine could run two gates. A place slot is capacity admission:
 it keeps a third heavy gate from piling on, and it does not serialize verify for correctness.
 
+The command that `harness queue run` starts leads a process group of its own. After its `queue run` was killed, that
+is how the queue still sees the gate. But a signal to the outer command does not reach that group: a gate that had
+timed out ran on unseen until it was done, in its slot or beside the gate that got the slot next. So each run
+passes the signal on, to the groups it started itself and to no other.
+
 **Cost.** A gate past the limit waits. A holder records its pid and the gate's process group, and when each
 started. If the holder dies and the group is gone, the next status or admission reclaims the slot. A waiter that
-stops heartbeating past the TTL is dropped.
+stops heartbeating past the TTL is dropped. `kill -9` cannot be passed on: the gate runs on, and keeps its slot
+until it ends. A process that has left the gate's group, as a daemon does, is not stopped. A run that was told to
+stop is not recorded as evidence.
 
 The start is there because the system gives a number to another process once the first is gone. When a holder was
 known by its pid alone, a gate that had died still held one of two slots two days later: a desktop program had been
@@ -466,6 +477,12 @@ task. One record covers one item. A queued task that could start now covers none
 only when the list was challenged and how long it was; a later reply without the list has to cite a
 passing run made since or follow a task closed since. A human's stop, a question with no task, a paused
 task, a detached session and a host's plan mode are left alone. The stall limit still ends the loop.
+A held pause (`harness task pause`, or an inbox message triaged `--kind stop`) clears the checkout's focus
+and the task's session claim, so the task records the session it was taken from in `paused_session`: the
+session that ran the pause, or — when a person pauses at a terminal with no session of its own — the
+session that held the task. The Stop gate reads it only where a paused task answers the todo or
+handoff challenge, so that session is let go; another session's Stop is held as before, and the task is
+never offered as in hand or as a queue candidate.
 
 ### Fail open
 

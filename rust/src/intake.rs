@@ -64,7 +64,8 @@ pub fn draft(goal: &str, done: &str, evidence: &str, due: &str) -> Result<Draft>
         );
     }
     if playbook == "testing" {
-        skips.push("skip: full test ladder — only the rung named in --done is required".to_string());
+        skips
+            .push("skip: full test ladder — only the rung named in --done is required".to_string());
     }
     if crate::formal::suggested(&format!("{goal} {done}")) {
         skips.push(
@@ -72,9 +73,8 @@ pub fn draft(goal: &str, done: &str, evidence: &str, due: &str) -> Result<Draft>
                 .to_string(),
         );
     }
-    let restatement = format!(
-        "You want: {goal}. Done means: {done}. A real run must show: {evidence}."
-    );
+    let restatement =
+        format!("You want: {goal}. Done means: {done}. A real run must show: {evidence}.");
     let ambiguity = guess_ambiguity(&goal, &done);
     Ok(Draft {
         title,
@@ -186,12 +186,27 @@ fn match_playbook(goal: &str, done: &str) -> (String, String) {
     let rules: &[(&str, &[&str], &str)] = &[
         (
             "timeline-rca",
-            &["incident", "regression", "root cause", "rca", "outage", "flaky"],
+            &[
+                "incident",
+                "regression",
+                "root cause",
+                "rca",
+                "outage",
+                "flaky",
+            ],
             "the ask is why something broke",
         ),
         (
             "takeover",
-            &["take over", "takeover", "hand over", "handover", "onboard", "接手", "交接"],
+            &[
+                "take over",
+                "takeover",
+                "hand over",
+                "handover",
+                "onboard",
+                "接手",
+                "交接",
+            ],
             "the ask is to take on a system or bring somebody into it",
         ),
         (
@@ -201,7 +216,13 @@ fn match_playbook(goal: &str, done: &str) -> (String, String) {
         ),
         (
             "technical-architecture",
-            &["new table", "new column", "new endpoint", "schema", "migrate"],
+            &[
+                "new table",
+                "new column",
+                "new endpoint",
+                "schema",
+                "migrate",
+            ],
             "the ask places a lasting structure",
         ),
         (
@@ -211,7 +232,13 @@ fn match_playbook(goal: &str, done: &str) -> (String, String) {
         ),
         (
             "call-chain",
-            &["timeout", "dependency", "latency", "downstream", "request path"],
+            &[
+                "timeout",
+                "dependency",
+                "latency",
+                "downstream",
+                "request path",
+            ],
             "the ask touches a request path or dependency",
         ),
         (
@@ -274,7 +301,9 @@ mod tests {
             assert!(d.skips.is_empty());
             let task = commit(home.dir.path(), None, &d, Some(false)).unwrap();
             assert!(task.dod.iter().any(|item| {
-                item.text.contains("Report quality") && item.check.is_empty() && item.status == "open"
+                item.text.contains("Report quality")
+                    && item.check.is_empty()
+                    && item.status == "open"
             }));
         }
         let other = draft("Read latest report", "summary", "make verify", "").unwrap();
@@ -320,13 +349,7 @@ mod tests {
         let home = Home::new("intake-");
         let work = home.dir.path().join("work");
         fs::create_dir_all(&work).unwrap();
-        let draft = draft(
-            "Add retry",
-            "Retry tests pass",
-            "make test-retry",
-            "2h",
-        )
-        .unwrap();
+        let draft = draft("Add retry", "Retry tests pass", "make test-retry", "2h").unwrap();
         let task = commit(&work, None, &draft, Some(true)).unwrap();
         assert!(task.id.starts_with("T-"));
         assert_eq!(task.state, "active");

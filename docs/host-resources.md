@@ -606,7 +606,8 @@ or reconnects without stopping the old server leaves the old server behind; unde
 twenty-one `kimi-cu` instances were once found (#637). `harness resource mcp` lists each live
 stdio instance across processes with its RSS and CPU, its parent, its stdio holders, its ownership
 and the evidence for the judgement, and hides sensitive arguments. The scan is explicit: no hook
-runs it (`ps` and `lsof` take far longer than a hook has).
+runs it (`ps` and `lsof` take far longer than a hook has). On macOS it waits for `lsof` as long as
+it waits for `ps`: five seconds on a quiet machine, and `HARNESS_PATIENCE` when the machine is busy.
 
 ```sh
 harness resource mcp

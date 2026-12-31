@@ -12,7 +12,7 @@ use std::{
     fs,
     io::{BufRead, Read, Write},
     path::{Path, PathBuf},
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 type Reply = Result<Value, String>;
@@ -49,7 +49,9 @@ pub fn stream(_: &Args) -> util::Result<i32> {
         return Err(HarnessError::new("initialized project required"));
     }
     let root = dir(&project).map_err(HarnessError::new)?;
-    serve_lines(&root, std::io::stdin().lock(), std::io::stdout().lock())?;
+    crate::telemetry::with_stream(|| {
+        serve_lines(&root, std::io::stdin().lock(), std::io::stdout().lock())
+    })?;
     Ok(0)
 }
 
@@ -188,6 +190,20 @@ fn session(d: &Path, q: &Value) -> Result<PathBuf, String> {
     ))
 }
 fn local(d: &Path, q: &Value) -> Reply {
+    let result = local_operation(d, q);
+    // Record outside the writer lock, including failed bindings.
+    if q["op"] == "bind" {
+        let metric = if result.is_ok() {
+            "bind_ok"
+        } else {
+            "bind_error"
+        };
+        crate::telemetry::record("followup", metric, 1);
+    }
+    result
+}
+
+fn local_operation(d: &Path, q: &Value) -> Reply {
     let op = field(q, "op")?;
     if op == "expand" || op == "lookup" {
         return lookup(d, q);
@@ -251,7 +267,70 @@ fn local(d: &Path, q: &Value) -> Reply {
         _ => Err("unknown followup operation".into()),
     }
 }
+
+#[derive(Clone, Copy)]
+enum Scope {
+    Session,
+    Task,
+    Project,
+}
+
+fn lookup_metric(scope: Scope, reply: &Reply) -> &'static str {
+    match reply {
+        Ok(_) => match scope {
+            Scope::Session => "l1_hit",
+            Scope::Task => "l2_hit",
+            Scope::Project => "l3_hit",
+        },
+        Err(message) if message == "cache miss" => match scope {
+            Scope::Session => "l1_miss",
+            Scope::Task => "l2_miss",
+            Scope::Project => "l3_miss",
+        },
+        Err(_) => "lookup_error",
+    }
+}
+
+// Exclusive buckets measure only the local read. They cannot establish
+// when a model answered or whether the user saw a response.
+fn latency_bucket(elapsed: Duration) -> &'static str {
+    match elapsed.as_nanos() {
+        0..=10_000_000 => "lookup_le_10ms",
+        ..=100_000_000 => "lookup_le_100ms",
+        ..=1_000_000_000 => "lookup_le_1s",
+        ..=2_000_000_000 => "lookup_le_2s",
+        ..=3_000_000_000 => "lookup_le_3s",
+        ..=5_000_000_000 => "lookup_le_5s",
+        _ => "lookup_gt_5s",
+    }
+}
+
 fn lookup(d: &Path, q: &Value) -> Reply {
+    let scope = if q["op"] == "lookup" {
+        Scope::Project
+    } else if q.get("answer").is_some() || q.get("task").is_some() {
+        Scope::Task
+    } else {
+        Scope::Session
+    };
+    measured_lookup(d, q, scope)
+}
+
+fn measured_lookup(d: &Path, q: &Value, scope: Scope) -> Reply {
+    let start = Instant::now();
+    let reply = read_evidence(d, q);
+    let bucket = latency_bucket(start.elapsed());
+    let superseded = matches!(&reply, Ok(value) if value["superseded"] == true);
+    // Keep numerator and timing together even under contention.
+    crate::telemetry::lookup([
+        (lookup_metric(scope, &reply), 1),
+        (bucket, 1),
+        ("superseded", u64::from(superseded)),
+    ]);
+    reply
+}
+
+fn read_evidence(d: &Path, q: &Value) -> Reply {
     if q["op"] == "lookup" {
         let f = if q.get("version").is_some() {
             read(&fact_path(d, q)?)?
@@ -353,7 +432,9 @@ fn hint_in(
     );
     let position = if now { 1 } else { ordinal(&prompt)? };
     let query = json!({"op":"expand","task":bound,"answer":answer,"position":position});
-    let value = lookup(d, &query).ok()?;
+    // The prompt hook resolved the answer from this session, even though
+    // the internal query now includes an explicit task and answer.
+    let value = measured_lookup(d, &query, Scope::Session).ok()?;
     if value.to_string().len() > 4096 {
         return None;
     }
@@ -465,6 +546,28 @@ pub fn delivered(p: &Project, host: &str, sid: &str, task: &str, message: &str) 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn telemetry_labels_exclude_payloads_and_distinguish_errors() {
+        let ok = Ok(json!({"claim":"private","superseded":true}));
+        let miss = Err("cache miss".to_owned());
+        for (level, hit, absent) in [
+            (Scope::Session, "l1_hit", "l1_miss"),
+            (Scope::Task, "l2_hit", "l2_miss"),
+            (Scope::Project, "l3_hit", "l3_miss"),
+        ] {
+            assert_eq!(lookup_metric(level, &ok), hit);
+            assert_eq!(lookup_metric(level, &miss), absent);
+            assert_eq!(lookup_metric(level, &Err("private".into())), "lookup_error");
+        }
+        assert_eq!(latency_bucket(Duration::from_millis(10)), "lookup_le_10ms");
+        assert_eq!(
+            latency_bucket(Duration::from_micros(10001)),
+            "lookup_le_100ms"
+        );
+        assert_eq!(latency_bucket(Duration::from_secs(5)), "lookup_le_5s");
+        assert_eq!(latency_bucket(Duration::from_millis(5001)), "lookup_gt_5s");
+    }
+
     #[test]
     fn stream_recovers_after_malformed_input_and_refuses_team_ops() {
         let h = crate::testutil::Home::new("followup-pipe");

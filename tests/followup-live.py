@@ -5,6 +5,8 @@ HARNESS_BIN=/path/to/harness python3 tests/followup-live.py codex --runs 20
 Run with claude separately. The driver supplies context and routes a synthetic update
 back to the same host thread. No agent settings are installed. The measured interval
 includes the driver and ends on completed agent output, not on actual screen paint.
+Pass --telemetry-local to check isolated counters without enabling uploads. Both
+cache arms then have telemetry enabled, so this is not an SDK overhead test.
 """
 import argparse
 import hashlib
@@ -38,7 +40,10 @@ class Model(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers["content-length"])))
         key = "messages" if "messages" in body else "input"
-        question = json.dumps(body[key][-1], ensure_ascii=False)
+        # Claude Code may append a system message after the user turn.
+        incoming = (next(item for item in reversed(body[key]) if item.get("role") == "user")
+                    if key == "messages" else body[key][-1])
+        question = json.dumps(incoming, ensure_ascii=False)
         if "resolved-item-two" in question:
             text = "Blocker 2 resolved. Two remain."
         elif "420 ms" in question:
@@ -170,6 +175,8 @@ def main():
     parser.add_argument("host", choices=["codex", "claude"])
     parser.add_argument("--runs", type=int, default=20)
     parser.add_argument("--stream", action="store_true", help="Use the persistent JSONL bridge")
+    parser.add_argument("--telemetry-local", action="store_true",
+                        help="Check local metrics in the scratch home, with uploads disabled")
     args = parser.parse_args()
     if args.runs < 1:
         parser.error("positive count required")
@@ -192,6 +199,9 @@ def main():
         # detached ticks without waiting for unrelated work sharing the same binary.
         worker = base / "harness"
         shutil.copy2(BINARY, worker)
+        if args.telemetry_local:
+            subprocess.run([worker, "telemetry", "local"], cwd=cwd, env=env,
+                           capture_output=True, check=True, timeout=30)
         client = Client(args.host, cwd, env, server.server_port)
         try:
             client.start()
@@ -204,7 +214,8 @@ def main():
                     try:
                         benchmark(args, client, cwd, env, server, bridge)
                     finally:
-                        bridge.terminate()
+                        bridge.stdin.close()
+                        bridge.wait(timeout=10)
             else:
                 benchmark(args, client, cwd, env, server)
         finally:
@@ -220,6 +231,23 @@ def main():
                 time.sleep(.5)
             else:
                 raise RuntimeError("background tick did not exit")
+        if args.telemetry_local:
+            preview = json.loads(subprocess.check_output([worker, "telemetry", "preview"],
+                                                         cwd=cwd, env=env, timeout=30))
+            assert preview["mode"] == "local" and not preview["sending"]
+            assert not any(preview[k] for k in ("pending", "queued", "today", "breakdown"))
+            counters = preview["local"]
+            print(json.dumps(dict(local=counters, host=args.host)), flush=True)
+            # Each request uses a synthetic current check. The adapter never
+            # reports display, even when the script reads the resulting turn.
+            expected = dict(queued=args.runs, accepted=args.runs, shown=0, bind_ok=args.runs,
+                            l1_hit=2 * args.runs + 1, l2_hit=args.runs, l3_hit=args.runs)
+            for key, value in expected.items():
+                actual = counters.get("followup/" + key, 0)
+                if actual != value:
+                    raise AssertionError((key, value, actual))
+            assert not any(token in json.dumps(preview) for token in
+                           (client.sid, "run-37", "observed-3", "420 ms", str(cwd)))
 
 def benchmark(args, client, cwd, env, server, bridge=None):
     def run(payload, *cmd):

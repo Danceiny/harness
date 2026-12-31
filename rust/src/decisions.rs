@@ -17,8 +17,7 @@ use crate::tasks::{self, Task};
 use crate::util::{self, HarnessError, Result};
 
 pub const FILE_NAME: &str = "decisions.tsv";
-pub const HEADER: &str =
-    "at\taction\ttree\tcommand\texit\tverdict\tnote\tevidence\n";
+pub const HEADER: &str = "at\taction\ttree\tcommand\texit\tverdict\tnote\tevidence\n";
 
 pub const KEEP: &str = "keep";
 pub const DISCARD: &str = "discard";
@@ -130,8 +129,7 @@ pub fn list(task_id: &str) -> Result<Vec<Decision>> {
     if !path.is_file() {
         return Ok(Vec::new());
     }
-    let text =
-        fs::read_to_string(&path).map_err(|error| HarnessError::new(error.to_string()))?;
+    let text = fs::read_to_string(&path).map_err(|error| HarnessError::new(error.to_string()))?;
     let mut out = Vec::new();
     for (index, line) in text.lines().enumerate() {
         if index == 0 && line.starts_with("at\t") {
@@ -171,7 +169,12 @@ pub fn problems(task_id: &str) -> Result<Vec<String>> {
 }
 
 /// Upgrade the trailing pending row to keep or discard (same evidence/tree kept).
-pub fn resolve(project: Option<&Project>, task: &Task, verdict: &str, note: &str) -> Result<Decision> {
+pub fn resolve(
+    project: Option<&Project>,
+    task: &Task,
+    verdict: &str,
+    note: &str,
+) -> Result<Decision> {
     let verdict = verdict.trim();
     if ![KEEP, DISCARD].contains(&verdict) {
         bail!("resolve needs keep or discard (got {:?})", verdict);

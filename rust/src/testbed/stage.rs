@@ -58,7 +58,10 @@ impl Plan {
             None => {}
             Some(Value::Object(pairs)) => {
                 for (key, value) in pairs {
-                    let value = value.as_str().map(str::to_string).unwrap_or_else(|| value.to_string());
+                    let value = value
+                        .as_str()
+                        .map(str::to_string)
+                        .unwrap_or_else(|| value.to_string());
                     plan.prepare.push((key.clone(), value));
                 }
             }
@@ -101,7 +104,11 @@ impl Plan {
             parts.push(format!("claim {}", self.claim.join(", ")));
         }
         if !self.prepare.is_empty() {
-            let pairs: Vec<String> = self.prepare.iter().map(|(key, value)| format!("{key}={value}")).collect();
+            let pairs: Vec<String> = self
+                .prepare
+                .iter()
+                .map(|(key, value)| format!("{key}={value}"))
+                .collect();
             parts.push(format!("prepare {}", pairs.join(", ")));
         }
         if let Some(act) = &self.act {
@@ -114,7 +121,11 @@ impl Plan {
 /// Why a provider said no, in one line.
 fn refusal(response: &Response) -> String {
     let code = response.code.as_deref().unwrap_or("refused");
-    let error = response.error.as_deref().filter(|error| !error.is_empty()).unwrap_or("no reason given");
+    let error = response
+        .error
+        .as_deref()
+        .filter(|error| !error.is_empty())
+        .unwrap_or("no reason given");
     format!("{code}: {error}")
 }
 
@@ -147,20 +158,31 @@ pub fn claim_party(
             ..Default::default()
         };
         let claim = match ask(manifest, Op::Claim, request) {
-            Ok(response) => response.claim.ok_or_else(|| format!("{resource}: the provider said ok and gave no claim")),
+            Ok(response) => response
+                .claim
+                .ok_or_else(|| format!("{resource}: the provider said ok and gave no claim")),
             Err(why) => Err(format!("{resource}: {why}")),
         };
         match claim {
             Ok(claim) => {
-                let one = Held { provider: manifest.name.clone(), instance: instance.to_string(), claim, keys: keys.to_vec() };
+                let one = Held {
+                    provider: manifest.name.clone(),
+                    instance: instance.to_string(),
+                    claim,
+                    keys: keys.to_vec(),
+                };
                 ledger.add_claim(one.clone());
                 held.push(one);
             }
             Err(why) => {
-                let mut message = format!("not claimed, so none of {} is: {why}", resources.join(", "));
+                let mut message =
+                    format!("not claimed, so none of {} is: {why}", resources.join(", "));
                 let stuck = release(manifest, task, &held, ledger);
                 if !stuck.is_empty() {
-                    message.push_str(&format!("; and {} could not be given back", stuck.join("; ")));
+                    message.push_str(&format!(
+                        "; and {} could not be given back",
+                        stuck.join("; ")
+                    ));
                 }
                 return Err(message);
             }
@@ -238,7 +260,12 @@ pub fn act(
     ledger: &mut Ledger,
     at: &str,
 ) -> std::result::Result<Vec<Effect>, String> {
-    let request = Request { task: task.to_string(), instance: instance.to_string(), params: params.clone(), ..Default::default() };
+    let request = Request {
+        task: task.to_string(),
+        instance: instance.to_string(),
+        params: params.clone(),
+        ..Default::default()
+    };
     let response = ask(manifest, Op::Act, request).map_err(|why| format!("not acted: {why}"))?;
     for effect in &response.effects {
         ledger.add_effect(&manifest.name, instance, effect.clone(), at);
@@ -248,15 +275,34 @@ pub fn act(
 
 /// Undo every effect of `effects`, newest first. One undone is marked compensated on `ledger`; the
 /// ones that could not be are returned, each with why, and stay open.
-pub fn compensate(manifest: &Manifest, task: &str, effects: &[Effect], ledger: &mut Ledger) -> Vec<String> {
+pub fn compensate(
+    manifest: &Manifest,
+    task: &str,
+    effects: &[Effect],
+    ledger: &mut Ledger,
+) -> Vec<String> {
     let mut stuck = Vec::new();
     for effect in effects.iter().rev() {
-        let request = Request { task: task.to_string(), token: effect.id.clone(), ..Default::default() };
+        let request = Request {
+            task: task.to_string(),
+            token: effect.id.clone(),
+            ..Default::default()
+        };
         match ask(manifest, Op::Compensate, request) {
             Ok(_) => {
-                ledger.compensate(&manifest.name, &effect.id, &format!("compensated by the item at {}", crate::util::iso(crate::util::now())));
+                ledger.compensate(
+                    &manifest.name,
+                    &effect.id,
+                    &format!(
+                        "compensated by the item at {}",
+                        crate::util::iso(crate::util::now())
+                    ),
+                );
             }
-            Err(why) => stuck.push(format!("{} ({why}): `harness testbed compensate {} {}`", effect.what, manifest.name, effect.id)),
+            Err(why) => stuck.push(format!(
+                "{} ({why}): `harness testbed compensate {} {}`",
+                effect.what, manifest.name, effect.id
+            )),
         }
     }
     stuck
@@ -289,8 +335,14 @@ mod tests {
         .unwrap();
         let plan = Plan::of(&item).unwrap();
         assert_eq!(plan.claim, ["a", "b"]);
-        assert_eq!(plan.prepare, [("route.lane".to_string(), "lane-x".to_string())]);
-        assert_eq!(plan.ops(), [Op::Claim, Op::Prepare, Op::Act, Op::Compensate]);
+        assert_eq!(
+            plan.prepare,
+            [("route.lane".to_string(), "lane-x".to_string())]
+        );
+        assert_eq!(
+            plan.ops(),
+            [Op::Claim, Op::Prepare, Op::Act, Op::Compensate]
+        );
         let bad: Map<String, Value> = serde_json::from_value(json!({"claim": "a"})).unwrap();
         assert!(Plan::of(&bad).unwrap_err().message.starts_with("claim:"));
         assert!(Plan::of(&Map::new()).unwrap().is_empty());
@@ -301,14 +353,33 @@ mod tests {
         let home = scratch();
         let manifest = fake(home.dir.path());
         let mut other = Ledger::default();
-        claim_party(&manifest, "T-OTHER", "a", &["tablet".to_string()], &[], &mut other).expect("someone else holds the tablet");
+        claim_party(
+            &manifest,
+            "T-OTHER",
+            "a",
+            &["tablet".to_string()],
+            &[],
+            &mut other,
+        )
+        .expect("someone else holds the tablet");
 
         let mut ledger = Ledger::default();
         let wanted = ["phone-old", "phone-new", "tablet"].map(String::from);
         let why = claim_party(&manifest, "T-1", "a", &wanted, &[], &mut ledger).unwrap_err();
         assert!(why.contains("tablet") && why.contains("held"), "{why}");
-        assert!(ledger.claims.is_empty(), "both phones were given back: {:?}", ledger.claims);
-        let again = claim_party(&manifest, "T-2", "a", &["phone-old".to_string(), "phone-new".to_string()], &[], &mut Ledger::default());
+        assert!(
+            ledger.claims.is_empty(),
+            "both phones were given back: {:?}",
+            ledger.claims
+        );
+        let again = claim_party(
+            &manifest,
+            "T-2",
+            "a",
+            &["phone-old".to_string(), "phone-new".to_string()],
+            &[],
+            &mut Ledger::default(),
+        );
         assert!(again.is_ok(), "the phones are free again: {again:?}");
     }
 
@@ -318,7 +389,15 @@ mod tests {
         let manifest = fake(home.dir.path());
         let mut ledger = Ledger::default();
         let wanted = ["d1", "d2"].map(String::from);
-        let held = claim_party(&manifest, "T-1", "a", &wanted, &["client.device".to_string()], &mut ledger).unwrap();
+        let held = claim_party(
+            &manifest,
+            "T-1",
+            "a",
+            &wanted,
+            &["client.device".to_string()],
+            &mut ledger,
+        )
+        .unwrap();
         assert_eq!(held.len(), 2);
         assert_eq!(ledger.claimed_keys(), ["client.device"]);
         assert!(release(&manifest, "T-1", &held, &mut ledger).is_empty());
@@ -331,14 +410,50 @@ mod tests {
         let home = scratch();
         let manifest = fake(home.dir.path());
         let mut ledger = Ledger::default();
-        let before = provider::call(&manifest, Op::Identify, Request { instance: "a".into(), ..Default::default() }).unwrap();
-        let mut effects =
-            prepare(&manifest, "T-1", "a", &[("route.lane".to_string(), "lane-x".to_string())], &mut ledger, "now").unwrap();
-        effects.extend(act(&manifest, "T-1", "a", &json!({"order": "1"}), &mut ledger, "now").unwrap());
+        let before = provider::call(
+            &manifest,
+            Op::Identify,
+            Request {
+                instance: "a".into(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let mut effects = prepare(
+            &manifest,
+            "T-1",
+            "a",
+            &[("route.lane".to_string(), "lane-x".to_string())],
+            &mut ledger,
+            "now",
+        )
+        .unwrap();
+        effects.extend(
+            act(
+                &manifest,
+                "T-1",
+                "a",
+                &json!({"order": "1"}),
+                &mut ledger,
+                "now",
+            )
+            .unwrap(),
+        );
         assert_eq!(ledger.holds_task().len(), effects.len());
         assert!(compensate(&manifest, "T-1", &effects, &mut ledger).is_empty());
         assert!(ledger.holds_task().is_empty(), "{:?}", ledger.holds_task());
-        let after = provider::call(&manifest, Op::Identify, Request { instance: "a".into(), ..Default::default() }).unwrap();
-        assert_eq!(after.facts["route.lane"].value, before.facts["route.lane"].value);
+        let after = provider::call(
+            &manifest,
+            Op::Identify,
+            Request {
+                instance: "a".into(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            after.facts["route.lane"].value,
+            before.facts["route.lane"].value
+        );
     }
 }

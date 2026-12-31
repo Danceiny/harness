@@ -128,7 +128,10 @@ fn the_att02_replay_runs_end_to_end() {
         "urgent_latency_mean_s=288",
         "rollback_ok=true",
     ] {
-        assert!(last.contains(expected), "missing {expected} in: {last}\n{stdout}");
+        assert!(
+            last.contains(expected),
+            "missing {expected} in: {last}\n{stdout}"
+        );
     }
     assert!(
         last.contains("tests=33/33"),
@@ -145,4 +148,29 @@ fn the_att02_replay_runs_end_to_end() {
         committed_before, committed_after,
         "replay.sh must not rewrite the committed results"
     );
+}
+
+#[test]
+fn wrong_revision_reaches_the_receiving_organization() {
+    let Some(python) = python() else {
+        eprintln!("python3 unavailable, skipping roadmap replay");
+        return;
+    };
+    let dir = root().join("experiments/roadmap");
+    for args in [
+        &["-B", "-m", "unittest", "discover"][..],
+        &["-B", "replay.py"],
+    ] {
+        let result = Command::new(&python)
+            .args(args)
+            .current_dir(&dir)
+            .output()
+            .expect("run roadmap checks");
+        assert!(
+            result.status.success(),
+            "{args:?}: {}\n{}",
+            String::from_utf8_lossy(&result.stdout),
+            String::from_utf8_lossy(&result.stderr)
+        );
+    }
 }

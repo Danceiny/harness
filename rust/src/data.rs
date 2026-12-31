@@ -26,26 +26,14 @@ pub const PLAYBOOKS: &[(&str, &str)] = &[
         "call-chain.md",
         include_str!("../data/playbooks/call-chain.md"),
     ),
-    (
-        "coding.md",
-        include_str!("../data/playbooks/coding.md"),
-    ),
-    (
-        "comments.md",
-        include_str!("../data/playbooks/comments.md"),
-    ),
-    (
-        "context.md",
-        include_str!("../data/playbooks/context.md"),
-    ),
+    ("coding.md", include_str!("../data/playbooks/coding.md")),
+    ("comments.md", include_str!("../data/playbooks/comments.md")),
+    ("context.md", include_str!("../data/playbooks/context.md")),
     (
         "definition-of-done.md",
         include_str!("../data/playbooks/definition-of-done.md"),
     ),
-    (
-        "formal.md",
-        include_str!("../data/playbooks/formal.md"),
-    ),
+    ("formal.md", include_str!("../data/playbooks/formal.md")),
     (
         "environment.md",
         include_str!("../data/playbooks/environment.md"),
@@ -71,14 +59,8 @@ pub const PLAYBOOKS: &[(&str, &str)] = &[
         "long-term.md",
         include_str!("../data/playbooks/long-term.md"),
     ),
-    (
-        "priority.md",
-        include_str!("../data/playbooks/priority.md"),
-    ),
-    (
-        "review.md",
-        include_str!("../data/playbooks/review.md"),
-    ),
+    ("priority.md", include_str!("../data/playbooks/priority.md")),
+    ("review.md", include_str!("../data/playbooks/review.md")),
     (
         "super-agent.md",
         include_str!("../data/playbooks/super-agent.md"),
@@ -91,22 +73,13 @@ pub const PLAYBOOKS: &[(&str, &str)] = &[
         "test-report.md",
         include_str!("../data/playbooks/test-report.md"),
     ),
-    (
-        "testing.md",
-        include_str!("../data/playbooks/testing.md"),
-    ),
+    ("testing.md", include_str!("../data/playbooks/testing.md")),
     (
         "time-sense.md",
         include_str!("../data/playbooks/time-sense.md"),
     ),
-    (
-        "incident.md",
-        include_str!("../data/playbooks/incident.md"),
-    ),
-    (
-        "takeover.md",
-        include_str!("../data/playbooks/takeover.md"),
-    ),
+    ("incident.md", include_str!("../data/playbooks/incident.md")),
+    ("takeover.md", include_str!("../data/playbooks/takeover.md")),
     (
         "timeline-rca.md",
         include_str!("../data/playbooks/timeline-rca.md"),
@@ -115,10 +88,7 @@ pub const PLAYBOOKS: &[(&str, &str)] = &[
         "token-efficiency.md",
         include_str!("../data/playbooks/token-efficiency.md"),
     ),
-    (
-        "upkeep.md",
-        include_str!("../data/playbooks/upkeep.md"),
-    ),
+    ("upkeep.md", include_str!("../data/playbooks/upkeep.md")),
     (
         "verifiable-environment.md",
         include_str!("../data/playbooks/verifiable-environment.md"),
@@ -128,42 +98,24 @@ pub const PLAYBOOKS: &[(&str, &str)] = &[
 /// Document templates by name: `adr`, `design`, `rca`, `status`, `task-brief`, `test-plan`,
 /// `pack-repo`, `pack-domain`, `pack-stack` (org pack scaffolding — not shipped as org content).
 pub const TEMPLATES: &[(&str, &str)] = &[
-    (
-        "adr",
-        include_str!("../data/templates/adr.md"),
-    ),
+    ("adr", include_str!("../data/templates/adr.md")),
     (
         "context-brief",
         include_str!("../data/templates/context-brief.md"),
     ),
-    (
-        "design",
-        include_str!("../data/templates/design.md"),
-    ),
-    (
-        "rca",
-        include_str!("../data/templates/rca.md"),
-    ),
-    (
-        "status",
-        include_str!("../data/templates/status.md"),
-    ),
+    ("design", include_str!("../data/templates/design.md")),
+    ("rca", include_str!("../data/templates/rca.md")),
+    ("status", include_str!("../data/templates/status.md")),
     (
         "task-brief",
         include_str!("../data/templates/task-brief.md"),
     ),
-    (
-        "test-plan",
-        include_str!("../data/templates/test-plan.md"),
-    ),
+    ("test-plan", include_str!("../data/templates/test-plan.md")),
     (
         "test-report",
         include_str!("../data/templates/test-report.md"),
     ),
-    (
-        "pack-repo",
-        include_str!("../data/templates/pack-repo.md"),
-    ),
+    ("pack-repo", include_str!("../data/templates/pack-repo.md")),
     (
         "pack-domain",
         include_str!("../data/templates/pack-domain.md"),

@@ -19,8 +19,52 @@
 #   HARNESS_TEST_JOBS=1 ...          one at a time; the parts are told the number too, and those that
 #                                    run many cases of their own run more of them at once when it is high
 #   HARNESS_TEST_SHARDS=4 ...        how many processes the unit tests are dealt to
+#
+# A killed run cannot remove its own temporary directory: `kill -9` skips the
+# EXIT trap. Each run records its pid, start time and checkout in `owner`. The
+# next run removes a directory only when that owner is gone and no process still
+# names it. A directory without `owner` is left alone, so a run started by an
+# older script is not swept out from under itself.
 set -eu
 case $0 in */*) cd "${0%/*}/../rust" ;; *) cd ../rust ;; esac
+
+owner_started() {
+    ps -p "$1" -o lstart= 2>/dev/null | sed 's/^ *//;s/ *$//'
+}
+
+owner_alive() {
+    pid=$1 started=$2
+    case $pid in ''|*[!0-9]*) return 1 ;; esac
+    kill -0 "$pid" 2>/dev/null || return 1
+    [ -n "$started" ] || return 0
+    [ "$(owner_started "$pid")" = "$started" ]
+}
+
+dir_referenced() {
+    ps -ax -o command= 2>/dev/null | grep -F "$1" | grep -v grep >/dev/null
+}
+
+reclaim_orphans() {
+    root=${TMPDIR:-/tmp}
+    for old in "$root"/harness-rust-test.*; do
+        [ -d "$old" ] || continue
+        [ -f "$old/owner" ] || continue
+        pid=$(sed -n 's/^pid=//p' "$old/owner" | head -n 1)
+        started=$(sed -n 's/^started=//p' "$old/owner" | head -n 1)
+        owner_alive "$pid" "$started" && continue
+        dir_referenced "$old" && continue
+        dir_referenced "${old##*/}" && continue
+        if [ -d "$old" ] && ! rmdir "$old" 2>/dev/null; then
+            find "$old" -type d ! -perm -700 -exec chmod u+rwx {} \;
+            rm -rf "$old"
+        fi
+    done
+}
+
+if [ "${1:-}" = --reclaim-orphans ]; then
+    reclaim_orphans
+    exit 0
+fi
 
 # History only supplies costs. Emit exclusively the current manifest, in its
 # original order for equal costs, even with a stale or incomplete history.
@@ -126,7 +170,10 @@ if [ "$scope" = parallelism ]; then
     exit 0
 fi
 
+reclaim_orphans
+
 dir=$(mktemp -d "${TMPDIR:-/tmp}/harness-rust-test.XXXXXX")
+printf 'pid=%s\nstarted=%s\ncheckout=%s\n' "$$" "$(owner_started $$)" "$(cd .. && pwd -P)" >"$dir/owner"
 trap 'rm -rf "$dir"' EXIT
 trap 'exit 130' HUP INT TERM
 

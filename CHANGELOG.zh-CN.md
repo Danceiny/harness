@@ -5,6 +5,8 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- **被杀掉的 Rust 测试不会再把临时目录一直留到下次没人管。** <!-- cli fix rust-test-orphan-dirs -->
+  `scripts/rust-test.sh` 在临时目录里记下这次运行的 pid、启动时间和检出路径。下一次运行只删除所有者已经不在、并且没有进程再点名的目录。没有这份记录的目录不动。`kill -9` 仍然跳过退出陷阱；留下的目录由下一次运行收回，不再一直留到有人手动删除。
 - **门禁随它的那次运行一起停下。** <!-- cli fix gate-stops-with-its-run -->
   `harness verify` 或 `harness prove` 超时后，经 `harness queue run` 启动的命令（本仓库的 `make verify` 就是）原先会在后台一直跑完：别的检出要么白等它的槽位，要么和它同时跑门禁。现在命令和它启动的一切都会停下，槽位随即放出。Ctrl-C、`kill` 和关闭终端也一样，对 `harness queue run` 本身同样有效。`kill -9` 做不到：命令会继续跑，并像以前一样占着槽位（[原因](docs/architecture.zh-CN.md#重门禁占用位置槽位)）。
 - 并行启动四条及以上通道时优先使用已绑定的 LayerFS 基线，Claude Code、Codex 与 Orca 沿用独立 Git 分支。 <!-- test layerfs-lanes -->

@@ -232,3 +232,26 @@ There are four reference bridges. [The fake provider](../rust/tests/fixtures/tes
 reaches L3 on its stand-in. [The k8s lane bridge](../rust/crates/harness-bridge/src/k8s_lane.rs) reaches L3
 through `kubectl` against a real API server with no nodes, and [the compose bridge](../rust/crates/harness-bridge/src/compose.rs)
 reaches L3 on a docker snapshot (see [configuration](configuration.md)).
+
+## Recovering an action after a lost reply
+
+A v1 provider opts in with `recovery = true` in its manifest. It must support identify, act,
+observe and compensate. Older providers keep their existing behavior. An action that specifies
+a recovery fingerprint cannot run through a provider without this capability.
+
+1. Set `params.operation` to a unique, stable client reference and `params.recovery` to the
+   expected opaque target fingerprint. Both are non-secret strings of at most 128 bytes.
+   Before the write, identify receives an empty token. Return the exact fingerprint in
+   `observe.recovery` only when a later lookup by that reference is reliable.
+2. Harness saves the open effect before calling act. The request ID is the reference. The
+   provider must recheck its target and limits at the write boundary, deduplicate the reference
+   in the system of record and return one real effect with that ID. A lost reply never authorizes
+   another act. Local serialization only covers one task in one engineer home.
+3. On `harness brief`, Harness checks open tasks in this checkout. Recovery requests use the
+   reference as token. Identify must verify the original binding independently of whether a
+   new action would be eligible. Observe returns `observe.status`. Only `active` permits an
+   authorized, idempotent compensation. Only `cleared` with `satisfied: true` closes the effect.
+   A missing, ambiguous or conflicting observation requires follow-up. A later brief checks again.
+
+Recovery is not a background service. Keep an independent cleanup path for time-sensitive effects.
+The conformance probe cannot issue a recoverable action. Exercise it through an isolated task instead.

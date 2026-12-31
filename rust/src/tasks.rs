@@ -7023,6 +7023,14 @@ impl<'a> Evaluation<'a> {
         // party claimed all or none, and the changes prepared. Everything is given back and undone
         // after the cells, whatever they did.
         let dir = task_dir(&self.task.id);
+        let _stage_guard = if manifest.as_ref().is_some_and(|m| m.recovery) && plan.act.is_some() {
+            Some(util::locked(
+                &dir.join("recovery-stage"),
+                util::LOCK_TIMEOUT,
+            )?)
+        } else {
+            None
+        };
         let mut ledger = crate::testbed::ledger::Ledger::load(&dir)?;
         let mut held = Vec::new();
         let mut effects = Vec::new();
@@ -7219,6 +7227,9 @@ impl<'a> Evaluation<'a> {
                     ledger.save(&dir)?;
                     match acted {
                         Ok(made) => effects.extend(made),
+                        Err(why) if manifest.recovery => {
+                            return Ok(fail(format!("{why}{at}; check the ledger before retrying")))
+                        }
                         Err(why) => return Ok(fail(format!("{why}{at}; not run"))),
                     }
                 }

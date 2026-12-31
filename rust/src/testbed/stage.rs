@@ -260,6 +260,21 @@ pub fn act(
     ledger: &mut Ledger,
     at: &str,
 ) -> std::result::Result<Vec<Effect>, String> {
+    if manifest.recovery {
+        return super::recovery::begin(
+            &crate::tasks::task_dir(task),
+            manifest,
+            task,
+            instance,
+            params,
+            ledger,
+        )
+        .map(|effect| vec![effect])
+        .map_err(|e| e.to_string());
+    }
+    if params.get("recovery").is_some() {
+        return Err("provider does not declare recovery".into());
+    }
     let request = Request {
         task: task.to_string(),
         instance: instance.to_string(),
@@ -283,6 +298,24 @@ pub fn compensate(
 ) -> Vec<String> {
     let mut stuck = Vec::new();
     for effect in effects.iter().rev() {
+        if ledger
+            .recovery
+            .iter()
+            .any(|r| r.provider == manifest.name && r.id == effect.id)
+        {
+            // The stage has already gated its declared operations, including compensation.
+            if let Err(error) = super::recovery::recover(
+                &crate::tasks::task_dir(task),
+                manifest,
+                task,
+                &effect.id,
+                ledger,
+                || Ok(true),
+            ) {
+                stuck.push(format!("{} ({error})", effect.what));
+            }
+            continue;
+        }
         let request = Request {
             task: task.to_string(),
             token: effect.id.clone(),

@@ -207,3 +207,21 @@ Harness 忽略不认识的字段。
 [配置中心模板](../examples/testbed-config-centre/config-centre.sh)在它的替身上达到 L3；
 [k8s 泳道桥接器](../rust/crates/harness-bridge/src/k8s_lane.rs)通过 `kubectl` 对一个没有节点的真实 API Server 达到 L3；
 [compose 桥接器](../rust/crates/harness-bridge/src/compose.rs)在 docker 快照上达到 L3（见[配置](configuration.zh-CN.md)）。
+
+## 预防回包丢失后重复执行
+
+桥接器在清单中声明 `recovery = true`，并提供 identify、act、observe 和 compensate。
+旧桥接器保留原有行为，但不能承接指定恢复指纹的请求。
+
+1. `params.operation` 是调用前确定的唯一业务引用，`params.recovery` 是预期目标指纹。
+   两者均不含秘密，最长 128 字节。准入时 identify 的 token 为空。只有能凭该引用可靠查证时，
+   才能在 `observe.recovery` 返回匹配的指纹。
+2. Harness 先记录待处理副作用，再以业务引用为请求 ID 调用 act。桥接器在写入前复核目标和限额，
+   在业务系统按引用去重，返回唯一且同 ID 的 real 副作用。回包丢失不得重发 act。本地锁只覆盖
+   同一工程师目录下的同一任务。
+3. 执行 `harness brief` 时检查当前工作树的未结任务。恢复请求以原引用为 token。此时 identify
+   核对原目标绑定，不受新操作是否仍能准入的影响。observe 通过 `observe.status` 报告状态。
+   仅 active 可在授权后幂等补偿，只有 cleared 且 `satisfied: true` 才能销账。
+   无结果、歧义或冲突均保留待处理记录，下次启动简报时复查。
+
+恢复依赖简报入口。对有时限的操作应保留独立清理路径。协议探针不会执行此类写操作，请用隔离任务验证。

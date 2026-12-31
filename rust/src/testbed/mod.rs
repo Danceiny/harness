@@ -11,6 +11,7 @@
 pub mod ledger;
 pub mod protocol;
 pub mod provider;
+pub mod recovery;
 pub mod resolve;
 pub mod run;
 pub mod spec;

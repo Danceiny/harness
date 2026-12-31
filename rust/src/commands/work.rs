@@ -635,6 +635,10 @@ pub fn cmd_brief(args: &Args) -> Result<i32> {
     }
     let resolved = crate::projects::resolution();
     if let Some(project) = resolved.project.as_ref().filter(|p| p.initialized()) {
+        let focus = crate::tasks::get_focus_in(&project.root);
+        if let Err(error) = super::testbed::resume(&project.root, &focus) {
+            say(&format!("recovery needs attention: {error}"));
+        }
         let refreshed = crate::auth::refreshed_requests(Some(project), &[crate::auth::PENDING])?;
         let unknown: Vec<_> = refreshed
             .iter()

@@ -43,6 +43,8 @@ pub struct Open {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Ledger {
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub recovery: Vec<super::recovery::Intent>,
     pub claims: Vec<Held>,
     pub effects: Vec<Open>,
 }
@@ -67,8 +69,29 @@ impl Ledger {
 
     /// Write the ledger through a temporary file and a rename.
     pub fn save(&self, task_dir: &Path) -> Result<()> {
+        let _guard = util::locked(&task_dir.join("testbed-write"), util::LOCK_TIMEOUT)?;
+        let mut next = self.clone();
+        let previous = Self::load(task_dir)?;
+        // A stale claim or stage writer must never erase an in-flight action or reopen it.
+        for intent in previous.recovery {
+            let matches = |e: &Open| e.provider == intent.provider && e.effect.id == intent.id;
+            let old = previous
+                .effects
+                .iter()
+                .find(|e| matches(e))
+                .ok_or_else(|| HarnessError::new("missing recovery effect"))?;
+            if !next.recovery.contains(&intent) {
+                next.recovery.push(intent.clone());
+                next.effects.retain(|e| !matches(e));
+                next.effects.push(old.clone());
+            } else if !old.compensated.is_empty() {
+                if let Some(entry) = next.effects.iter_mut().find(|e| matches(e)) {
+                    *entry = old.clone();
+                }
+            }
+        }
         let value =
-            serde_json::to_value(self).map_err(|error| HarnessError::new(error.to_string()))?;
+            serde_json::to_value(next).map_err(|error| HarnessError::new(error.to_string()))?;
         util::write_json(&task_dir.join(FILE), &value, util::DEFAULT_MODE)
     }
 
@@ -204,11 +227,12 @@ mod tests {
         );
         ledger.save(dir.path()).unwrap();
         assert_eq!(Ledger::load(dir.path()).unwrap(), ledger);
-        let names: Vec<String> = std::fs::read_dir(dir.path())
+        let mut names: Vec<String> = std::fs::read_dir(dir.path())
             .unwrap()
             .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
             .collect();
-        assert_eq!(names, vec![FILE.to_string()]);
+        names.sort();
+        assert_eq!(names, vec!["testbed-write.lock", FILE]);
         let text = std::fs::read_to_string(dir.path().join(FILE)).unwrap();
         assert!(text.contains("\n  \"claims\""), "pretty JSON: {text}");
     }

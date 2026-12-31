@@ -42,6 +42,7 @@ const DEFAULT_TIMEOUT_S: u64 = 60;
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Manifest {
+    pub recovery: bool,
     pub name: String,
     pub command: String,
     pub dimensions: Vec<String>,
@@ -923,6 +924,11 @@ fn level3(manifest: &Manifest, probe: &mut Probe) -> std::result::Result<(), Str
 }
 
 fn level4(manifest: &Manifest, probe: &mut Probe) -> std::result::Result<(), String> {
+    if manifest.recovery {
+        return Err(
+            "recoverable actions require a journaled operation, not a conformance probe".into(),
+        );
+    }
     let key = probe.key();
     let acted = ask(
         manifest,

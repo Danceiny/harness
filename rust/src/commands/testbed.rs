@@ -463,6 +463,11 @@ fn cmd_compensate(args: &Args) -> Result<i32> {
         .iter()
         .any(|r| r.provider == manifest.name && r.id == id)
     {
+        let Some(_guard) =
+            util::locked_within(&dir.join("recovery-stage"), std::time::Duration::ZERO)?
+        else {
+            bail!("a running stage still owns operation {id}")
+        };
         crate::testbed::recovery::recover(&dir, &manifest, &task.id, &id, &mut ledger, || {
             Ok(authorized_for(&manifest, Op::Compensate, &id, &task.id)?.is_none())
         })?;

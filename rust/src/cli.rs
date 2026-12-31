@@ -780,10 +780,11 @@ fn specs() -> &'static Vec<CmdSpec> {
                     "TEXT :: COMMAND",
                     "an acceptance item proven by a command (repeatable)",
                 ),
-                flag("urgent", "urgent (default: deadline within 24 hours)"),
+                flag("urgent", "flag urgency for review; alone it does not elevate priority"),
                 flag("not_urgent", "").with_long("not-urgent"),
-                flag("important", "important (the default)"),
+                flag("important", "clear deferral; ordinary work defaults to P2"),
                 flag("not_important", "").with_long("not-important"),
+                opt("critical_at", "latest safe start before --due; requires loss in --why-urgent").with_long("critical-at").with_value_name("ISO"),
                 opt("why_urgent", "why it cannot wait").with_long("why-urgent").with_value_name("REASON"),
                 opt("why_important", "why it matters").with_long("why-important").with_value_name("REASON"),
                 opt("harm", "now: damage is under way (say what with --why-urgent); possible: it is a risk").with_value_name("now|possible"),
@@ -826,9 +827,9 @@ fn specs() -> &'static Vec<CmdSpec> {
                     "TEXT :: COMMAND",
                     "a fork item proven by a command (repeatable)",
                 ),
-                flag("urgent", "urgent (default: deadline within 24 hours)"),
+                flag("urgent", "flag urgency for review; alone it does not elevate priority"),
                 flag("not_urgent", "").with_long("not-urgent"),
-                flag("important", "important (the default)"),
+                flag("important", "clear deferral; ordinary work defaults to P2"),
                 flag("not_important", "").with_long("not-important"),
                 append("carries", "D-n", "an acceptance item of the parent this part carries (repeatable)"),
                 append("after", "FORK", "a sibling fork this one waits for (repeatable; a cycle is refused)"),
@@ -856,9 +857,9 @@ fn specs() -> &'static Vec<CmdSpec> {
                     "suggest",
                     "merge OpenViking semantic task suggestions into --context (no auto relate)",
                 ),
-                flag("urgent", "urgent (default: deadline within 24 hours)"),
+                flag("urgent", "flag urgency for review; alone it does not elevate priority"),
                 flag("not_urgent", "").with_long("not-urgent"),
-                flag("important", "important (the default)"),
+                flag("important", "clear deferral; ordinary work defaults to P2"),
                 flag("not_important", "").with_long("not-important"),
                 flag("no_focus", "queue the inquiry").with_long("no-focus"),
                 task_opt(),
@@ -1181,6 +1182,8 @@ fn specs() -> &'static Vec<CmdSpec> {
                 flag("not_urgent", "").with_long("not-urgent"),
                 flag("important", ""),
                 flag("not_important", "").with_long("not-important"),
+                ArgSpec { default: None, ..opt("critical_at", "latest safe start before deadline; empty clears it") }
+                    .with_long("critical-at").with_value_name("ISO"),
                 ArgSpec { default: None, ..opt("why_urgent", "why it cannot wait; empty clears it") }
                     .with_long("why-urgent")
                     .with_value_name("REASON"),
@@ -2335,7 +2338,10 @@ fn specs() -> &'static Vec<CmdSpec> {
         entry(&mut all, "team announce", "Tell the whole team something that holds for a while.", false, vec![opt("text", "the announcement's text"), opt("for", "how long it holds; default 1d").with_value_name("DURATION")], vec![text("title", "")]);
         entry(&mut all, "team announcements", "The announcements that hold now.", false, vec![], vec![]);
         entry(&mut all, "team retract", "Withdraw an announcement of yours.", false, vec![], vec![text("id", "")]);
+        entry(&mut all, "team assist", "Manage automatic assistance for a member in this checkout, or see receiving jobs.", false, vec![opt("member", "team member to allow or revoke")], vec![text("action", "grant, revoke or status").with_choices(&["grant", "revoke", "status"])]);
+        entry(&mut all, "team wake", "Manage the local listener's reply checks. Only a person can change these settings.", false, vec![opt("check", "local verification command for assisted updates in this checkout"), opt("daily_limit", "maximum checks per day, 1 to 50"), task_opt()], vec![text("action", "on, off, pause, resume or status").with_choices(&["on", "off", "pause", "resume", "status"])]);
         entry(&mut all, "team follow", "Sync from the exchange repository when a member pushed something new; the human's to run.", false, vec![], vec![text("switch", "on or off").with_choices(&["on", "off"])]);
+        entry(&mut all, "team exchange", "Name the git repository the team shares, or show it; the owner's to set, the human's to run.", false, vec![], vec![text_opt("repository", "what `git clone` takes")]);
         entry(&mut all, "team transfers", "Tasks handed on over the team network.", false, vec![], vec![]);
         entry(&mut all, "team accept", "Take on a task a member offered; the human's to run.", false, vec![opt("root", "the local checkout the task works on").with_value_name("PATH")], vec![text("id", "")]);
         entry(&mut all, "team refuse", "Refuse a task a member offered; the human's to run.", false, vec![], vec![text("id", "")]);
@@ -3121,6 +3127,7 @@ fn specs() -> &'static Vec<CmdSpec> {
                     "the engineer who takes it, when --channel engineer; @name in the team",
                 )
                 .with_value_name("ENGINEER"),
+                flag("assist", "request authorized project work from one teammate for this task"),
                 opt("note", ""),
                 task_opt(),
             ],
@@ -3131,7 +3138,7 @@ fn specs() -> &'static Vec<CmdSpec> {
             "ask reply",
             "Answer a peer ask in this engineer's mailbox; the reply goes back to the asker.",
             false,
-            vec![],
+            vec![flag("resolved", "confirm that the requested assistance succeeded"), opt("commit", "full repair commit on the project's remote default branch")],
             vec![text("id", ""), text("what", "what was done, or said")],
         );
         entry(
@@ -4319,7 +4326,7 @@ Remember
   skill        the agent tools' skills, across machines: list · show · accept · share · shared · withdraw
   exchange     pass knowledge on to other machines: join · sync · list · leave
   peer         your own machines on the local network: pair · join · serve · sync · list · remove
-  team         a small team's network: server · join · invite · status · progress · announce · say
+  team         a small team's network: server · join · invite · exchange · status · progress · announce · say
   takeover     take on a system or directory: how it runs, whom to ask, what nobody wrote down
   growth       for you alone: a draft of what you did, and what the record does not show
   estimate     for you alone: how the dates you gave compare with what happened

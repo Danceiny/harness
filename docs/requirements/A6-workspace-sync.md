@@ -26,10 +26,9 @@ machine (H2, [#181](https://github.com/Danceiny/harness/issues/181)).
 
 ### How it works today
 
-- Every repository the task changed gets two items. `committed` fails while Git shows changed or untracked files;
-  harness's own state directories are left out. `pushed` fails while no remote-tracking branch contains HEAD.
-- With no remote, `pushed` is shown as SKIP and does not hold the task. A project may switch an item off in its
-  contract.
+- New tasks record each checkout, HEAD and fingerprints of index and worktree changes. Unchanged inherited files incur no verification, review, commit or push requirement. Editing, deleting or simply staging inherited content calls for an ownership check. Restoring HEAD can lose work. Legacy and moved tasks never infer a starting snapshot from current files.
+- Paired Write or Edit events can identify another task's work in the same checkout. They must match the session, task, HEAD, index state and file content. Concurrent edits with missing evidence need reconciliation. The check never restores or commits files. Sensitive changes still need independent review. Verification uses full inputs and a real push still checks the whole worktree.
+- By default the task commits its own changes and a remote-tracking branch must contain HEAD. A repository with no remote skips the default push check. An unreadable or removed remote does not establish delivery. An approved contract can change requirements.
 - `.harness/local/` is ignored by Git. Task records and handoffs live in the engineer's home.
 - `harness sync` moves nothing. It says where the records are and names the two commands that move a task.
 - `harness task export` writes one JSON file: task, handoff, asks, and each evidence record the task record names, with
@@ -40,11 +39,26 @@ machine (H2, [#181](https://github.com/Danceiny/harness/issues/181)).
   everything before it writes, points the task at the local clone, marks a record without its log omitted, not
   verified, and refuses to overwrite.
 
+### Per-repository delivery
+
+Set `[git_delivery]` for the repository before task creation. Local exceptions need an accepted project contract. Editing a title or the configuration alone grants no exception. Omit the table for defaults. Choose one mode.
+
+| mode | Required fields and evidence |
+|---|---|
+| `patch` | `patch` is an absolute path outside the checkout. The binary patch matches the complete task diff since its start, including new files |
+| `commit` | A new local commit with no remaining uncommitted task files |
+| `branch` | `remote` and `branch` name the repository and short branch. Its tip must match HEAD |
+| `pr` | Also set `pr` to the exact HTTPS URL and record a PR readback at that revision on the task |
+
+Local bare repositories are read directly. For network remotes use a branch query recorded on the same task within one hour. For example, with permission to read the topic branch on origin, run `harness prove -- git ls-remote --exit-code --refs origin refs/heads/topic`. The delivery check never contacts or publishes to the remote.
+
+`harness dod check --no-run --json` and Stop inspect existing verification evidence. Repository items explain scope with `reason`, `ownership`, `paths` and `delivery_source`. Only executed checks carry timing. The [metrics script](../../scripts/dod-metrics.py) documents how to measure unnecessary verification and false refusals on the first close attempt at a fixed final state, separating retries and missing samples.
+
 ### Target
 
 What must stay true:
 
-1. A task with changes in several repositories needs every one of them committed and pushed.
+1. Each changed repository must satisfy its own accepted delivery terms.
 2. Import writes all or nothing.
 3. A bundle says what it carries as clearly as what it leaves out.
 
@@ -64,7 +78,7 @@ only the handoff names does not, because a task is often exported precisely when
 
 ### Failure modes
 
-- **The remote branch was deleted.** HEAD is still in the local remote-tracking branch, so `pushed` passes. Only a fetch
+- **The remote branch was deleted under the default policy.** HEAD is still in the local remote-tracking branch, so `pushed` passes. Only a fetch
   would show it.
 - **A repository with no remote.** The work can close and exist on one disk. The SKIP line is the only sign.
 - **The machine is lost.** Pushed code survives. Task records that nobody exported do not.

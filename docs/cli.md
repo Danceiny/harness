@@ -79,7 +79,7 @@ run in belongs to an agent tool. They are marked *human* below. → [authorizati
 | `harness task rollout` | What ships and what is not ready, on one page → [engineering basics](fundamentals.md#going-out) |
 | `harness task watch` | Leave a task that comes due when a release should be looked at |
 | `harness clock` | How much time is left, and what that changes |
-| `harness task new` | Start a task: `--due`, `--dod`, `--signer "<who>"` for who signs the `--dod` items off, `--check "TEXT :: COMMAND"`, `--urgent`, `--important`, `--from M-n`, `--for <audience>` for who reads its reports, `--layer <task\|module\|system\|cross_org\|platform\|company>`, `--severity <class>` with `--severity-evidence "<fact>"` (a class above the ladder's lowest needs the fact). `--why-urgent` and `--why-important` are kept to 200 characters (cut from the end); a longer reason is still stored cut, and the command says how many characters were dropped. `--from-session` makes it of a [past session](sessions.md#making-a-task-of-one). |
+| `harness task new` | Start a task at P2 by default. Use `--why-important` for commitments. A hard window takes `--critical-at <ISO timestamp>` (latest safe start), `--due` and `--why-urgent`. Other options include `--dod`, `--signer "<who>"` for who signs the `--dod` items off, `--check "TEXT :: COMMAND"`, `--urgent`, `--important`, `--from M-n`, `--for <audience>` for who reads its reports, `--layer <task\|module\|system\|cross_org\|platform\|company>`, `--severity <class>` with `--severity-evidence "<fact>"` (a class above the ladder's lowest needs the fact). `--why-urgent` and `--why-important` are kept to 200 characters (cut from the end); a longer reason is still stored cut, and the command says how many characters were dropped. `--from-session` makes it of a [past session](sessions.md#making-a-task-of-one). |
 | `harness task list` | List tasks by priority |
 | `harness task show` | Show a task |
 | `harness task card` | The requirement on one page: scope, acceptance, decisions, open questions, changes, and what nobody has said yet |
@@ -90,7 +90,7 @@ run in belongs to an agent tool. They are marked *human* below. → [authorizati
 | `harness task unblock` | Take a blocked task up again (it queues when another task is in hand) |
 | `harness task cancel` | Cancel a task. The human's call, like pausing — except a queued task the agent created and never started, and a fork: an agent with a written `--why` settles the fork so its parent can close, and the reason is written into the parent's handoff |
 | `harness task due` | Set or remove the deadline. Putting off what was left for later needs `--why` |
-| `harness task edit` | Change title, goal, urgency, importance, their reasons (`--why-urgent`, `--why-important`, kept to 200 characters; a longer one is cut from the end and the command says how much was dropped), harm (`--harm now\|possible\|none`), reader (`--for <audience>`), layer or severity (`--severity <class> --severity-evidence "<fact>"`; `--severity none` clears) |
+| `harness task edit` | Change title, goal, latest safe start (`--critical-at`), urgency, importance, their reasons (`--why-urgent`, `--why-important`, kept to 200 characters; a longer one is cut from the end and the command says how much was dropped), harm (`--harm now\|possible\|none`), reader (`--for <audience>`), layer or severity (`--severity <class> --severity-evidence "<fact>"`; `--severity none` clears) |
 | `harness task order` | Put the human's own order on the board: the task ids, first to last; `--from M-n` names the message (an agent needs one), `--clear` takes it back |
 | `harness task depth` | Verify one task `light`, `full` or `deep`, whatever the project's risk levels say; `auto` goes back. Verifying less needs the human's message: `--from M-n` |
 | `harness task escalate` | Record that the root cause lives above this task's layer (`--layer <above> --why "<the root cause>"`); the task cannot close until raised to that layer or an ask to its owner is sent |
@@ -290,6 +290,7 @@ When the command exactly matches the project gate, `harness prove` runs it with 
 | `harness skill share` | Offer a skill to engineers on other machines: `--to @name`, and `--task` for a closed task it was used on; *human* (an agent adds `--from M-n`) |
 | `harness skill shared` | The skills you passed on, and where they are installed |
 | `harness skill withdraw` | Take a skill you passed on back from everybody who installed it |
+| `harness team exchange` | Name the git repository the team shares, or show it; the owner's to set; *human* → [a team's network](team-network.md) |
 | `harness exchange join` | Join the git repository through which engineers on other machines are reached; `--as` is your name there; *human* (an agent adds `--from M-n`) → [on another machine](concepts.md#on-another-machine) |
 | `harness exchange sync` | Take in what others pass on, hand over what you pass on, and what came of theirs |
 | `harness exchange list` | Who is in the repository, when each last synced, and which harness runs there |

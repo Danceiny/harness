@@ -5,7 +5,8 @@
 //! label, the order (damage, then age, then key, with promotion after a bounded wait), the
 //! concurrency limit, the closed loops in which no unit is overtaken once it is promoted, the
 //! refusals, the fixed clock, the read-only fold, and every fixture against the expectation
-//! written in it. Standard library Python only; skipped with a message when no python3 is on
+//! written in it, and the replay baseline guarded by path and content under `results/baseline.json`
+//! (E1, #722). Standard library Python only; skipped with a message when no python3 is on
 //! PATH. Nothing here touches the network, a clock or the real home, and nothing is dispatched:
 //! the experiment decides, the host acts.
 
@@ -113,6 +114,14 @@ fn the_rec05_tests_hold() {
         "test_the_fold_reads_nothing_and_starts_nothing",
         "test_every_fixture_matches_its_expectation",
         "test_the_policy_file_is_what_the_engine_uses",
+        "test_the_manifest_lists_every_baseline_file_by_its_sha256_and_nothing_else",
+        "test_a_rewritten_baseline_file_fails_and_names_the_path",
+        "test_an_added_file_in_the_baseline_fails_and_names_it",
+        "test_a_deleted_baseline_file_fails_and_names_it",
+        "test_a_file_rewritten_during_a_normal_replay_fails",
+        "test_update_only_touches_the_named_sample",
+        "test_an_unknown_sample_fails_and_changes_nothing",
+        "test_the_old_write_flag_is_gone_so_no_flag_rewrites_everything",
     ] {
         assert!(
             stdout.contains(name),

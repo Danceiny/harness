@@ -4,10 +4,11 @@
 
 [English](README.md)
 
-先从 [README](../README.zh-CN.md) 开始：公司闭环的第一幕、为什么人类注意力是瓶颈、Builder、Seller、独立验证和 RSI 如何衔接，以及如何安装。接入细节见[工程师接入指南](engineering-start.zh-CN.md) · [Engineering setup](engineering-start.md)。组织模型见 [Org](org.zh-CN.md)。
+从[首页](../README.zh-CN.md)看一次委派。准备给 Agent 交代任务，先读[如何分工](context.zh-CN.md)。负责接入的工程师和 Agent 请看[工程师接入指南](engineering-start.zh-CN.md)。
 
 | 页面 | 什么时候读 |
 |---|---|
+| [从工程团队到公司](company-loop.zh-CN.md) · [English](company-loop.md) | 工程、获客和销售怎样相互影响，独立验收和反馈怎样改进下一次交付，以及哪些仍是设想 |
 | [概念](concepts.zh-CN.md) · [English](concepts.md) | 想了解工程师、任务、完成标准、证据、时钟、交接、收件箱、模型分层、记忆和租约分别是什么，以及为什么存在 |
 | [记忆与同步规划](memory-sync-plan.zh-CN.md) · [English](memory-sync-plan.md) | 你想知道知识打算怎样自动积累、怎样传到另一台机器。只是规划，尚未实现 |
 | [从用户提问与反问中蒸馏团队能力](question-distillation/README.zh-CN.md) · [English](question-distillation/README.md) | 评审如何保留用户原话、还原决策链，以及如何验证团队从中学到的判断方法 |

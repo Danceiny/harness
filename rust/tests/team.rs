@@ -323,13 +323,258 @@ fn an_agent_cannot_set_up_or_change_a_team() {
         &["team", "remove", "bob"],
         &["team", "leave"],
         &["team", "publish", "on"],
+        &["team", "exchange", "git@example.com:team/knowledge.git"],
         &["team", "accept", "x"],
+        &["team", "assist", "grant", "--member", "bob"],
+        &["team", "wake", "on", "--check", "true"],
         &["team", "offer", "web", "--port", "80", "--to", "@bob"],
     ] {
         let (said, code) = machine.told(args);
         assert_eq!(code, Some(4), "{args:?}\n{said}");
     }
     assert!(!team::dir(&machine.home()).exists());
+}
+
+#[test]
+fn assistance_reconnects_both_ways_and_resumes_the_bound_task_once() {
+    let world = World::new("assist");
+    let (_server, mut members) = team_in_org(&world, &["ada", "bob"], None, "orders");
+    let mut bob = members.pop().unwrap();
+    let mut ada = members.pop().unwrap();
+    // Only a local Git transport. Each endpoint has a different filesystem path,
+    // but both name the same project in their local origin configuration.
+    let origin = world.0.join("upstream");
+    let upstream = origin.to_str().unwrap();
+    ada.git(&["clone", "-q", ".", upstream]);
+    std::fs::write(origin.join("dependency"), "repaired").unwrap();
+    ada.git(&["-C", upstream, "add", "dependency"]);
+    ada.git(&["-C", upstream, "commit", "-qm", "dependency repair"]);
+    let revision = |at: &Path| {
+        let output = Command::new("git")
+            .args(["rev-parse", "HEAD"])
+            .current_dir(at)
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .output()
+            .unwrap();
+        assert!(output.status.success());
+        String::from_utf8(output.stdout).unwrap().trim().to_owned()
+    };
+    let fix = revision(&origin);
+    ada.git(&["checkout", "-qb", "feat/order"]);
+    std::fs::write(ada.repo().join("order"), "local work").unwrap();
+    ada.git(&["add", "order"]);
+    ada.git(&["commit", "-qm", "local feature"]);
+    let own = revision(&ada.repo());
+    for member in [&mut ada, &mut bob] {
+        member.stop();
+        let url = "https://example.invalid/orders/checkout.git";
+        member.git(&["remote", "add", "origin", url]);
+        member.git(&["config", &format!("url.{upstream}.insteadOf"), url]);
+        member.git(&["config", "user.name", "Test Engineer"]);
+        member.git(&["config", "user.email", "test@example.invalid"]);
+        let script = member.at.join("runner");
+        // Only the local authorization hooks see the operation. The simulated
+        // tool's entire side effect is one line in the fixture's calls file.
+        let payload = json!({"session_id":"assist-test","cwd":member.repo(),
+            "tool_use_id":"visibility","tool_name":"Bash",
+            "tool_input":{"command":"gh repo edit orders/dependency --visibility public"}})
+        .to_string();
+        let bin = env!("CARGO_BIN_EXE_harness");
+        std::fs::write(
+            &script,
+            format!(
+                r#"set -e
+calls='{}'
+if [ -n "$HARNESS_TEAM_ASSIST" ]; then
+    if ! printf '%s' '{payload}' | '{bin}' hook pre-tool --agent claude; then
+        echo 'RESULT: waiting'
+        exit 0
+    fi
+    echo ran >> "$calls"
+    printf '%s' '{payload}' | '{bin}' hook post-tool --agent claude
+    echo 'RESULT: resolved'
+    echo 'COMMIT: {fix}'
+    echo 'EVIDENCE: verified access'
+    echo 'REPLY: access restored'
+else
+    echo ran >> "$calls"
+    echo 'RESULT: done'
+    echo 'CHANGED: verified preview'
+    echo 'EVIDENCE: preview passed'
+    echo 'OPEN: none'
+fi
+"#,
+                member.at.join("calls").display()
+            ),
+        )
+        .unwrap();
+        std::fs::write(
+            member.home().join("engineer.toml"),
+            format!(
+                r#"[tiers.flash]
+agent = "fake"
+model = "local"
+[runners.fake]
+command = ["sh", "{}", "{{prompt}}"]
+"#,
+                script.display()
+            ),
+        )
+        .unwrap();
+    }
+    bob.does(&["team", "assist", "grant", "--member", "ada"]);
+    ada.does(&[
+        "team",
+        "wake",
+        "on",
+        "--daily-limit",
+        "2",
+        "--check",
+        "test -f dependency && test -f order",
+    ]);
+    let task = ada.task("Ship");
+    let ask = ada.ask("Restore access to staging");
+    let send = ["ask", "send", &ask, "--to", "@bob", "--assist"];
+    let (said, code) = ada.told(&send);
+    assert_eq!(code, Some(3), "{said}");
+    ada.does(&["auth", "approve", &word(&said, "R-"), "--once"]);
+    ada.run(&send);
+    ada.sync();
+    bob.listen();
+    let status = || bob.run(&["team", "assist", "status"]);
+    until_seen("local permission", status, |s| {
+        s.contains("Waiting for a local decision")
+            || s.contains("review")
+            || s.contains("permission to send")
+    });
+    let pending = status();
+    assert!(
+        pending.contains("Waiting for a local decision"),
+        "{pending}"
+    );
+    let approval = word(&pending, "R-");
+    let (shown, code) = bob.told(&["auth", "show", &approval]);
+    assert_eq!(code, Some(3), "{shown}");
+    assert!(
+        shown.contains("orders/dependency") && shown.contains(&ask) && shown.contains("@ada"),
+        "{shown}"
+    );
+    assert!(!bob.at.join("calls").exists());
+    let mailbox_id = format!("{ask}.{task}@ada");
+    bob.does(&["ask", "reply", &mailbox_id, "Checking the request"]);
+    assert!(bob.run(&["brief"]).contains("Restore access to staging"));
+    let (plan, code) = bob.told(&[
+        "auth",
+        "plan",
+        &approval,
+        "--impact",
+        "Test repository would become public",
+        "--no-rollback",
+        "Copies cannot be recalled",
+    ]);
+    assert_eq!(code, Some(3), "{plan}");
+    assert_ne!(
+        bob.human(&["auth", "approve", &approval, "orders/other"]).1,
+        Some(0)
+    );
+    bob.does(&["auth", "approve", &approval, "orders/dependency", "--once"]);
+    until_seen("reply approval", status, |s| {
+        s.contains("Waiting for permission to send") || s.contains("review")
+    });
+    let pending = bob.run(&["auth", "list", "--json"]);
+    assert!(
+        pending.contains("external-message"),
+        "{pending} {}",
+        status()
+    );
+    bob.does(&["auth", "approve", &word(&pending, "R-"), "--once"]);
+    until_seen("the delivered resolution", status, |s| {
+        s.contains("Resolution queued")
+    });
+    bob.sync();
+    ada.listen();
+    until_seen(
+        "the progress update",
+        || ada.mailbox(),
+        |s| s.contains("Checking the request"),
+    );
+    let wake = || ada.run(&["team", "wake", "status"]);
+    until_seen("early reply", wake, |s| {
+        s.contains("Waiting for the original question")
+    });
+    ada.does(&["team", "wake", "pause", "--task", &task]);
+    ada.run(&[
+        "checkpoint",
+        "-m",
+        "Fetch failed",
+        "--next",
+        "Retry the staging dependency",
+    ]);
+    ada.run(&[
+        "task",
+        "block",
+        "--task",
+        &task,
+        "--ask",
+        &ask,
+        "--reason",
+        "Dependency denied",
+        "--need",
+        "Access",
+        "--recommend",
+        "Restore access",
+        "--why-human",
+        "Only an administrator can grant it",
+        "--tried",
+        "Fetch failed",
+    ]);
+    assert!(wake().contains("Paused by user"));
+    ada.does(&["team", "wake", "resume", "--task", &task]);
+    until_seen("the next step", wake, |s| {
+        s.contains("checked") || s.contains("failed")
+    });
+    let result: Value = serde_json::from_str(&wake()).unwrap();
+    let event = &result["events"][0];
+    assert_eq!(event["status"], "checked", "{result}");
+    assert_eq!(event["task"], task);
+    for field in ["verification", "evidence"] {
+        assert!(event[field].as_str().unwrap().contains("E-"), "{result}");
+    }
+    assert!(ada.run(&["task", "show", &task]).contains("active"));
+    let head = revision(&ada.repo());
+    assert_ne!(head, own);
+    assert_ne!(head, fix);
+    ada.git(&["merge-base", "--is-ancestor", &own, &head]);
+    ada.git(&["merge-base", "--is-ancestor", &fix, &head]);
+    assert_eq!(revision(&origin), fix);
+    assert_eq!(
+        std::fs::read_to_string(ada.repo().join("dependency")).unwrap(),
+        "repaired"
+    );
+    assert_eq!(
+        std::fs::read_to_string(ada.repo().join("order")).unwrap(),
+        "local work"
+    );
+    assert_eq!(result["used"], 1);
+    assert_eq!(result["daily_limit"], 2);
+    assert_eq!(
+        std::fs::read_dir(ada.home().join("tasks"))
+            .unwrap()
+            .flatten()
+            .filter(|entry| entry.path().join("task.json").is_file())
+            .count(),
+        1
+    );
+    for member in [&mut bob, &mut ada] {
+        member.stop();
+        member.listen();
+        member.sync();
+        assert_eq!(
+            std::fs::read_to_string(member.at.join("calls")).unwrap(),
+            "ran\n"
+        );
+    }
 }
 
 #[test]
@@ -340,12 +585,17 @@ fn asks_and_replies_cross_machines_even_without_the_server() {
     let ada = members.pop().unwrap();
     let task = ada.task("Ship");
     let ask = ada.ask("Open the staging firewall");
-    let said = ada.run(&["ask", "send", &ask, "--to", "@bob"]);
+    let said = ada.does(&["ask", "send", &ask, "--to", "@bob"]);
     assert!(said.contains("delivery: received"), "{said}");
     let brief = bob.run(&["brief"]);
     assert!(brief.contains("Open the staging firewall"), "{brief}");
     let local = format!("{ask}.{task}@ada");
-    bob.run(&["ask", "reply", &local, "Opened it"]);
+    let reply = ["ask", "reply", &local, "Opened it"];
+    let (approval, code) = bob.told(&reply);
+    assert_eq!(code, Some(3), "{approval}");
+    assert!(!ada.mailbox().contains("Opened it"));
+    bob.does(&["auth", "approve", &word(&approval, "R-"), "--once"]);
+    bob.run(&reply);
     until_seen(
         "the reply",
         || ada.mailbox(),
@@ -417,7 +667,7 @@ fn asks_and_replies_cross_machines_even_without_the_server() {
 
     server.stop();
     let again = ada.ask("Rotate the deploy key");
-    let said = ada.run(&["ask", "send", &again, "--to", "@bob"]);
+    let said = ada.does(&["ask", "send", &again, "--to", "@bob"]);
     assert!(said.contains("delivery: received"), "{said}");
     assert!(bob.mailbox().contains("Rotate the deploy key"));
     ada.run(&["ask", "withdraw", &again, "--why", "we took another route"]);
@@ -440,7 +690,7 @@ fn what_waits_for_an_absent_member_is_sealed_on_the_server() {
     bob.stop();
     ada.task("Ship");
     let ask = ada.ask("Approve the budget line");
-    let said = ada.run(&["ask", "send", &ask, "--to", "@bob"]);
+    let said = ada.does(&["ask", "send", &ask, "--to", "@bob"]);
     assert!(said.contains("waiting on the server"), "{said}");
     let folder = team::hub::hub_dir(&server.home()).join("mail/bob");
     let files: Vec<PathBuf> = std::fs::read_dir(&folder)
@@ -469,7 +719,7 @@ fn what_waits_for_an_absent_member_is_sealed_on_the_server() {
         .set_len(team::MAILBOX)
         .unwrap();
     let next = ada.ask("Check the invoice");
-    let said = ada.run(&["ask", "send", &next, "--to", "@bob"]);
+    let said = ada.does(&["ask", "send", &next, "--to", "@bob"]);
     assert!(said.contains("mailbox on the server is full"), "{said}");
     assert_eq!(node::outgoing(&ada.home()).len(), 1);
     std::fs::remove_file(filler).unwrap();
@@ -663,6 +913,29 @@ fn a_notice_of_the_exchange_leads_to_a_sync() {
         bob.run(&["memory", "list", "--all"])
             .contains("Staging resets at 02:00 UTC")
     });
+    // The other direction uses the CLI alone. No question or reply carries the lesson.
+    bob.run(&["lesson", "add", "Verify the dependency in a clean checkout"]);
+    let proof = word(
+        &bob.run(&["prove", "--", "test", "-f", ".harness/project.toml"]),
+        "E-",
+    );
+    let lesson = ["lesson", "share", "L-1", "--to", "@ada", "--run", &proof];
+    assert_eq!(bob.told(&lesson).1, Some(4));
+    bob.run(&["exchange", "sync"]);
+    ada.run(&["exchange", "sync"]);
+    assert!(!ada.run(&["brief"]).contains("Verify the dependency"));
+    bob.run(&[&lesson[..], &["--from", "M-1"]].concat());
+    bob.run(&["exchange", "sync"]);
+    ada.run(&["exchange", "sync"]);
+    ada.run(&["exchange", "sync"]);
+    let brief = ada.run(&["brief"]);
+    assert_eq!(
+        brief
+            .matches("Verify the dependency in a clean checkout (L-1, from @bob)")
+            .count(),
+        1,
+        "{brief}"
+    );
     let mut stack = vec![team::dir(&ada.home())];
     while let Some(at) = stack.pop() {
         for entry in std::fs::read_dir(at).unwrap().flatten() {
@@ -674,6 +947,173 @@ fn a_notice_of_the_exchange_leads_to_a_sync() {
             }
         }
     }
+}
+
+fn bare(world: &World, name: &str) -> String {
+    let between = world.0.join(name);
+    let done = std::process::Command::new("git")
+        .args([
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@example.invalid",
+            "init",
+            "-q",
+            "--bare",
+            "-b",
+            "main",
+            &between.to_string_lossy(),
+        ])
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .status()
+        .unwrap();
+    assert!(done.success());
+    between.to_string_lossy().into_owned()
+}
+
+fn human_join(member: &Machine, repository: &str) {
+    let message =
+        json!({"session_id": "s1", "cwd": member.repo(), "prompt": "yes, share it"}).to_string();
+    let mut child = member
+        .command(&["hook", "prompt", "--agent", "claude"])
+        .env("CLAUDECODE", "1")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(message.as_bytes())
+        .unwrap();
+    child.wait_with_output().unwrap();
+    member.run(&["inbox", "triage", "M-1", "--kind", "other"]);
+    member.run(&[
+        "exchange",
+        "join",
+        repository,
+        "--as",
+        &member.name(),
+        "--from",
+        "M-1",
+    ]);
+}
+
+#[test]
+fn the_owner_sets_the_exchange_and_members_join_it() {
+    let world = World::new("team-exchange");
+    let (_server, mut members) = team_of(&world, &["ada", "bob"], None);
+    let bob = members.pop().unwrap();
+    let ada = members.pop().unwrap();
+    let between = bare(&world, "between.git");
+    let (said, code) = bob.human(&["team", "exchange", &between]);
+    assert_ne!(code, Some(0), "{said}");
+    ada.does(&["team", "exchange", &between]);
+    until("bob joins the exchange", || {
+        bob.run(&["exchange", "list"]).contains(&between)
+            && ada.run(&["exchange", "list"]).contains(&between)
+    });
+    assert!(bob.run(&["exchange", "list"]).contains("@bob"));
+    let invite = invitation(&ada.does(&["team", "invite", "cy"]));
+    let mut cy = world.machine("cy");
+    cy.does(&["team", "join", &invite, "--foreground"]);
+    cy.listen();
+    until("cy joins the exchange", || {
+        cy.run(&["exchange", "list"]).contains(&between)
+    });
+    ada.run(&[
+        "memory",
+        "add",
+        "--type",
+        "reference",
+        "--name",
+        "staging",
+        "Staging resets at 02:00 UTC",
+    ]);
+    let message =
+        json!({"session_id": "s1", "cwd": ada.repo(), "prompt": "yes, share it"}).to_string();
+    let mut child = ada
+        .command(&["hook", "prompt", "--agent", "claude"])
+        .env("CLAUDECODE", "1")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(message.as_bytes())
+        .unwrap();
+    child.wait_with_output().unwrap();
+    ada.run(&["inbox", "triage", "M-1", "--kind", "other"]);
+    ada.run(&[
+        "memory", "share", "staging", "--to", "@bob", "--from", "M-1",
+    ]);
+    ada.run(&["exchange", "sync"]);
+    until("the sync", || {
+        bob.run(&["memory", "list", "--all"])
+            .contains("Staging resets at 02:00 UTC")
+    });
+}
+
+#[test]
+fn a_member_already_on_another_exchange_is_not_moved() {
+    let world = World::new("team-exchange-held");
+    let (_server, mut members) = team_of(&world, &["ada", "bob"], None);
+    let bob = members.pop().unwrap();
+    let ada = members.pop().unwrap();
+    let held = bare(&world, "held.git");
+    let between = bare(&world, "between.git");
+    human_join(&bob, &held);
+    ada.does(&["team", "exchange", &between]);
+    until("ada joins the team exchange", || {
+        ada.run(&["exchange", "list"]).contains(&between)
+    });
+    bob.sync();
+    let listed = bob.run(&["exchange", "list"]);
+    assert!(listed.contains(&held), "{listed}");
+    assert!(!listed.contains(&between), "{listed}");
+    assert!(bob.run(&["team", "status"]).contains("@ada"));
+}
+
+#[test]
+fn a_git_failure_keeps_the_team() {
+    let world = World::new("team-exchange-git");
+    let (_server, mut members) = team_of(&world, &["ada", "bob"], None);
+    let bob = members.pop().unwrap();
+    let ada = members.pop().unwrap();
+    let missing = world.0.join("missing.git").to_string_lossy().into_owned();
+    let said = ada.does(&["team", "exchange", &missing]);
+    assert!(
+        said.contains("The team shares") && !ada.run(&["exchange", "list"]).contains(&missing),
+        "{said}"
+    );
+    bob.sync();
+    assert!(bob.run(&["team", "status"]).contains("@ada"));
+    assert!(bob
+        .run(&["exchange", "list"])
+        .contains("Not joined to a repository"));
+}
+
+#[test]
+fn leaving_the_team_leaves_the_exchange_it_named() {
+    let world = World::new("team-exchange-leave");
+    let (_server, mut members) = team_of(&world, &["ada", "bob"], None);
+    let mut bob = members.pop().unwrap();
+    let ada = members.pop().unwrap();
+    let between = bare(&world, "between.git");
+    ada.does(&["team", "exchange", &between]);
+    until("bob joins the exchange", || {
+        bob.run(&["exchange", "list"]).contains(&between)
+    });
+    bob.stop();
+    bob.does(&["team", "leave"]);
+    assert!(bob
+        .run(&["exchange", "list"])
+        .contains("Not joined to a repository"));
 }
 
 #[test]

@@ -73,7 +73,7 @@ harness [-C <dir>] [--project <id>] <command> [<args>]
 | `harness task rollout` | 用一页说明这次发什么、还缺什么 → [工程基本功](fundamentals.zh-CN.md#上线之前) |
 | `harness task watch` | 留下一个任务，到期提醒查看上线效果 |
 | `harness clock` | 还剩多少时间，以及这改变什么 |
-| `harness task new` | 开一个任务：`--due`、`--dod`、`--signer "<谁>"`（由谁签收 `--dod` 项）、`--check "TEXT :: COMMAND"`、`--urgent`、`--important`、`--from M-n`、`--for <audience>`（谁读它的报告）、`--layer <task\|module\|system\|cross_org\|platform\|company>`、`--severity <class>` 与 `--severity-evidence "<事实>"`（高于阶梯最低级的等级必须给出事实）。`--why-urgent` 与 `--why-important` 保留 200 字符（从末尾截断）；更长的理由仍以截断后的形式存储，但命令会说明丢了多少字符。`--from-session` 用[过去的会话](sessions.zh-CN.md#转成任务)建任务。 |
+| `harness task new` | 普通任务默认 P2。用 `--why-important` 说明交付承诺。不可错过的窗口用 `--critical-at <ISO 时间戳>` 指定最晚开始时间，配合 `--due` 和 `--why-urgent`。其他选项有`--dod`、`--signer "<谁>"`（由谁签收 `--dod` 项）、`--check "TEXT :: COMMAND"`、`--urgent`、`--important`、`--from M-n`、`--for <audience>`（谁读它的报告）、`--layer <task\|module\|system\|cross_org\|platform\|company>`、`--severity <class>` 与 `--severity-evidence "<事实>"`（高于阶梯最低级的等级必须给出事实）。`--why-urgent` 与 `--why-important` 保留 200 字符（从末尾截断）；更长的理由仍以截断后的形式存储，但命令会说明丢了多少字符。`--from-session` 用[过去的会话](sessions.zh-CN.md#转成任务)建任务。 |
 | `harness task list` | 按优先级列出任务 |
 | `harness task show` | 显示一个任务 |
 | `harness task card` | 一页需求卡：范围、验收项、决定、未决疑问、变更，以及还没人说清的内容 |
@@ -84,7 +84,7 @@ harness [-C <dir>] [--project <id>] <command> [<args>]
 | `harness task unblock` | 重新拿起被阻塞的任务（已有手头任务时排队） |
 | `harness task cancel` | 取消任务。像暂停一样是人的决定——但由 Agent 创建且从未开始的排队任务除外；分叉也例外：Agent 写明 `--why` 即可了结该分叉，让父任务得以关闭，理由会写进父任务的交接 |
 | `harness task due` | 设置或清除截止时间。把留到以后的事再往后推，要写 `--why` |
-| `harness task edit` | 修改标题、目标、紧急度、重要度、各自的理由（`--why-urgent`、`--why-important`，保留 200 字符，超长从末尾截断并由命令说明丢了多少）、损害状态（`--harm now\|possible\|none`）、读者（`--for <audience>`）、层级或 severity（`--severity <class> --severity-evidence "<事实>"`；`--severity none` 清除） |
+| `harness task edit` | 修改标题、目标、最晚开始时间（`--critical-at`）、紧急度、重要度、各自的理由（`--why-urgent`、`--why-important`，保留 200 字符，超长从末尾截断并由命令说明丢了多少）、损害状态（`--harm now\|possible\|none`）、读者（`--for <audience>`）、层级或 severity（`--severity <class> --severity-evidence "<事实>"`；`--severity none` 清除） |
 | `harness task order` | 把人自己定的顺序放上看板：依次写任务 id；`--from M-n` 写明是哪条消息（Agent 必须写），`--clear` 取消 |
 | `harness task depth` | 单个任务按 `light`、`full` 或 `deep` 验证，不受项目风险等级限制；`auto` 恢复。少验需要人的消息：`--from M-n` |
 | `harness task escalate` | 记录根因位于该任务层级之上（`--layer <above> --why "<the root cause>"`）；在任务提升到该层级或向该层 owner 发送请示之前不能关闭 |
@@ -284,6 +284,7 @@ harness [-C <dir>] [--project <id>] <command> [<args>]
 | `harness skill share` | 把 skill 传给其他机器上的工程师：`--to @名字`，`--task` 写一个用过它、已关闭的任务；由*人*决定（Agent 要加 `--from M-n`） |
 | `harness skill shared` | 你传出的 skill 装在了哪里 |
 | `harness skill withdraw` | 把传出的 skill 从所有装了它的机器收回 |
+| `harness team exchange` | 指定团队共用的 git 仓库，或不带参数时显示它；由负责人设置；由*人*运行 → [团队网络](team-network.zh-CN.md) |
 | `harness exchange join` | 加入用来和其他机器上的工程师互传的 git 仓库；`--as` 是你在那里的名字；由*人*决定（Agent 要加 `--from M-n`） → [传到另一台机器](concepts.zh-CN.md#传到另一台机器) |
 | `harness exchange sync` | 收进别人传来的，交出你要传的，并回报别人的内容在这里效果如何 |
 | `harness exchange list` | 仓库里有谁，各自上次同步是什么时候，在跑哪个版本 |

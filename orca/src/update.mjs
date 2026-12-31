@@ -1,17 +1,17 @@
-// Orca owns installation, provenance and permission review. An idle worker
-// can stop long before Orca quits, so deactivate() cannot be used as Quit.
+// Orca owns installation, provenance and permission review. Every check and
+// update runs only from an explicit click in Harness Tools: activation and
+// workspace switches never contact the network or run the Orca CLI.
 import { execFile } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { setTimeout as delay } from 'node:timers/promises'
 import { promisify } from 'node:util'
 
 const run = promisify(execFile)
-const stateKey = 'harness.pluginUpdate'
 const unavailable = 'Use Orca Settings → Plugins to update this installation.'
+const manualOnly = 'Automatic updates are off. Choose Check for updates or Update plugin in Harness Tools.'
 
 // Bind the CLI to the profile and plugin the worker was loaded from. A
 // source checkout or development worker must never update an installed copy.
@@ -69,75 +69,49 @@ async function offeredVersion(source) {
   return null
 }
 
-export function updates(storage, version, install = installation(import.meta.url),
-                        call = install && localOrca(install.profile), offered = offeredVersion) {
+export function updates(version, install = installation(import.meta.url),
+                        call = null, offered = offeredVersion) {
   let active
   async function perform(action) {
-    if (!install) return {message:unavailable, automatic:false}
-    const previous = await storage.get(stateKey)
-    const automatic = action === 'enable' || (action !== 'disable' && previous?.automatic !== false)
-    const reply = message => ({message, automatic})
-    const state = {automatic, version, runtime:previous?.runtime || null}
-    const save = () => storage.set(stateKey, {...state})
-    const report = async message => {
-      if (action === 'auto') await storage.set(stateKey, {...state, notice:message})
-      return reply(message)
-    }
-    if (action === 'disable' || action === 'enable') {
-      await save()
-      return reply(automatic ? 'Automatic updates enabled.' : 'Automatic updates off.')
-    }
-    if (action === 'auto' && !automatic) return reply('Automatic updates off.')
+    if (action !== 'check' && action !== 'update') return {message:manualOnly}
+    if (!install) return {message:unavailable}
     try {
-      // Orca wakes workspace subscribers before its local RPC socket is
-      // necessarily listening. Retry only this read, never the update.
-      let status
-      for (const ms of action === 'auto' ? [0,500,1000,2000,4000,8000] : [0]) {
-        if (ms) await delay(ms)
-        status = await call('status').catch(() => null)
-        if (status?.runtime?.reachable) break
-      }
-      if (!status) return reply(unavailable)
-      const runtime = status.runtime?.runtimeId
-      if (status.target?.kind !== 'local' || !status.runtime?.reachable || !runtime)
-        return reply(unavailable)
-      const changed = state.runtime && state.runtime !== runtime
-      state.runtime = runtime
-      if (action === 'auto') {
-        // Claim the new launch before Orca can replace this worker. A
-        // different version means another update has already satisfied it.
-        if (changed || previous?.version !== version || !previous?.runtime) await save()
-        if (!changed || previous.version !== version)
-          return reply('Updates are checked after Orca restarts.')
-      }
-      const list = await call('plugin', 'list')
+      // Only a click resolves the CLI; importing or activating the worker never
+      // probes for an installed `orca` binary.
+      const cli = call ?? localOrca(install.profile)
+      const status = await cli('status').catch(() => null)
+      if (!status) return {message:unavailable}
+      if (status.target?.kind !== 'local' || !status.runtime?.reachable || !status.runtime?.runtimeId)
+        return {message:unavailable}
+      const list = await cli('plugin', 'list')
       const plugin = list.plugins.find(p => p.pluginKey === install.key)
       if (!plugin || plugin.isDev || plugin.version !== version ||
-          plugin.source?.contentHash !== install.hash) return reply(unavailable)
+          plugin.source?.contentHash !== install.hash) return {message:unavailable}
       // Community releases can lag a direct installation. Compare only
       // stable versions for sources whose version is knowable before update.
       if (action === 'check' || ['local-path','catalog'].includes(plugin.source.kind)) {
         const next = await offered(plugin.source)
-        if (next === null) return reply('Orca follows your installed source. Choose Update plugin to sync it.')
+        if (next === null) return {message:'Orca follows your installed source. Choose Update plugin to sync it.'}
         if (!/^\d+\.\d+\.\d+$/.test(next)) throw Error('Invalid version')
         const order = next.localeCompare(version, 'en', {numeric:true})
-        if (order < 0) return reply('The source is older. Keeping this version.')
-        if (!order) return reply('Harness plugin is up to date.')
-        if (action === 'check') return reply('Version ' + next + ' available.')
+        if (order < 0) return {message:'The source is older. Keeping this version.'}
+        if (!order) return {message:'Harness plugin is up to date.'}
+        if (action === 'check') return {message:'Version ' + next + ' available.'}
       }
       active.installing = true
-      const result = await call('plugin', 'update', install.key)
+      const result = await cli('plugin', 'update', install.key)
       if (result.status === 'approval')
-        return report('Review the requested access in Orca Settings → Plugins. Current version kept.')
+        return {message:'Review the requested access in Orca Settings → Plugins. Current version kept.'}
       if (result.pluginKey !== install.key) throw Error('Unexpected result')
-      if (result.status === 'up-to-date') return reply('Harness plugin is up to date.')
-      if (result.status === 'updated') return reply('Updated to ' + result.version + '. Reopen Harness Tools.')
+      if (result.status === 'up-to-date') return {message:'Harness plugin is up to date.'}
+      if (result.status === 'updated') return {message:'Updated to ' + result.version + '. Reopen Harness Tools.'}
       throw Error('Unknown result')
     } catch {
-      return report('Could not check or update Harness. Check the plugin source and retry.')
+      return {message:'Could not check or update Harness. Check the plugin source and retry.'}
     }
   }
   return function request(action) {
+    if (action !== 'check' && action !== 'update') return Promise.resolve({message:manualOnly})
     if (active) {
       if (active.action === action) return active.promise
       const current = active

@@ -4310,11 +4310,16 @@ fn say_unleased(found: &[Unleased]) {
             ));
         }
         match tree.locked.as_deref() {
-            Some("") => notes.push("locked".to_string()),
+            Some("") => notes.push("locked, with no reason recorded".to_string()),
             Some(reason) => notes.push(format!("locked: {reason}")),
             None => {}
         }
         say(&format!("  {} ({})", tree.shown, notes.join("; ")));
+    }
+    if found.iter().any(|tree| tree.locked.is_some()) {
+        say(
+            "A lock keeps a worktree in place: `git worktree unlock <path>` releases it first. Once released, `harness lease add worktree <path>` puts it under a lease that `gc` can give back.",
+        );
     }
     say("Hold one with `harness lease add worktree <path>`, or remove it yourself with `git worktree remove <path>`.");
 }
@@ -6252,6 +6257,87 @@ mod command_tests {
         assert!(
             leases::all_leases(None, "").unwrap().len() == 1,
             "gc invented a lease for what it only looked at"
+        );
+    }
+
+    /// The issue is one gc output line: a leased worktree that contains a submodule was refused by git
+    /// ("working trees containing submodules cannot be moved or removed") and reported as KEPT. gc now
+    /// releases a leased clean worktree with a submodule, and a leased worktree carrying a bare git lock;
+    /// a leased worktree locked for a reason is KEPT with the reason and how to unlock it; a locked
+    /// worktree outside every lease is still only named, with its lock named.
+    #[test]
+    fn gc_releases_a_leased_submodule_worktree_and_a_leased_bare_locked_worktree() {
+        let mut sandbox = Sandbox::new("gates-gc-submodule-");
+        let project = sandbox.project();
+        let sub = sandbox.tree.path().join("sub");
+        testutil::repository(&sub);
+        fs::write(sub.join("f.txt"), "sub\n").unwrap();
+        testutil::git(&sub, &["git", "add", "f.txt"]);
+        testutil::git(&sub, &["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "file"]);
+        testutil::git(&sandbox.repo, &["git", "-c", "protocol.file.allow=always", "submodule", "add", "-q", sub.to_str().unwrap(), "mod"]);
+        testutil::git(&sandbox.repo, &["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "submodule"]);
+        let tree_with_sub = |sandbox: &Sandbox, name: &str| {
+            let tree = sandbox.tree.path().join(name);
+            testutil::git(&sandbox.repo, &["git", "worktree", "add", "-q", "-b", name, tree.to_str().unwrap()]);
+            testutil::git(&tree, &["git", "-c", "protocol.file.allow=always", "submodule", "update", "--init", "-q"]);
+            util::realpath(&tree)
+        };
+        let sub_tree = tree_with_sub(&sandbox, "with-sub");
+        leases::add(Some(&project), "worktree", sub_tree.to_str().unwrap(), "30d", "", "", "").unwrap();
+        let bare_lock = sandbox.sibling_worktree("bare-lock");
+        testutil::git(&sandbox.repo, &["git", "worktree", "lock", bare_lock.to_str().unwrap()]);
+        leases::add(Some(&project), "worktree", bare_lock.to_str().unwrap(), "30d", "", "", "").unwrap();
+        let out = sandbox.ok("gc", &["gc", "--release-all"]).out;
+        assert!(
+            out.lines().any(|line| line.starts_with("released worktree ")
+                && line.contains(sub_tree.to_str().unwrap())
+                && line.contains("worktree removed (")),
+            "gc did not release the leased worktree with an initialised submodule:\n{out}"
+        );
+        assert!(
+            out.lines().any(|line| line.starts_with("released worktree ")
+                && line.contains(bare_lock.to_str().unwrap())
+                && line.contains("worktree removed (")
+                && line.contains("a git lock that named no reason was released")),
+            "gc did not release the leased bare-locked worktree:\n{out}"
+        );
+        assert!(!sub_tree.exists() && !bare_lock.exists(), "a released worktree's directory remained");
+        let listed = util::git(&sandbox.repo, &["worktree", "list", "--porcelain"]).1;
+        assert!(!listed.contains("with-sub") && !listed.contains("bare-lock"), "git still lists a removed worktree:\n{listed}");
+        assert!(leases::all_leases(None, "").unwrap().is_empty(), "the released leases stayed on the books");
+
+        // A lease on a worktree locked with a reason: kept, the reason named, the directory and lock left.
+        let explained = sandbox.sibling_worktree("explained-lock");
+        testutil::git(&sandbox.repo, &["git", "worktree", "lock", "--reason", "kept for review", explained.to_str().unwrap()]);
+        leases::add(Some(&project), "worktree", explained.to_str().unwrap(), "30d", "", "", "").unwrap();
+        // And one nobody leased: only named, its lock and missing reason shown.
+        let foreign = sandbox.sibling_worktree("foreign-lock");
+        testutil::git(&sandbox.repo, &["git", "worktree", "lock", foreign.to_str().unwrap()]);
+        let out = sandbox.run("gc", &["gc", "--release-all"], &[]);
+        assert_eq!(out.code, EXIT_ERROR, "gc kept one: {}", out.out);
+        assert!(
+            out.out.lines().any(|line| line.starts_with("KEPT worktree ")
+                && line.contains(explained.to_str().unwrap())
+                && line.contains("it is locked: kept for review")
+                && line.contains("git worktree unlock")),
+            "gc did not keep the reason-locked leased worktree with the reason and the way out:\n{}",
+            out.out
+        );
+        assert!(
+            explained.is_dir() && util::git(&sandbox.repo, &["worktree", "list", "--porcelain"]).1.contains("locked kept for review"),
+            "the foreign lock or the worktree was touched"
+        );
+        assert!(
+            out.out.lines().any(|line| line.starts_with("  ") && line.contains(foreign.to_str().unwrap())
+                && line.contains("locked, with no reason recorded")),
+            "gc did not name the unleased bare-locked worktree:\n{}",
+            out.out
+        );
+        assert!(out.out.contains("A lock keeps a worktree in place: `git worktree unlock <path>`"), "{}", out.out);
+        let after = util::git(&sandbox.repo, &["worktree", "list", "--porcelain"]).1;
+        assert!(
+            foreign.is_dir() && after.lines().any(|line| line == "locked"),
+            "gc removed a worktree it does not hold:\n{after}"
         );
     }
 

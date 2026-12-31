@@ -5,6 +5,8 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- **含子模块或带无原因 git 锁的已租工作树，`harness gc` 现在也会归还。** <!-- cli fix gc-submodule-locked-worktrees -->
+  `git worktree remove` 会拒绝任何含已初始化子模块的工作树（干净的也一样），带锁的工作树同样会被拒绝，`gc` 把它们报成 KEPT，几乎腾不出空间。现在 harness 先按自己不变的标准证明不会丢东西——父仓库和每个已初始化子模块各自读取（无未提交改动、HEAD 被分支持有、没有 HEAD 和远程都不持有的本地分支或标签）——再以 `--force` 重试删除，强制建立在 harness 自己的证明上，而不是 git 的默认。子模块有未提交改动时工作树保留，并写明是哪个子模块、几处改动（`it has uncommitted changes in submodule mod (1 path)`），绝不强行删除。带原因的 git 锁会保留工作树，归还结果写明原因和 `git worktree unlock <path>` 解锁方式；没有记录原因的裸锁则在干净且已租的工作树上先释放再删除，并在归还结果里说明。没有租约的工作树仍然只点名，现在会显示锁及原因（Refs [#763](https://github.com/Danceiny/harness/issues/763)）。
 - 手工登记任务根工作树且未指定清理命令时，若工作树干净且远端跟踪分支或标签包含 HEAD，归还租约会保留目录供任务最后检查，含子模块也适用（#778）。
 - **`harness verify` 会说明跑了哪些分项及原因，并写明纯文档变更的验证路径（Refs [#668](https://github.com/Danceiny/harness/issues/668)）。** <!-- cli fix docs-only-verify -->
   声明了 `[[gates.part]]` 的项目，每次 `harness verify` 输出都会带上选择理由：运行了哪些部分及各自读取的变化文件、哪些部分沿用了之前的通过记录；或者说明为什么改跑整条门禁（当前检出尚无通过记录、新工作树、某个部分都不读取的路径、混合部分、按仍然生效的条款处理待确认契约变更，或显式 `--whole`）。存在待确认的契约变更时绝不按部分跳过检查，整条门禁会一直运行到人接受为止。`harness verify --part ID` 标为开发检查，永远不能抵扣 `harness done`。新建任务和会话简报会带纯文档提示（直接运行 `harness verify`，不要预编译所有目标，`make docs-check` 是开发检查）；AGENTS.md、CONTRIBUTING.md、docs/concepts.md 和 docs/cli.md 的中英文版都写明了这条路径。

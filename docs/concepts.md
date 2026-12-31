@@ -1152,7 +1152,16 @@ processes, containers and worktrees you registered whose time ran out or whose t
 process is gone, and the next hook of any session does the same. A container is removed with what was written
 inside it. A worktree stays while it has uncommitted changes, a commit no branch holds, or an open task or a process working in
 it; `harness lease list` says why, and it is tried again after an hour. A new file nobody has added counts as such a
-change, also where your git is set not to show those (`status.showUntrackedFiles = no`). **Content the repository told git to ignore does
+change, also where your git is set not to show those (`status.showUntrackedFiles = no`). **A worktree with submodules is
+given back too.** `git worktree remove` refuses any worktree that holds an initialised submodule, clean or not; after
+harness's own proof that nothing would be lost — the superproject's status, then each initialised submodule read on its
+own: no uncommitted change, a HEAD its branches hold, and no local branch or tag with a commit neither HEAD nor a remote
+holds, because a submodule's own admin directory goes with the worktree — the removal is repeated with `--force`. A dirty
+submodule holds the worktree and is named with what is uncommitted (`it has uncommitted changes in submodule mod (1
+path)`), never forced away. **A git lock is handled the same way.** A lock that records a reason was placed deliberately:
+the worktree stays, and the release names the reason and the way out (``it is locked: kept for review — release the
+lock with `git worktree unlock <path>`, then release the lease again``). A bare lock with no reason recorded is an unexplained
+leftover; on a leased worktree that is clean it is unlocked and removed, and the release says so. **Content the repository told git to ignore does
 not hold a worktree back, and goes with it**: a `target/`, a `node_modules/` or a `.env` that `.gitignore` names is
 removed along with the rest, and the release says how many such paths went (`worktree removed (2.0 KB, with 1 path git
 ignores)`). That is a decision, not an oversight. Holding a worktree back for ignored content would free nothing on any
@@ -1189,9 +1198,12 @@ The `leases` item keeps a task open while it still holds something you registere
 than a favour.
 
 **What no lease covers.** `harness gc` also reads the worktree list of the checkout it stands in and names every
-worktree outside every lease — what it holds, and, when its directory is gone, that `git worktree prune` clears the
-record. It names them and stops: a worktree harness did not register may be another session's checkout, or the one you
-are in. Everything else nobody leased — a process, a container, a scratch tree — it still cannot see, and says so.
+worktree outside every lease — what it holds, when it is locked and why (a lock with a reason is shown as
+`locked: <reason>`; a bare lock as `locked, with no reason recorded`), and, when its directory is gone, that
+`git worktree prune` clears the record. It names them and stops: a worktree harness did not register may be another
+session's checkout, or the one you are in, and a lock on one is somebody's decision. Release the lock
+(`git worktree unlock <path>`) and register the worktree with `harness lease add worktree <path>` to let `gc` give it
+back. Everything else nobody leased — a process, a container, a scratch tree — it still cannot see, and says so.
 
 A lease belongs to the task, the checkout (`root`) and — with `--env` — the environment it serves. A dev
 server on `:8080` in `dev` and one on `:8080` in `staging` are two leases, not one; a browser profile

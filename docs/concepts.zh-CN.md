@@ -673,7 +673,7 @@ harness gc                                  # everything expired or orphaned, pl
 
 所以会话的命令发现你自己建的工作树或容器已经在那里时，它们仍然是你的。在 Claude Code 里，命令等你批准时你做的也算你的，只有批准前的最后三秒除外；其他工具不说明等了多久，等待的时间会算进命令的运行期间。命令运行期间你或另一个会话做的，和命令自己做的看起来一样，会算成它的。有两种情况能看出不是它做的：git 说没有建成工作树（`fatal: …`），或者 Claude Code 说命令失败了。
 
-**会话结束时归还。** hook 在后台启动 `harness gc --auto`，同时处理你登记的、已到期或任务已关闭的进程、容器和工作树。会话崩溃时它的 Agent 进程已经不在，之后任何会话的下一次 hook 都会补上。容器会连同写在里面的数据一起删除。工作树有未提交的改动、有不在任何分支上的提交，或有未关闭的任务或进程在里面工作时会保留，`harness lease list` 写明原因，一小时后再试。还没 `git add` 的新文件也算未提交的改动，哪怕你的 git 设置成不显示它们（`status.showUntrackedFiles = no`）。**仓库让 git 忽略的内容不会拦住工作树，会随它一起删除**：`.gitignore` 点名的 `target/`、`node_modules/` 或 `.env` 都随其余部分一起删除，归还时会说明有多少条这样的路径一并没了（`worktree removed (2.0 KB, with 1 path git ignores)`）。这是有意的决定，不是疏漏。若让被忽略的内容拦住工作树，任何构建过的检出都再也回收不到任何东西；而仅从被忽略路径的形态上，也分不出陈旧的构建目录和手写的 `.env`——所以 harness 听你自己的 `.gitignore`，不去猜，但会说明删掉了什么。想保留的被忽略内容，就提交它、把它挪出工作树，或者给这个工作树单独登记一条租约。在这之前手动运行 `harness gc --auto`，会列出还留着什么、为什么、何时再试。路径以及带 `--cleanup` 命令的租约仍要等 `harness gc`。想让某样东西在会话结束后继续存在，就自己登记：`harness lease add process <pid> --ttl 3d`。`[resources] auto_reclaim = false` 关闭自动归还。
+**会话结束时归还。** hook 在后台启动 `harness gc --auto`，同时处理你登记的、已到期或任务已关闭的进程、容器和工作树。会话崩溃时它的 Agent 进程已经不在，之后任何会话的下一次 hook 都会补上。容器会连同写在里面的数据一起删除。工作树有未提交的改动、有不在任何分支上的提交，或有未关闭的任务或进程在里面工作时会保留，`harness lease list` 写明原因，一小时后再试。还没 `git add` 的新文件也算未提交的改动，哪怕你的 git 设置成不显示它们（`status.showUntrackedFiles = no`）。**含子模块的工作树也会归还。** `git worktree remove` 会拒绝任何含已初始化子模块的工作树，干净的也不例外；harness 自己先证明不会丢东西（父仓库的状态，加上逐个读取已初始化的子模块：没有未提交改动，HEAD 被某个分支或标签持有，并且没有 HEAD 和远程都不持有的本地分支或标签——因为子模块自己的管理目录会随工作树一起消失），然后把删除重试一次并加 `--force`。子模块有未提交改动时工作树保留并写明是哪个子模块、几处改动（`it has uncommitted changes in submodule mod (1 path)`），绝不强行删掉。**git 锁按同样原则处理。** 带原因的锁是有意加上的：工作树保留，归还结果写明原因和解锁方式（``it is locked: kept for review — release the lock with `git worktree unlock <path>`, then release the lease again``）。没有记录原因的裸锁是来历不明的遗留；对于有租约且干净的工作树，会先解锁再删除，并在归还结果里说明。**仓库让 git 忽略的内容不会拦住工作树，会随它一起删除**：`.gitignore` 点名的 `target/`、`node_modules/` 或 `.env` 都随其余部分一起删除，归还时会说明有多少条这样的路径一并没了（`worktree removed (2.0 KB, with 1 path git ignores)`）。这是有意的决定，不是疏漏。若让被忽略的内容拦住工作树，任何构建过的检出都再也回收不到任何东西；而仅从被忽略路径的形态上，也分不出陈旧的构建目录和手写的 `.env`——所以 harness 听你自己的 `.gitignore`，不去猜，但会说明删掉了什么。想保留的被忽略内容，就提交它、把它挪出工作树，或者给这个工作树单独登记一条租约。在这之前手动运行 `harness gc --auto`，会列出还留着什么、为什么、何时再试。路径以及带 `--cleanup` 命令的租约仍要等 `harness gc`。想让某样东西在会话结束后继续存在，就自己登记：`harness lease add process <pid> --ttl 3d`。`[resources] auto_reclaim = false` 关闭自动归还。
 
 把进程和会话联系起来的是环境变量，目前只有 Claude Code 会把它传给自己运行的命令。在其他工具里什么也找不到，仍要用 `harness lease add`。macOS 会隐藏系统自带程序的环境变量。以上都是在 Linux 上用替身代替 Agent 工具运行的，还没有在真实会话里跑过。
 
@@ -686,7 +686,7 @@ harness gc                                  # everything expired or orphaned, pl
 
 `leases` 项在任务仍持有你登记的东西时让任务保持打开，所以清理是完成的一部分，而不是人情。
 
-**没有租约覆盖的东西。** `harness gc` 还会读自己所站检出的工作树清单，点名每一个在所有租约之外的工作树——它占了多少，以及目录已经不在时说明 `git worktree prune` 能清掉那条记录。只点名，到此为止：harness 没有登记过的工作树，可能是另一个会话的检出，也可能就是你正待着的那个。其它没有人登记的东西——进程、容器、临时目录——它仍然看不见，并且照直这么说。
+**没有租约覆盖的东西。** `harness gc` 还会读自己所站检出的工作树清单，点名每一个在所有租约之外的工作树——它占了多少，有没有被锁以及锁的原因（带原因的锁显示为 `locked: <reason>`，无原因的裸锁显示为 `locked, with no reason recorded`），以及目录已经不在时说明 `git worktree prune` 能清掉那条记录。只点名，到此为止：harness 没有登记过的工作树，可能是另一个会话的检出，也可能就是你正待着的那个，锁也是别人的决定。要让它被 `gc` 归还，先解锁（`git worktree unlock <path>`），再用 `harness lease add worktree <path>` 登记租约。其它没有人登记的东西——进程、容器、临时目录——它仍然看不见，并且照直这么说。
 
 租约属于任务、检出（`root`），以及用 `--env` 记录的环境。`dev` 里占 `:8080` 的开发服务器和 `staging` 里的
 `:8080` 是两条租约，不是一条；浏览器 profile 目录的路径里带着任务与环境，因此 Cookie 不会在两者之间共享：

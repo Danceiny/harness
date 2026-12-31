@@ -12835,6 +12835,148 @@ verify = "test -s a && test -s b"
     }
 
     #[test]
+    fn a_docs_only_change_after_a_trusted_pass_runs_only_the_docs_part_and_says_why() {
+        let (_home, root, log) = sandbox_of_parts("tasks-parts-docs-only-");
+        // Nothing remembered yet: a fresh home has no receipts, so the whole gate runs once.
+        let first = run_verify(&root, None, false).unwrap();
+        assert_eq!(first.status, "pass", "{}", first.detail);
+        assert!(first.detail.contains("no part has passed in this checkout yet"), "{}", first.detail);
+        assert_eq!(std::fs::read_to_string(&log).unwrap().trim(), "whole");
+        // A whole pass with nothing changed is reported as such, and names no part as the reason.
+        let second = run_verify(&root, None, false).unwrap();
+        assert!(second.detail.starts_with("cached"), "{}", second.detail);
+        assert!(second.detail.contains("the whole gate passed on this tree"), "{}", second.detail);
+        // A docs-only change now runs only the docs part, and says which file and why the other stands.
+        std::fs::write(root.join("docs/a.md"), "b\n").unwrap();
+        let _ = std::fs::remove_file(&log);
+        let docs = run_verify(&root, None, false).unwrap();
+        assert_eq!(docs.status, "pass", "{}", docs.detail);
+        assert_eq!(std::fs::read_to_string(&log).unwrap().trim(), "docs");
+        assert!(docs.detail.contains("ran docs; unchanged since they passed: code"), "{}", docs.detail);
+        assert!(
+            docs.detail.contains("because part docs reads docs/a.md, which changed"),
+            "{}",
+            docs.detail
+        );
+        assert!(
+            docs.detail.contains("part code reads none of the changed files, so its pass stands"),
+            "{}",
+            docs.detail
+        );
+    }
+
+    #[test]
+    fn a_fresh_worktree_with_a_docs_change_says_no_part_has_passed_there_yet() {
+        let (_home, root, log) = sandbox_of_parts("tasks-parts-fresh-worktree-");
+        // One whole pass in the home checkout: its receipts are that checkout's own.
+        assert_eq!(verified(&root, &log, false), pair("pass", "whole"));
+        let wt = linked_worktree(&root, "parts-wt");
+        std::fs::write(wt.join("docs/a.md"), "changed in the worktree\n").unwrap();
+        let _ = std::fs::remove_file(&log);
+        let outcome = run_verify(&wt, None, false).unwrap();
+        assert_eq!(outcome.status, "pass", "{}", outcome.detail);
+        assert_eq!(std::fs::read_to_string(&log).unwrap().trim(), "whole");
+        assert!(
+            outcome.detail.contains("because no part has passed in this checkout yet (a fresh worktree starts with no receipts)"),
+            "{}",
+            outcome.detail
+        );
+        // The second pass in the worktree is a receipt of its own: the docs-only change stays scoped.
+        std::fs::write(wt.join("docs/a.md"), "changed again\n").unwrap();
+        let _ = std::fs::remove_file(&log);
+        let scoped = run_verify(&wt, None, false).unwrap();
+        assert_eq!(std::fs::read_to_string(&log).unwrap().trim(), "docs", "{}", scoped.detail);
+    }
+
+    #[test]
+    fn a_pending_contract_change_runs_the_whole_gate_and_names_the_reason() {
+        let (_home, root, log) = sandbox_of_parts("tasks-parts-pending-");
+        // The human accepted the file as it stood (first sight records it).
+        let _ = contract::review(&Project::new(&root), "", "test").unwrap();
+        assert_eq!(verified(&root, &log, false), pair("pass", "whole"));
+        std::fs::write(root.join("docs/a.md"), "b\n").unwrap();
+        assert_eq!(verified(&root, &log, false), pair("pass", "docs"));
+        // Narrow the docs part's `reads`: a weakening the human has not accepted yet. No part is
+        // skipped under terms nobody agreed to, and the receipt of the accepted terms is not reused.
+        let file = root.join(".harness/project.toml");
+        let text = std::fs::read_to_string(&file).unwrap();
+        std::fs::write(&file, text.replace("reads = [\"docs/**\"]", "reads = [\"docs/a.md\"]")).unwrap();
+        commit(&root);
+        std::fs::write(root.join("docs/a.md"), "c\n").unwrap();
+        let _ = std::fs::remove_file(&log);
+        let outcome = run_verify(&root, None, false).unwrap();
+        assert_eq!(outcome.status, "pass", "{}", outcome.detail);
+        assert_eq!(std::fs::read_to_string(&log).unwrap().trim(), "whole");
+        assert!(
+            outcome.detail.contains("because the contract change is not accepted yet"),
+            "{}",
+            outcome.detail
+        );
+        // Taking the change back restores the accepted terms: the next docs-only change is scoped.
+        std::fs::write(&file, &text).unwrap();
+        commit(&root);
+        std::fs::write(root.join("docs/a.md"), "d\n").unwrap();
+        let _ = std::fs::remove_file(&log);
+        let back = run_verify(&root, None, false).unwrap();
+        assert_eq!(std::fs::read_to_string(&log).unwrap().trim(), "docs", "{}", back.detail);
+    }
+
+    #[test]
+    fn mixed_unknown_and_explicit_whole_changes_still_run_the_whole_gate_and_say_why() {
+        let (_home, root, log) = sandbox_of_parts("tasks-parts-whole-reasons-");
+        assert_eq!(verified(&root, &log, false), pair("pass", "whole"));
+        // Mixed: docs and code both read a changed file.
+        std::fs::write(root.join("docs/a.md"), "b\n").unwrap();
+        std::fs::write(root.join("app.txt"), "changed\n").unwrap();
+        let _ = std::fs::remove_file(&log);
+        let mixed = run_verify(&root, None, false).unwrap();
+        assert_eq!(std::fs::read_to_string(&log).unwrap().trim(), "whole");
+        assert!(
+            mixed.detail.contains("because the change touches every part (docs, code)"),
+            "{}",
+            mixed.detail
+        );
+        // A path no part reads: it could matter to any part.
+        std::fs::write(root.join("NOTES"), "changed\n").unwrap();
+        let _ = std::fs::remove_file(&log);
+        let unknown = run_verify(&root, None, false).unwrap();
+        assert_eq!(std::fs::read_to_string(&log).unwrap().trim(), "whole");
+        assert!(
+            unknown.detail.contains("because no part reads NOTES (an unknown path reaches every part)"),
+            "{}",
+            unknown.detail
+        );
+        // Explicit --whole with a docs-only diff: the flag is the reason.
+        std::fs::write(root.join("docs/a.md"), "c\n").unwrap();
+        let _ = std::fs::remove_file(&log);
+        let whole = run_verify(&root, None, true).unwrap();
+        assert_eq!(std::fs::read_to_string(&log).unwrap().trim(), "whole");
+        assert!(
+            whole.detail.contains("because the whole gate was asked for (`--whole`)"),
+            "{}",
+            whole.detail
+        );
+        // A fresh edit after the whole pass scopes again to the part that reads it.
+        std::fs::write(root.join("docs/a.md"), "d\n").unwrap();
+        let _ = std::fs::remove_file(&log);
+        let scoped = run_verify(&root, None, false).unwrap();
+        assert_eq!(std::fs::read_to_string(&log).unwrap().trim(), "docs", "{}", scoped.detail);
+    }
+
+    #[test]
+    fn part_checks_are_named_development_checks_not_verification_receipts() {
+        let (_home, root, _log) = sandbox_of_parts("tasks-parts-development-");
+        let outcome = check_part(&root, None, "docs").unwrap();
+        assert_eq!(outcome.status, "pass", "{}", outcome.detail);
+        assert!(outcome.id.starts_with("development:"), "{}", outcome.id);
+        assert!(
+            outcome.detail.contains("part docs only (development check, not a verification receipt; `harness verify` is what counts for done)"),
+            "{}",
+            outcome.detail
+        );
+    }
+
+    #[test]
     fn prove_exact_argv_supplies_verify_and_done_but_a_wrapper_does_not() {
         let (_home, root) = sandbox("prove-argv-");
         let project = Project::new(&root);

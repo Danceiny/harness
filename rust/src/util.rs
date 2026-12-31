@@ -560,6 +560,14 @@ fn note_write(path: &Path) {
 
 /// Write ``text`` so that ``path`` is either the old content or the new one, whatever happens in between.
 pub fn atomic_write(path: &Path, text: &str, mode: u32) -> Result<()> {
+    atomic_replace(path, text, mode)?;
+    note_write(path);
+    Ok(())
+}
+
+/// For machine diagnostics outside engineer homes. Does not resolve an engineer
+/// or mark a business write when a hook merely contributes statistics.
+pub(crate) fn atomic_replace(path: &Path, text: &str, mode: u32) -> Result<()> {
     let parent = match path.parent() {
         Some(parent) if !parent.as_os_str().is_empty() => parent.to_path_buf(),
         _ => PathBuf::from("."),
@@ -592,7 +600,6 @@ pub fn atomic_write(path: &Path, text: &str, mode: u32) -> Result<()> {
         let _ = fs::remove_file(&temp);
         return Err(HarnessError::new(format!("{}: {}", path.display(), error)));
     }
-    note_write(path);
     Ok(())
 }
 
@@ -2284,6 +2291,9 @@ mod tests {
 
     #[test]
     fn a_child_is_not_waited_for_past_the_deadline_and_the_hook_is_told_it_ran_out_of_time() {
+        // Other tests replace PATH with a directory containing only their own stand-ins.
+        // Take the lock before the clock: waiting for it is not the deadline under test.
+        let _env = Env::set(&[("PATH", "/usr/bin:/bin")]);
         let _clock = crate::deadline::start(Duration::from_secs(1));
         let started = std::time::Instant::now();
         let captured = capture_raw(
@@ -2300,6 +2310,8 @@ mod tests {
 
     #[test]
     fn a_wait_that_ends_by_a_limit_of_its_own_is_not_a_hook_that_ran_out_of_time() {
+        // Other tests replace PATH with a directory containing only their own stand-ins.
+        let _env = Env::set(&[("PATH", "/usr/bin:/bin")]);
         let _clock = crate::deadline::start(Duration::from_secs(600));
         let captured = capture_raw(
             &strings(&["sh", "-c", "exec sleep 30"]),
@@ -2313,6 +2325,9 @@ mod tests {
 
     #[test]
     fn nothing_is_started_once_the_deadline_has_passed() {
+        // Other tests replace PATH with a directory containing only their own stand-ins.
+        // Take the lock before the clock: waiting for it is not the deadline under test.
+        let _env = Env::set(&[("PATH", "/usr/bin:/bin")]);
         let _clock = crate::deadline::start(Duration::from_millis(1));
         std::thread::sleep(Duration::from_millis(50));
         let captured = capture_raw(

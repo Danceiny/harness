@@ -144,3 +144,23 @@ Memory: host pressure was sampled every 0.5 s (macOS `vm_stat` + `memory_pressur
 Disk: per-tree logical `st_size` bytes, allocated `st_blocks` bytes, file counts and the whole-filesystem free-space change were recorded (mount points skipped; LayerFS store measured as its own tree). On Linux the whole-filesystem free-space change was 374.0-374.5 MB for Git, 227.2-228.1 MB for LayerFS prepared and 50.0-50.7 MB for LayerFS source; on Mac the shared host's free space moved by 49 MB to 406 MB across rounds because of other writers. `physical_attribution` is **unknown** on both hosts: the free-space change includes co-tenant writers and shared extents (APFS clones, LayerFS shared objects, page cache) have no single owner, so per-tree logical sizes are listed separately and are not summed into a saving claim.
 
 Limitations: two rounds per pair (below the five-sample median threshold); the exported frontend is small (about 1.4 MB of source, 577 packages) and does not extrapolate to larger projects; the Mac host was busy with other compilations and agent sessions; per-command timeouts stayed at 300 s; Linux host mounts required the released `layerfs-daemon` under `<root>/bundle/linux-x86_64/`; daemon crash, reboot and lease renewal remain untested. Node major versions were 26 on Mac and 22 on Linux; compare within each platform only. Paired runs, raw rows and reports: [Mac paired](../experiments/layerfs-frontend/mac-paired.json), [Linux paired](../experiments/layerfs-frontend/linux-paired.json) and the `paired.py --seed 5334` command in [the experiment README](../experiments/layerfs-frontend/README.md).
+
+### 2026-12-31 P0-C backend exit, lost contact and lease renewal
+
+`experiments/layerfs-frontend/crash.py` closes the two R04–R07 gaps on real LayerFS 2.0.1 host mounts: ownership checks while the backend exits or stops answering, refused writes and cleanup, an explicit list of unrecoverable writes, and lease renewal across sibling tasks. Each run creates three workspace branches (T-1 to T-3), ownership records and a lease book outside the mount in one private disposable root, SIGSTOPs the backend daemon (the mount stays listed, nothing answers) and then SIGKILLs it (the process exits), then recovers each workspace from its last confirmed durable Commit and rechecks.
+
+| Check | Mac | Linux |
+| --- | --- | --- |
+| Outside-mount ownership record cross-checked against mount table, backend workspace list and branch head | 3/3 confirmed | 3/3 confirmed |
+| Mount probes (separate child process, 2 s timeout, killed and reaped at timeout) | 5 blocked and killed while lost; 2 blocked and killed after exit | 3 blocked and killed while lost; 2 immediate `ENOTCONN` after exit |
+| Ownership verdict while lost / after exit | unknown | unknown |
+| Writes and cleanup while lost / after exit | refused, workspace kept | refused, workspace kept |
+| Durable commits read from the Store while lost / after exit | 3/3 readable | 3/3 readable |
+| Lease renewal (extended 20 s after half-life) | sibling leases and content unchanged | sibling leases and content unchanged |
+| Expired clean lease / expired dirty lease | released and unmounted / kept with reason | released and unmounted / kept with reason |
+| Uncommitted tails after recovery | listed unrecoverable (one each on b1 and b2) | listed unrecoverable (one each on b1 and b2) |
+| Releasing another task's lease | refused (task mismatch) | refused (task mismatch) |
+
+Both hosts confirmed that writes and cleanup stop when ownership cannot be confirmed and the workspace is kept and reported; unrecoverable uncommitted writes are listed by relative path, never silently dropped; sibling isolation holds during renewal; expired unrenewed leases follow the protocol (clean released, dirty kept and reported); mount probes always run in a separate process with a timeout and no fault path scans a mount point recursively (the driver itself does not stat or realpath a mount point, so it cannot block on a hung FUSE/NFS mount). Platform difference: after backend process exit the Mac NFS mount makes path probes block until killed at 2 s, while Linux FUSE returns `ENOTCONN` at once, so probe timings do not compare across platforms.
+
+Limits: one run per host with three disposable workspaces; no real frontend build and no real agent; the lease book is the experiment equivalent of `rust/src/leases.rs` (the product's `harness lease` is unchanged), so this establishes the protocol rules, not a product integration; host mounts only, without Sandboxes, reboot or a shared multi-host Store. Sanitized records: [Mac](../experiments/layerfs-frontend/mac-crash.json) and [Linux](../experiments/layerfs-frontend/linux-crash.json).

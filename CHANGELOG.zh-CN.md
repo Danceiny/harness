@@ -7,6 +7,21 @@
 ## [Unreleased]
 - **`harness schedule` 为同一工程师的多个项目列出按任务编号去重的统一清单：每个等待任务写明原因，损坏记录单独报错（Refs [#706](https://github.com/Danceiny/harness/issues/706)）。** <!-- cli feature unified-task-list -->
   预览对当前工程师跨项目的全部任务按编号去重：`ready` 列出可以开始的任务，`waiting` 列出其余任务并写明 `reasons`（人工保留、`paused`、受阻及所需事项和请示、未满足的依赖、项目根目录缺失或为空）。暂停的任务绝不会进入 `ready`。读取失败、状态未知或记录编号与目录不符的记录逐条报在 `gaps` 里，不作为任务列出；`harness govern scan` 与 `harness govern overview` 报出相同的缺口。只读取当前工程师自己的目录，同一台机器上其他工程师的任务不会出现。`cargo test --test unified_task_list` 用真实二进制在临时 home 里验证。
+- **命令族和金字塔追问新增可选汇总统计。** <!-- cli feature aggregate-telemetry -->
+  个人安装默认关闭。可查看[本地统计](docs/telemetry.zh-CN.md)或接入企业内部服务。官方采集保持关闭。
+- **截止时间测试只在串行锁拿着真实 `PATH` 时才拉起子进程。** <!-- cli fix deadline-test-path -->
+  另一个单元测试可能把 `PATH` 换成没有 `sh` 的目录，门禁就会因为子进程没能启动而失败。
+- **队友加入共用的 git 仓库后会通知其他人。** <!-- cli fix exchange-join-notice -->
+  打开推送跟随后，成员第一次出现就会同步，不必先手动同步也能把内容发给 `@名字`。
+- **`harness exchange join` 接受这台机器已有的工程师 id。** <!-- cli fix exchange-join-long-id -->
+  默认 id 长过交换用的名字时会缩短并保持可区分，加入时改为征求本人同意，而不再拒绝这个名字。
+- **计划现在带有格式版本；旧计划和旧任务无需迁移即可读取，未知格式会点名拒绝而不是误读（Refs [#611](https://github.com/Danceiny/harness/issues/611)）。** <!-- cli feature plan-format-migration -->
+  `PLAN.md` 的进度尾注和任务的 `plan` 索引都记录格式 v1。0.2.18–0.2.20 写的计划（尾注无版本、索引无 `format`）按 v0 读取并在下一次保存时升级，同时保留 `.PLAN.previous`。v2 或不认识的标记会被点名拒绝且不覆盖文件；写断的尾注仍是可用 `--recover` 修复的 `conflict`。正式计划出现前的旧任务照常加载，只有显式保存才登记。旧复核回执不复用（判 `invalid`），没有当前格式标记的旧 `revise` 也不算当前结论。任务包按 v0 导入并改写为 v1。
+- **纠正和接手现在在 Codex 与 Claude Code 之间双向回放（Refs [#611](https://github.com/Danceiny/harness/issues/611)）。** <!-- cli feature plan-cross-host-replay -->
+  两个宿主各自用新会话面对同一工程师主目录和检出：一个宿主保存或复核的计划、按任务归类的人类 `change`/`decision` 纠正、checkpoint、写断的 `.PLAN`、缺失的复核证据记录或缺失的起草证据，另一宿主的钩子都能看到并在修复、重新复核前拒绝。归类后的纠正缺少脱敏 `--note` 时，复核一律拒绝。
+- **规划实验缺少真实留出集观察时报证据不足且不 rollout（Refs [#611](https://github.com/Danceiny/harness/issues/611)）。** <!-- cli feature plan-heldout-no-rollout -->
+  `experiments/plan-quality/evaluate.py` 只把声明 `provenance: "live"` 的索引算作证据；fixture、synthetic、未声明来源的索引、缺行或缺少有效的 Grok Build 参照都会让宿主报 `insufficient` 并列出原因，校准恒报 `calibration`，`expand` 需要两个宿主都通过真实运行。README 增加留出集检查清单和明确结论：无留出集运行，不依据 fixture 做 rollout。
+- 离线工作区回放计入准备成本、复核目标依赖，并在断连后保留未知状态 ([#539](https://github.com/Danceiny/harness/issues/539)). <!-- test workspace-route-cost -->
 - **团队负责人可以指定成员共用的 git 仓库。** <!-- cli feature team-exchange -->
   `harness team exchange <repository>` 把地址写进签名名单。成员在加入团队、收到名单，或不带邀请码的 `harness team join`
   修复配置时，以自己的团队名加入，并打开推送后的自动同步。已经加入另一个仓库的成员留在原处。git 权限失败时团队网络保持可用，
@@ -16,6 +31,8 @@
   `experiments/rec-05/results/baseline.json` 列出 `policy.json` 以及 `fixtures/`、`scenarios/`、`results/` 下的每个文件及其 SHA-256。常规回放在运行前后比对路径与内容，任何被改写、添加、删除或改名的文件——包括回放运行期间发生的写入——都会失败并点名该路径；会重写整份录制结果的 `--write` 已移除。`python3 -B replay.py --update SAMPLE` 恰好命名一个夹具或场景，只重写该样例在 `results/replay.json` 里的条目和它改动到的摘要；未知样例、所选之外有文件改动、所选样例的期望不成立、其他样例的录制已过期，或两个 `--update` 参数，都会被拒绝且什么也不写。新增 19 个测试（共 82 个）守住干净通过、故意改写、添加、删除与改名、旧参数，以及更新只动命名样例；golden 语料已在 `rust/tests/support/baseline.rs` 执行同样的规则（`HARNESS_GOLDEN_ACCEPT=<case id>`）。
 - 回放项目与主机预算、服务租约和临时存储实际释放量 ([#538](https://github.com/Danceiny/harness/issues/538)). <!-- test workspace-budget-replay -->
 - **可向获授权的同事请示，解决后自动续办原任务（[#762](https://github.com/Danceiny/harness/issues/762)）。** 按成员和项目开启自动接手。CLI 监听服务核对已解决答复，在隔离工作树验证后继续原任务。 <!-- cli feature team-assist-resume -->
+- **暂停的任务不再把它的会话退回去做已被叫停的待办清单（修复 [#494](https://github.com/Danceiny/harness/issues/494)）。** <!-- cli fix paused-task-todo-exemption -->
+  `harness task pause`（或归类为 `--kind stop` 的收件箱消息）会清掉焦点和任务的会话认领，停止闸门于是看不到任务，对以 `TODO` 清单结尾的回复照样拒停。被人搁置的暂停现在把「从哪个会话手里拿走」记进 `paused_session`（运行暂停命令的会话；人从没有会话的终端暂停时，则是原本认领该任务的会话），无认领任务被人从终端暂停时由本轮开始于该任务的会话认领。待办与交接挑战把该暂停任务当作暂停处理，放行这个会话；别的会话停止仍被挑战，暂停任务不会被当作手头任务或队列候选，没有搁置的暂停（焦点移走）也不豁免任何检查。
 - **首次运行 `harness init --id` 减少了不必要的 Git 启动。** <!-- cli fix init-git-starts -->
   在没有历史会话、包清单和项目关联线索的普通仓库中，初始化无需启动 Git 进程。无法确认工作区身份时仍会拒绝写入。启用 Endpoint Security 扩展的 Mac 默认最多并行运行 8 组测试，减少进程启动排队。显式并发设置仍然优先。
 - 前端实验可在干净的 Git 工作树之间复用已核验的离线构建，并从每次命中追溯原始执行 ([#537](https://github.com/Danceiny/harness/issues/537)). <!-- test frontend-worktree-reuse -->
@@ -128,6 +145,8 @@
 - **同一检出里的任务按所属会话检查消息和审批。** 建任务时已有的未跟踪文件保持原样时不再单独触发构建。编辑或暂存这些文件后恢复检查。
 
 - **查看审批列表或主动打开简报时核对 GitHub 合并状态。** 外部已合并的请求退出待批列表，保留核对记录，不记为人工授权。查询失败时仍待批。
+
+- **LayerFS 实验补齐后端进程退出/失联时的归属核对、清理拒绝、不可恢复内容清单与租约续期（Refs [#536](https://github.com/Danceiny/harness/issues/536)）。** `experiments/layerfs-frontend/crash.py` 在真实 LayerFS 2.0.1 宿主机挂载上对守护进程分别 SIGSTOP（挂载仍在、无响应）与 SIGKILL（进程退出）后验证：挂载外记录的归属经挂载表、后端工作区列表与分支头交叉核对，确认不了归属就拒绝写入与清理并保留现场；持久提交仍可从 Store 读回；未提交的尾写按相对路径列入不可恢复清单，不静默丢失；挂载路径探测一律走独立子进程加超时隔离，故障路径不递归扫描挂载点。租约账本（`harness lease` 的实验等价物）在过半后续期并验证兄弟任务租约与内容不受影响，过期干净租约释放卸载、过期脏租约保留并记录原因。Mac 与 Linux 各跑一次，脱敏记录见 `mac-crash.json` 与 `linux-crash.json`；产品内 `harness lease` 未改动，不声称产品集成或性能收益。
 
 ## [0.2.20] - 2026-12-30
 - **用 `harness doctor --features` 核对功能开关（Refs #692）。**

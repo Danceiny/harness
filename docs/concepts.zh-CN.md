@@ -658,6 +658,10 @@ harness gc --task T-20260301-load-test      # stop and remove what that task hol
 harness gc                                  # everything expired or orphaned, plus evidence past retention
 ```
 
+**归还任务自己的工作树。** 如果手工登记了未结束任务的根工作树，且未指定清理命令，结束任务前可运行 `harness lease release <id>`。
+工作树干净且有远端跟踪分支或标签包含 HEAD 时，只解除租约，保留目录供任务最后检查，含子模块也一样。之后再单独退役该工作树。
+额外工作树仍由 Git 正常删除，Git 拒绝删除时保留租约。
+
 **hook 只登记能证明归属的东西。** 每条命令返回后，以及每个回合结束时，harness 会把会话留下的东西登记到手头任务名下，并在命令返回后告诉 Agent：
 
 - 进程：环境里带有本会话的 `HARNESS_SESSION`，并且仍在 Agent 之下运行，或由它的 shell 留下。自行转为守护进程的（构建服务、`tmux`）可能还在为别人服务，`harness lease list` 把它列为未知（`unknown`），harness 不去动它；

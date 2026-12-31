@@ -7,6 +7,7 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- Releasing a clean, remote-tracked or tagged task root registered by hand without a cleanup command keeps the checkout for final checks, including with submodules (#778).
 - **The team owner can name the git repository members share.** <!-- cli feature team-exchange -->
   `harness team exchange <repository>` writes the address on the signed roster. Members join it as their team name when
   they join the team, when the roster arrives, or when `harness team join` repairs the setup, with following of a push

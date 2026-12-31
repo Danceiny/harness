@@ -18,7 +18,7 @@ curl -fsSL https://raw.githubusercontent.com/Danceiny/harness/main/install.sh | 
 <details>
 <summary>Installer options, source builds and the Claude Code plugin</summary>
 
-The installer downloads and verifies the release for your machine (Apple Silicon or Intel Mac,
+The installer downloads and verifies the release for your machine (Apple Silicon Mac,
 x86_64 or arm64 Linux), links `~/.local/bin/harness`, creates an engineer home, configures detected
 agent tools and runs `harness doctor`.
 

@@ -144,7 +144,7 @@ golden 用例 ─► Rust 二进制    ─┐
   - 进程、信号、终端：`core/async/process`（实验性，需 `allow-experimental-packages`）有带超时取消处理器的 `run`/`spawn`/`wait_pid`；`killpg`、`getppid`、`poll` 与 stdin 的 `is_terminal` 在抓到的接口里都没有，需要 C FFI。
   - Unicode 宽度：`core/string` 与 `x/unicode` 里没找到东亚/显示宽度 API；`report::width` 与 `util::display_width` 依赖 `unicode-width` crate 的表，所以切片需要移植宽度表或 FFI，并在 CJK/emoji/组合字符输入上对拍。
   - 哈希与时间：`core/crypto` 有 `sha1` 与 `sha256`（已覆盖）；`x/time` 有带时区的日期时间与时长，但要匹配 `chrono` 的解析与本地格式化是待对拍项，不是现成结论。CLI 解析：`core/argparse` 存在，但 clap 的精确帮助与错误文本它复刻不了。
-- **平台支持**：CI 在 Ubuntu x86_64 上验证；macOS job 仅在仓库公开时运行（`.github/workflows/ci.yml`），而发布目标是 macOS arm64/x86_64 与 Linux x86_64/aarch64 musl。MoonBit native 后端的默认值随 OS/架构与 debug/release 不同（新 native 后端对比 C 后端），所以切片必须在 macOS arm64 与 Linux x86_64 上都构建并对拍后才能声称支持。
+- **平台支持**：CI 在 Ubuntu x86_64 上验证；macOS job 仅在仓库公开时运行（`.github/workflows/ci.yml`），而发布目标是 macOS arm64 与 Linux x86_64/aarch64 musl。MoonBit native 后端的默认值随 OS/架构与 debug/release 不同（新 native 后端对比 C 后端），所以切片必须在 macOS arm64 与 Linux x86_64 上都构建并对拍后才能声称支持。
 - **双栈维护成本**：共享模块的每次行为变更都要在两栈各改一遍、各测一遍；每次 golden 变化都要对两栈审阅；贡献者的环境准备会从"Rust 1.85+、git 与 ps"变成两套工具链；hook 延迟是硬约束，hook 路径应留在 Rust。
 - **归属**：目前没有第二栈维护者。MoonBit 代码、工具链固定与 CI 步骤有具名负责人，是切片之外任何推进的前提；否则切片只是一次性测量。
 
@@ -198,7 +198,7 @@ golden 用例 ─► Rust 二进制    ─┐
 - **向 `git` 问仓库根目录**，几乎每条命令都要做：3.5 毫秒，Rust 是 3.2 毫秒。
 - **切片的改动循环。** 改动后类型检查 0.8 秒，Rust 是 0.1 秒；debug 构建 1.6–2.1 秒，Rust 是 0.2 秒；release 构建 12–15 秒，Rust 是 5–6 秒。
 - **大输入更占内存**：65.6 万字符时 11 MB，Rust 是 6 MB。
-- **工具链**还是候选版，也没有 Intel Mac 的发布包，而 harness 要发布到 Intel Mac。
+- **工具链**还是候选版，也没有 Intel Mac 的发布包，当时 harness 还要发布到 Intel Mac。
 
 **规模大了以后改动循环谁快，还没有定论。** MoonBit 核心库 39.7 万行，类型检查 2.5 秒，改动后 0.2–0.8 秒；harness 的 17.3 万行改动后要 15 秒，设 `CARGO_INCREMENTAL=1` 后 3 秒。但核心库是许多小包，harness 是一整个 crate，这里比的既是编译器也是代码布局。在核心库的一个末端包里改一处，重建全部测试要 34 秒，从零构建是 39 秒。
 

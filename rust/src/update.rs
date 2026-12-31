@@ -340,6 +340,9 @@ fn latest(repo: &str) -> Result<Version> {
 
 fn target() -> Result<String> {
     let os = match std::env::consts::OS {
+        "macos" if std::env::consts::ARCH != "aarch64" => {
+            bail!("macOS releases require Apple Silicon. On Intel Macs build from source with --source")
+        }
         "macos" => "apple-darwin",
         "linux" => "unknown-linux-musl",
         other => bail!("there is no release for {other}"),

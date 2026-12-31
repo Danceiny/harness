@@ -257,7 +257,7 @@ first, then in MoonBit, and record for each:
     not a given. CLI parsing: `core/argparse` exists, but clap's exact help and error text is not
     reproduced by it.
 - **Platform support**: CI verifies Ubuntu x86_64; the macOS job runs only when the repository is
-  public (`.github/workflows/ci.yml`), while releases target macOS arm64/x86_64 and Linux
+  public (`.github/workflows/ci.yml`), while releases target macOS arm64 and Linux
   x86_64/aarch64 musl. The MoonBit native backend's default differs by OS/arch and debug/release
   (new native backend versus C backend), so the slice must be built and diffed on both macOS arm64
   and Linux x86_64 before any claim.
@@ -358,7 +358,7 @@ out from its text. The hook went from 7.2 ms to 5.0 ms in one run of both
 - **The edit loop of the slice.** After an edit a type check takes 0.8 s against 0.1 s, a debug build 1.6–2.1 s against 0.2 s, and a release
   build 12–15 s against 5–6 s.
 - **Large inputs take more memory**: 11 MB against 6 MB on the 656k characters.
-- **The toolchain** is a release candidate, and none is published for Intel Macs, which harness ships for.
+- **The toolchain** is a release candidate, and none is published for Intel Macs, which harness shipped for at the time of the experiment.
 
 **The edit loop at scale is open.** Checking MoonBit's core library, 397k lines, takes 2.5 s, and 0.2–0.8 s after an edit; harness's
 173k lines take 15 s after an edit, or 3 s with `CARGO_INCREMENTAL=1`. But core is many small packages and harness is one crate, so this

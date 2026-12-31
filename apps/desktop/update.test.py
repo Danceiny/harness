@@ -118,11 +118,8 @@ esac
         run(ssl, 'genrsa', '-out', work / 'key', '2048')
         os.environ['HARNESS_UPDATE_PUBLIC_KEY'] = run(ssl, 'rsa', '-in', work / 'key', '-pubout').decode()
     out = source.parents[1] / 'target'
-    target = ['--target', 'x86_64-apple-darwin'] if arch != os.uname().machine else []
     run('cargo', 'build', '--locked', '--manifest-path', desktop / 'Cargo.toml',
-        '--bin', 'harness-update-test', '--target-dir', out, '-j', '3', *target)
-    if target:
-        out /= target[-1]
+        '--bin', 'harness-update-test', '--target-dir', out, '-j', '3')
     marker = work / 'launch'
     (work / 'stub.c').write_text(f'''#include <stdio.h>
 int main(void) {{
@@ -178,8 +175,8 @@ int main(void) {{
 if __name__ == '__main__':
     source = Path(__file__).resolve().parent
     identifier = f'local.harness.testupdate{os.getpid()}'
-    arch = os.environ.get('ARCH', os.uname().machine)
-    assert arch in (os.uname().machine, 'x86_64')
+    arch = os.uname().machine
+    assert arch == 'arm64', 'Desktop update tests require Apple Silicon'
     with tempfile.TemporaryDirectory() as folder:
         work = Path(folder)
         (work / 'home').mkdir()

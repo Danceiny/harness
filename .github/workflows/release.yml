@@ -84,10 +84,7 @@ jobs:
       matrix:
         include:
           # `run`: whether the runner can start what it built (the others are cross-built).
-          # Both macOS builds use the Intel runner: v0.2.10 waited hours for an arm64 one, twice, and
-          # GitHub gave the job up each time. Apple's toolchain builds and signs for either.
-          - { os: macos-15-intel, target: aarch64-apple-darwin, run: false }
-          - { os: macos-15-intel, target: x86_64-apple-darwin, run: true }
+          - { os: macos-15, target: aarch64-apple-darwin, run: true }
           - { os: ubuntu-latest, target: x86_64-unknown-linux-musl, run: true }
           - { os: ubuntu-latest, target: aarch64-unknown-linux-musl, run: false }
     steps:
@@ -114,16 +111,11 @@ jobs:
         working-directory: rust
         run: cargo build --release --locked --target ${{ matrix.target }}
 
-      - name: Rosetta, for an Intel binary on an Apple Silicon runner
-        if: runner.os == 'macOS' && runner.arch == 'ARM64' && matrix.target == 'x86_64-apple-darwin'
-        run: softwareupdate --install-rosetta --agree-to-license
-
       - name: It starts
         if: matrix.run
         working-directory: rust
         run: ../target/${{ matrix.target }}/release/harness version
 
-      # It cannot start here. An arm64 Mac refuses a binary without a valid signature, so look at that.
       - name: An Apple Silicon binary, and signed
         if: matrix.target == 'aarch64-apple-darwin'
         run: |

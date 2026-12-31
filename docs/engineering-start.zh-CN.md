@@ -18,7 +18,7 @@ curl -fsSL https://raw.githubusercontent.com/Danceiny/harness/main/install.sh | 
 <details>
 <summary>安装选项、源码构建与 Claude Code 插件</summary>
 
-安装脚本下载并校验适合本机的发行版，把命令链接到 `~/.local/bin/harness`，创建工程师目录，自动接入检测到的 Agent 工具，最后运行 `harness doctor`。支持 Apple Silicon 和 Intel Mac，以及 x86_64 和 arm64 Linux。
+安装脚本下载并校验适合本机的发行版，把命令链接到 `~/.local/bin/harness`，创建工程师目录，自动接入检测到的 Agent 工具，最后运行 `harness doctor`。支持 Apple Silicon Mac，以及 x86_64 和 arm64 Linux。
 
 如需限制会修改配置的工具，可在安装时指定名单：
 

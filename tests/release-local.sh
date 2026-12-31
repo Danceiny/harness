@@ -15,10 +15,10 @@ export HOME="$tmp/home" HARNESS_HOME="$tmp/home/.harness" GIT_CONFIG_NOSYSTEM=1
 export GIT_CONFIG_GLOBAL=/dev/null GIT_TEMPLATE_DIR=''
 export GIT_AUTHOR_NAME=test GIT_COMMITTER_NAME=test
 export GIT_AUTHOR_EMAIL=test@example.invalid GIT_COMMITTER_EMAIL=test@example.invalid
-export STUB_VERSION=9.8.7 STUB_SYSROOT="$tmp/sysroot"
+export STUB_VERSION=9.8.7
 export STUB_LOG="$tmp/log/calls" STUB_MKTEMP_N="$tmp/log/mktemp-n" STUB_HOME="$tmp"
 export RELEASE_LOCAL_RUN_WAIT=0
-mkdir -p "$HOME" "$HARNESS_HOME" "$tmp/bin" "$tmp/log" "$STUB_SYSROOT/lib/rustlib/x86_64-apple-darwin/lib" "$STUB_SYSROOT/bin"
+mkdir -p "$HOME" "$HARNESS_HOME" "$tmp/bin" "$tmp/log"
 : > "$STUB_LOG"
 fail() { echo "release-local test: $*" >&2; exit 1; }
 called() { grep -F -- "$1" "$STUB_LOG" >/dev/null 2>&1; }
@@ -43,10 +43,7 @@ dir="$CARGO_TARGET_DIR/$target/release"
 mkdir -p "$dir"
 case "$target" in
   aarch64-apple-darwin)
-    # Linkers sign an arm64 Mach-O by themselves.
-    printf '#!/bin/sh\n# arch=arm64\n# signed\necho "harness %s"\n' "$STUB_VERSION" > "$dir/harness" ;;
-  x86_64-apple-darwin)
-    printf '#!/bin/sh\n# arch=x86_64\necho "harness %s"\n' "$STUB_VERSION" > "$dir/harness" ;;
+    printf '#!/bin/sh\n# arch=arm64\necho "harness %s"\n' "$STUB_VERSION" > "$dir/harness" ;;
   x86_64-unknown-linux-musl)
     printf '#!/bin/sh\necho "harness %s"\n# arch=X86-64\n' "$STUB_VERSION" > "$dir/harness" ;;
   aarch64-unknown-linux-musl)
@@ -60,7 +57,6 @@ cat > "$tmp/bin/rustc" <<'STUB'
 echo "rustc $*" >> "$STUB_LOG"
 case "$1" in
   --version) echo "rustc 1.96.0 (ac68faa20 2026-05-25)" ;;
-  --print) [ "$2" = sysroot ] && echo "$STUB_SYSROOT" ;;
   *) exit 0 ;;
 esac
 STUB
@@ -85,7 +81,6 @@ cat > "$tmp/bin/lipo" <<'STUB'
 #!/bin/sh
 [ "$1" = -archs ] || { echo "lipo stub: unexpected $*" >&2; exit 1; }
 grep -q '^# arch=arm64' "$2" && { echo arm64; exit 0; }
-grep -q '^# arch=x86_64' "$2" && { echo x86_64; exit 0; }
 echo unknown; exit 1
 STUB
 cat > "$tmp/bin/codesign" <<'STUB'
@@ -98,12 +93,6 @@ case "$1" in
     grep -q '^# signed' "$4" || printf '# signed\n' >> "$4" ;;
   *) exit 1 ;;
 esac
-STUB
-cat > "$tmp/bin/arch" <<'STUB'
-#!/bin/sh
-[ "$1" = -x86_64 ] || { echo "arch stub: unexpected $*" >&2; exit 1; }
-shift
-exec "$@"
 STUB
 cat > "$tmp/bin/musl-gcc" <<'STUB'
 #!/bin/sh
@@ -256,7 +245,7 @@ run() { sh "$script" "$@"; }
 
 # --- --help -----------------------------------------------------------------------------------
 run --help > "$tmp/help"
-for word in --dry-run --no-publish --linux-host --work-dir Prerequisites 'static.rust-lang.org' 'git worktree' \
+for word in --dry-run --no-publish --linux-host --work-dir Prerequisites 'Apple Silicon' 'git worktree' \
   'musl-tools gcc-aarch64-linux-gnu'; do
   grep -F -- "$word" "$tmp/help" >/dev/null || fail "--help does not mention: $word"
 done
@@ -300,11 +289,11 @@ called "cargo test --quiet --locked --test distribution" || fail "distribution t
 : > "$STUB_LOG"; rm -rf "$work"
 run "$tip_commit" --dry-run $host_args > "$tmp/dry"
 for word in "commit: $tip_commit" "tag: v9.8.7" "linux host: fake-linux" aarch64-apple-darwin \
-  x86_64-apple-darwin x86_64-unknown-linux-musl aarch64-unknown-linux-musl 'not built yet' \
+  x86_64-unknown-linux-musl aarch64-unknown-linux-musl 'not built yet' \
   'nothing built, nothing published'; do
   grep -F -- "$word" "$tmp/dry" >/dev/null || { cat "$tmp/dry" >&2; fail "dry run output lacks: $word"; }
 done
-[ "$(grep -c 'not built yet' "$tmp/dry")" = 4 ] || { cat "$tmp/dry" >&2; fail "dry run does not list four missing products"; }
+[ "$(grep -c 'not built yet' "$tmp/dry")" = 3 ] || { cat "$tmp/dry" >&2; fail "dry run does not list three missing products"; }
 ! called "cargo build" || fail "dry run built"
 ! called "cargo test" || fail "dry run ran tests"
 ! called "ssh " || fail "dry run connected over ssh"
@@ -314,12 +303,15 @@ called "check-patch $tip_commit cli" || fail "dry run skipped the preflight chec
 
 # --- --no-publish: build, verify, pack; stop before the release commit, tag and release -------
 : > "$STUB_LOG"
+mkdir -p "$work/dist"
+stale="$work/dist/harness-v9.8.7-x86_64-apple-darwin.tar.gz"
+touch "$stale" "$stale.sha256"
 run "$tip_commit" --no-publish $host_args > "$tmp/nopub" 2>&1 || { cat "$tmp/nopub" >&2; fail "--no-publish failed"; }
 called "cargo test --quiet --locked --test distribution" || fail "distribution test not run"
 called "cargo test --manifest-path" && fail "the distribution test should run from inside the clean checkout" || true
-for t in aarch64-apple-darwin x86_64-apple-darwin; do
-  called "cargo build --release --locked --target $t" || fail "macOS target not built: $t"
-done
+called "cargo build --release --locked --target aarch64-apple-darwin" || fail "Apple Silicon target not built"
+[ ! -e "$stale" ] && [ ! -e "$stale.sha256" ] || fail "Intel assets left in dist"
+if called "cargo build --release --locked --target x86_64-apple-darwin"; then fail "unexpected Intel build"; fi
 grep -F "ssh -o BatchMode=yes fake-linux mkdir -p '/tmp' && mktemp -d '/tmp/release-local.XXXXXX'" "$STUB_LOG" >/dev/null ||
   { cat "$STUB_LOG" >&2; fail "no remote temp dir under the default base /tmp"; }
 grep -E "release-local-remote\.sh' '/tmp/release-local\.[^']+' 'v9\.8\.7' '1\.96\.0' '2' x86_64-unknown-linux-musl aarch64-unknown-linux-musl" "$STUB_LOG" >/dev/null ||
@@ -328,16 +320,15 @@ grep -E "release-local-remote\.sh' '/tmp/release-local\.[^']+' 'v9\.8\.7' '1\.96
 grep -F "rm -rf -- '/tmp/release-local.abc001'" "$STUB_LOG" >/dev/null ||
   { cat "$STUB_LOG" >&2; fail "default remote temp dir was not removed"; }
 [ ! -e /tmp/release-local.abc001 ] || fail "default remote temp dir was left behind"
-called "codesign --force --sign - " || fail "unsigned x86_64 binary was not signed ad hoc"
+called "codesign --force --sign - " || fail "unsigned arm64 binary was not signed ad hoc"
 grep -F "aarch64-apple-darwin: harness 9.8.7; lipo -archs: arm64; codesign: valid" "$tmp/nopub" >/dev/null ||
   { cat "$tmp/nopub" >&2; fail "arm64 checks not reported"; }
-grep -F "x86_64-apple-darwin: harness 9.8.7" "$tmp/nopub" >/dev/null || { cat "$tmp/nopub" >&2; fail "Rosetta run not reported"; }
 grep -F "aarch64-unknown-linux-musl machine: AArch64" "$tmp/nopub" >/dev/null ||
   { cat "$tmp/nopub" >&2; fail "ELF machine check not reported"; }
 grep -F "x86_64-unknown-linux-musl version: harness 9.8.7" "$tmp/nopub" >/dev/null ||
   { cat "$tmp/nopub" >&2; fail "x86_64 Linux run not reported"; }
 # pack layout and checksums, the same rules as release.yml
-names="aarch64-apple-darwin aarch64-unknown-linux-musl x86_64-apple-darwin x86_64-unknown-linux-musl"
+names="aarch64-apple-darwin aarch64-unknown-linux-musl x86_64-unknown-linux-musl"
 for t in $names; do
   asset="harness-v9.8.7-$t.tar.gz"
   [ "$(tar -tzf "$work/dist/$asset" | tr '\n' ' ')" = "harness " ] || fail "$asset does not hold only harness at the root"
@@ -353,10 +344,10 @@ for t in $names; do
   [ "$(wc -l < "$work/dist/$asset.sha256" | tr -d ' ')" = 1 ] || fail "$asset.sha256 is not one line"
 done
 [ "$(awk '{ print $2 }' "$work/dist/SHA256SUMS" | tr '\n' ' ')" = \
-  "harness-v9.8.7-aarch64-apple-darwin.tar.gz harness-v9.8.7-aarch64-unknown-linux-musl.tar.gz harness-v9.8.7-x86_64-apple-darwin.tar.gz harness-v9.8.7-x86_64-unknown-linux-musl.tar.gz " ] ||
+  "harness-v9.8.7-aarch64-apple-darwin.tar.gz harness-v9.8.7-aarch64-unknown-linux-musl.tar.gz harness-v9.8.7-x86_64-unknown-linux-musl.tar.gz " ] ||
   { cat "$work/dist/SHA256SUMS" >&2; fail "SHA256SUMS order or names wrong"; }
 ( cd "$work/dist" && cat harness-v9.8.7-*.tar.gz.sha256 ) | cmp -s - "$work/dist/SHA256SUMS" ||
-  fail "SHA256SUMS is not the four .sha256 files concatenated"
+  fail "SHA256SUMS is not the three .sha256 files concatenated"
 grep -F 'dist ready' "$tmp/nopub" >/dev/null || fail "the dist dir was not printed"
 grep -F 'stopping before the release commit' "$tmp/nopub" >/dev/null || fail "--no-publish did not say it stopped"
 ! called "release create" || fail "--no-publish created a release"
@@ -374,12 +365,12 @@ grep -F "aarch64-unknown-linux-musl: kept existing" "$tmp/again" >/dev/null || f
 ! called "ssh " || fail "second run connected although every Linux product was valid"
 : > "$STUB_LOG"
 run "$tip_commit" --dry-run $host_args > "$tmp/dry2"
-[ "$(grep -c 'built and valid' "$tmp/dry2")" = 4 ] || { cat "$tmp/dry2" >&2; fail "dry run does not report four valid products"; }
+[ "$(grep -c 'built and valid' "$tmp/dry2")" = 3 ] || { cat "$tmp/dry2" >&2; fail "dry run does not report three valid products"; }
 # an archive that no longer matches its .sha256 is rebuilt; the other platforms are kept
 printf 'x' >> "$work/dist/harness-v9.8.7-x86_64-unknown-linux-musl.tar.gz"
 : > "$STUB_LOG"
 run "$tip_commit" --no-publish $host_args > "$tmp/tampered" 2>&1 || { cat "$tmp/tampered" >&2; fail "rebuild after tamper failed"; }
-grep -F "x86_64-apple-darwin: kept existing" "$tmp/tampered" >/dev/null || fail "untouched macOS product was not kept"
+grep -F "aarch64-apple-darwin: kept existing" "$tmp/tampered" >/dev/null || fail "untouched macOS product was not kept"
 grep -E "release-local-remote\.sh' '[^']+' 'v9\.8\.7' '[^']+' '[^']+' x86_64-unknown-linux-musl$" "$STUB_LOG" >/dev/null ||
   { cat "$STUB_LOG" >&2; fail "tampered Linux product was not the only one rebuilt"; }
 grep -E "cargo build --release --locked --target x86_64-unknown-linux-musl" "$STUB_LOG" >/dev/null ||
@@ -561,7 +552,7 @@ grep -F "release commit $tag_sha (parent $tip_commit" "$tmp/pub" >/dev/null || f
 grep -F "pushed tag v9.8.7 -> $tag_sha" "$tmp/pub" >/dev/null || fail "publish did not report the tag push"
 called "gh api repos/owner/repo/releases/generate-notes -f tag_name=v9.8.7 -f previous_tag_name=v9.8.6 --jq .body" ||
   { cat "$STUB_LOG" >&2; fail "notes not generated from the previous version"; }
-called "release create v9.8.7 --title harness v9.8.7 --notes-file release-notes.md dist/harness-v9.8.7-aarch64-apple-darwin.tar.gz dist/harness-v9.8.7-aarch64-unknown-linux-musl.tar.gz dist/harness-v9.8.7-x86_64-apple-darwin.tar.gz dist/harness-v9.8.7-x86_64-unknown-linux-musl.tar.gz dist/SHA256SUMS" ||
+called "release create v9.8.7 --title harness v9.8.7 --notes-file release-notes.md dist/harness-v9.8.7-aarch64-apple-darwin.tar.gz dist/harness-v9.8.7-aarch64-unknown-linux-musl.tar.gz dist/harness-v9.8.7-x86_64-unknown-linux-musl.tar.gz dist/SHA256SUMS" ||
   { cat "$STUB_LOG" >&2; fail "gh release create arguments differ from release.yml"; }
 grep -F 'compare/v9.8.6...v9.8.7' "$work/release-notes.md" >/dev/null || fail "release-notes.md does not hold the generated notes"
 called "gh run list --repo owner/repo --branch v9.8.7 --event push --workflow Release" || fail "did not look for the triggered run"

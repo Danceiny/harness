@@ -1,7 +1,6 @@
 #!/bin/sh
 # Build, verify, pack and (unless told not to) publish a Harness release without GitHub-hosted
-# runners: the two macOS binaries on this Mac (arm64; the Intel one cross-compiled and run under
-# Rosetta), the two Linux binaries on one Linux host reached over ssh. Same assets, checksums,
+# runners: one Apple Silicon binary on this Mac and two Linux binaries over ssh. Same assets, checksums,
 # release commit and release notes as `.github/workflows/release.yml`.
 set -eu
 
@@ -42,10 +41,7 @@ Prerequisites:
     (`gh auth status`); publishing pushes the tag with your own credentials and calls
     `gh release create`.
   - This Mac: macOS on Apple Silicon with the command line tools (tar, lipo, codesign, shasum),
-    Rosetta (`arch -x86_64 /usr/bin/true`), and a Rust toolchain 1.85 or later on PATH (cargo and
-    rustc; a rustup toolchain under ~/.rustup/toolchains is found when they are not on PATH). When
-    the x86_64-apple-darwin standard library is missing it is downloaded from
-    https://static.rust-lang.org/dist/ into the work directory; ~/.rustup is never modified.
+    and a Rust toolchain 1.85 or later on PATH (also detected under ~/.rustup/toolchains).
   - One Linux host with ssh, sudo (for musl-tools gcc-aarch64-linux-gnu), tar and sha256sum.
     The host is only used inside a fresh release-local.XXXXXX directory under /tmp (or --linux-dir),
     removed on exit. It needs about 4 GB plus 1 GB per cargo job of available memory (a single
@@ -60,8 +56,8 @@ Prerequisites:
 Products (same names and format as release.yml):
   dist/harness-vX.Y.Z-<target>.tar.gz          holding `harness` at the archive root
   dist/harness-vX.Y.Z-<target>.tar.gz.sha256   `<sha256>  <asset>`
-  dist/SHA256SUMS                              the four .sha256 lines, in glob order
-  targets: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-unknown-linux-musl,
+  dist/SHA256SUMS                              the three .sha256 lines, in glob order
+  targets: aarch64-apple-darwin, x86_64-unknown-linux-musl,
            aarch64-unknown-linux-musl
 EOF
 }
@@ -136,9 +132,9 @@ case "$work_dir" in
   *) work_dir="$(pwd)/$work_dir" ;;
 esac
 src="$work_dir/src" target_dir="$work_dir/target" dist="$work_dir/dist" pack="$work_dir/pack"
-tmp_run_native="$work_dir/.version-native.out" tmp_run_x86="$work_dir/.version-x86_64.out"
+tmp_run_native="$work_dir/.version-native.out"
 version_from_commit() { git -C "$root" show "$1:rust/Cargo.toml" | sed -n 's/^version = "\(.*\)"$/\1/p'; }
-targets="aarch64-apple-darwin aarch64-unknown-linux-musl x86_64-apple-darwin x86_64-unknown-linux-musl"
+targets="aarch64-apple-darwin aarch64-unknown-linux-musl x86_64-unknown-linux-musl"
 linux_targets_all="x86_64-unknown-linux-musl aarch64-unknown-linux-musl"
 rust_version="$(rustc --version | awk '{print $2}')"
 jobs="${RELEASE_LOCAL_JOBS:-2}"
@@ -245,10 +241,11 @@ fi
 
 mkdir -p "$dist" "$pack"
 # The work dir may have been used for another version: drop products that are not this tag's, so
-# SHA256SUMS and the release assets are exactly the four products of this commit.
+# SHA256SUMS and the release assets are exactly the three products of this commit.
 for old in "$dist"/harness-v*-*.tar.gz "$dist"/harness-v*-*.tar.gz.sha256; do
   [ -e "$old" ] || continue
   case "$(basename "$old")" in
+    "harness-$tag-x86_64-apple-darwin.tar.gz"|"harness-$tag-x86_64-apple-darwin.tar.gz.sha256") rm -f "$old" ;;
     "harness-$tag-"*) ;;
     *) rm -f "$old"; say "removed stale $(basename "$old") from $dist" ;;
   esac
@@ -276,67 +273,11 @@ build_mac() {
   fi
   started=$(now)
   say "$target: cargo build --release --locked --target $target"
-  if [ "$target" = x86_64-apple-darwin ]; then
-    sysroot="$(rustc --print sysroot)"
-    if [ ! -d "$sysroot/lib/rustlib/x86_64-apple-darwin/lib" ]; then
-      # No rustup on this Mac: take the x86_64 standard library for this rustc's exact version
-      # into the work directory and point a wrapper rustc at a temporary sysroot. ~/.rustup is
-      # never written.
-      std="$work_dir/rust-std"
-      if [ "$(cat "$work_dir/sysroot.version" 2>/dev/null || true)" != "$rust_version" ] ||
-        [ ! -x "$work_dir/rustc-x86_64" ] || [ ! -d "$work_dir/sysroot/lib/rustlib/x86_64-apple-darwin/lib" ]; then
-        mkdir -p "$std"
-        url="https://static.rust-lang.org/dist/rust-std-$rust_version-x86_64-apple-darwin.tar.gz"
-        say "-- x86_64-apple-darwin rust-std missing in $sysroot; downloading $url"
-        curl -fsSL "$url" -o "$std/rust-std.tar.gz" || die "could not download $url"
-        curl -fsSL "$url.sha256" -o "$std/rust-std.tar.gz.sha256" || die "could not download $url.sha256"
-        want_sum="$(awk '{ print $1 }' "$std/rust-std.tar.gz.sha256")"
-        got_sum="$(sha256_of "$std/rust-std.tar.gz")"
-        [ "$want_sum" = "$got_sum" ] || die "rust-std checksum mismatch: $got_sum, expected $want_sum"
-        rm -rf "$std/unpacked"
-        mkdir -p "$std/unpacked"
-        tar -xzf "$std/rust-std.tar.gz" -C "$std/unpacked"
-        std_dir="$(find "$std/unpacked" -type d -path '*/lib/rustlib/x86_64-apple-darwin' | head -n 1)"
-        [ -n "$std_dir" ] || die "unexpected layout in rust-std-$rust_version-x86_64-apple-darwin.tar.gz"
-        rm -rf "$work_dir/sysroot"
-        mkdir -p "$work_dir/sysroot/bin" "$work_dir/sysroot/lib/rustlib"
-        for sub in bin etc libexec share; do
-          [ -d "$sysroot/$sub" ] || continue
-          for entry in "$sysroot/$sub"/*; do
-            [ -e "$entry" ] && ln -s "$entry" "$work_dir/sysroot/$sub/$(basename "$entry")"
-          done
-        done
-        for entry in "$sysroot"/lib/*.dylib; do
-          [ -e "$entry" ] && ln -s "$entry" "$work_dir/sysroot/lib/$(basename "$entry")"
-        done
-        for entry in "$sysroot"/lib/rustlib/*; do
-          [ "$(basename "$entry")" = x86_64-apple-darwin ] && continue
-          ln -s "$entry" "$work_dir/sysroot/lib/rustlib/$(basename "$entry")"
-        done
-        cp -R "$std_dir" "$work_dir/sysroot/lib/rustlib/x86_64-apple-darwin"
-        {
-          printf '#!/bin/sh\nexec "%s/bin/rustc" --sysroot "%s" "$@"\n' "$sysroot" "$work_dir/sysroot"
-        } > "$work_dir/rustc-x86_64"
-        chmod +x "$work_dir/rustc-x86_64"
-        printf '%s\n' "$rust_version" > "$work_dir/sysroot.version"
-      fi
-      say "$target: using temporary sysroot $work_dir/sysroot (real $sysroot untouched)"
-      ( cd "$src/rust" && CARGO_TARGET_DIR="$target_dir" RUSTC="$work_dir/rustc-x86_64" \
-          cargo build --release --locked --target "$target" ) || die "cargo build failed for $target"
-    else
-      ( cd "$src/rust" && CARGO_TARGET_DIR="$target_dir" \
-          cargo build --release --locked --target "$target" ) || die "cargo build failed for $target"
-    fi
-  else
-    ( cd "$src/rust" && CARGO_TARGET_DIR="$target_dir" \
-        cargo build --release --locked --target "$target" ) || die "cargo build failed for $target"
-  fi
+  ( cd "$src/rust" && CARGO_TARGET_DIR="$target_dir" \
+      cargo build --release --locked --target "$target" ) || die "cargo build failed for $target"
   binary="$target_dir/$target/release/harness"
   [ -f "$binary" ] || die "no binary was built at $binary"
-  case "$target" in
-    aarch64-apple-darwin) want_arch=arm64 ;;
-    x86_64-apple-darwin) want_arch=x86_64 ;;
-  esac
+  want_arch=arm64
   got_arch="$(lipo -archs "$binary")"
   [ "$got_arch" = "$want_arch" ] || die "$target: lipo -archs says '$got_arch', expected '$want_arch'"
   if ! codesign --verify --strict --verbose=2 "$binary" >/dev/null 2>&1; then
@@ -348,15 +289,9 @@ build_mac() {
   rm -rf "$home"
   mkdir -p "$home"
   started_run=$(now)
-  if [ "$target" = x86_64-apple-darwin ]; then
-    run_out="$tmp_run_x86"
-    HARNESS_HOME="$home" arch -x86_64 "$binary" version > "$run_out" 2>&1 || {
-      cat "$run_out" >&2; die "$target: binary did not start under Rosetta (arch -x86_64)"; }
-  else
-    run_out="$tmp_run_native"
-    HARNESS_HOME="$home" "$binary" version > "$run_out" 2>&1 || {
-      cat "$run_out" >&2; die "$target: binary did not start"; }
-  fi
+  run_out="$tmp_run_native"
+  HARNESS_HOME="$home" "$binary" version > "$run_out" 2>&1 || {
+    cat "$run_out" >&2; die "$target: binary did not start"; }
   out="$(cat "$run_out")"
   rm -f "$run_out"
   [ "$out" = "harness $version" ] || die "$target: binary prints '$out', expected 'harness $version'"
@@ -367,7 +302,6 @@ build_mac() {
 }
 
 build_mac aarch64-apple-darwin
-build_mac x86_64-apple-darwin
 
 # --- Linux targets, on the ssh host ---------------------------------------------------------
 missing_linux=""
@@ -439,7 +373,7 @@ for t in $targets; do
   product_valid "$t" || die "missing or invalid product for $t in $dist"
 done
 ( LC_ALL=C; for t in $targets; do cat "$dist/$(asset_of "$t").sha256"; done ) > "$dist/SHA256SUMS"
-[ "$(wc -l < "$dist/SHA256SUMS" | tr -d ' ')" = 4 ] || die "SHA256SUMS has $(wc -l < "$dist/SHA256SUMS") lines, expected 4"
+[ "$(wc -l < "$dist/SHA256SUMS" | tr -d ' ')" = 3 ] || die "SHA256SUMS has $(wc -l < "$dist/SHA256SUMS") lines, expected 3"
 while read -r sum name; do
   [ "$(sha256_of "$dist/$name")" = "$sum" ] || die "SHA256SUMS: $name does not match $sum"
 done < "$dist/SHA256SUMS"

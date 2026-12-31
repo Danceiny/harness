@@ -53,7 +53,7 @@ impl Profile {
     }
 }
 
-fn slug(s: &str) -> bool {
+pub(crate) fn slug(s: &str) -> bool {
     (1..=39).contains(&s.len())
         && !s.starts_with('-')
         && !s.ends_with('-')

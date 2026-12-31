@@ -7,6 +7,9 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- Inspect all saved team settings offline. <!-- cli feature organization-list -->
+- Stop voluntary team sharing even after deleting the checkout. <!-- cli feature organization-disconnect -->
+- Test private team access before enrollment without uploading any statistics. <!-- cli feature organization-check -->
 - Join optional organization statistics from a terminal without a managed device. <!-- cli feature organization-consent -->
 - Keep consent, queues and counters separate for different GitHub organizations. <!-- cli feature organization-isolation -->
 - Check active membership and the approved destination again before sending each team batch. <!-- cli feature organization-revalidation -->

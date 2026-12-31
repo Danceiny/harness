@@ -134,8 +134,59 @@ pub fn invite(cmd: &str) {
     }
     let _ = manage("telemetry invite");
 }
+fn organization_settings(disconnect: bool) -> util::Result<i32> {
+    let folder = crate::machine::machine_home().join("telemetry");
+    let mut settings = BTreeMap::new();
+    if folder.try_exists()? {
+        for item in fs::read_dir(folder)? {
+            let entry = item?;
+            let file = entry.path();
+            let Some(name) = file
+                .file_name()
+                .and_then(|n| n.to_str())
+                .and_then(|n| n.strip_prefix("github-"))
+                .and_then(|n| n.strip_suffix(".json"))
+                .filter(|n| telemetry_org::slug(n))
+            else {
+                continue;
+            };
+            if !entry.file_type()?.is_file() {
+                continue;
+            }
+            let _guard = util::locked(&file, Duration::from_secs(6))?;
+            let mut s = load(&file)?;
+            if disconnect && s.mode == "send" {
+                s.reset_upload(false);
+                s.mode = "local".into();
+                s.organization_url = None;
+                s.generation = util::random_hex(16)?;
+                save(&file, &s)?;
+            }
+            settings.insert(name.to_owned(),json!({"mode":s.mode,"destination":s.organization_url,"pending":s.pending.len(),"last_ack_at":s.last_ack}));
+        }
+    }
+    crate::commands::say(&json!(settings).to_string());
+    Ok(0)
+}
+
 pub fn manage(cmd: &str) -> util::Result<i32> {
-    let p = resolve_for(matches!(cmd, "telemetry invite" | "telemetry enable"));
+    if matches!(cmd, "telemetry organizations" | "telemetry disconnect") {
+        return organization_settings(cmd == "telemetry disconnect");
+    }
+    let p = resolve_for(matches!(
+        cmd,
+        "telemetry invite" | "telemetry enable" | "telemetry check"
+    ));
+    if cmd == "telemetry check" {
+        crate::commands::human("check organization access with GitHub")?;
+        let name = organization(&p)
+            .ok_or_else(|| HarnessError::new("no eligible organization in this workspace"))?;
+        let profile = telemetry_org::fetch(name).map_err(HarnessError::new)?;
+        let state = load(&path(&p))?;
+        check_profile(name, &profile, state.organization_url.as_deref())?;
+        crate::commands::say(&json!({"organization":name,"destination":profile.endpoint,"membership":"active","uploaded":false}).to_string());
+        return Ok(0);
+    }
     let file = path(&p);
     if organization(&p).is_some() && matches!(cmd, "telemetry invite" | "telemetry enable") {
         if !terminal() {

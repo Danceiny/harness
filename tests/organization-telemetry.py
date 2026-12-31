@@ -47,6 +47,10 @@ esac
     assert not json.loads(run("status",cwd=personal))["sending"]
     assert (home/"requests").read_text().count("call")==3
     assert not any("a"*64 in f.read_text() for f in (home/"machine/telemetry").glob("*.json"))
+    assert json.loads(run("organizations",cwd=personal))["example"]["mode"]=="send"
+    assert b"membership" in interactive("telemetry","check")
+    assert json.loads(run("disconnect",cwd=personal))["example"]["mode"]=="local"
+    interactive("telemetry","enable",answer=b"team\nsend\n")
     run("disable")
     status=json.loads(run("status"))
     assert status["mode"]=="local" and not status["sending"] and status["destination"] is None

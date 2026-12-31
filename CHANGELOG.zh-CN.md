@@ -5,6 +5,9 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- 离线查看本机保存的各组织设置。 <!-- cli feature organization-list -->
+- 删除项目目录后仍可一次停止所有自愿团队上报。 <!-- cli feature organization-disconnect -->
+- 加入前可验证私有团队配置，不发送统计。 <!-- cli feature organization-check -->
 - 成员可在终端自愿加入组织统计，无需设备管理。 <!-- cli feature organization-consent -->
 - 不同 GitHub 组织分别保存授权、队列和计数。 <!-- cli feature organization-isolation -->
 - 每批团队数据发送前复核成员资格和已确认的接收地址。 <!-- cli feature organization-revalidation -->

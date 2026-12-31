@@ -49,7 +49,9 @@ pub fn stream(_: &Args) -> util::Result<i32> {
         return Err(HarnessError::new("initialized project required"));
     }
     let root = dir(&project).map_err(HarnessError::new)?;
-    serve_lines(&root, std::io::stdin().lock(), std::io::stdout().lock())?;
+    crate::telemetry::with_stream(|| {
+        serve_lines(&root, std::io::stdin().lock(), std::io::stdout().lock())
+    })?;
     Ok(0)
 }
 
@@ -320,14 +322,11 @@ fn measured_lookup(d: &Path, q: &Value, scope: Scope) -> Reply {
     let bucket = latency_bucket(start.elapsed());
     let superseded = matches!(&reply, Ok(value) if value["superseded"] == true);
     // Keep numerator and timing together even under contention.
-    let _ = crate::telemetry::capture(
-        "followup",
-        &[
-            (lookup_metric(scope, &reply), 1),
-            (bucket, 1),
-            ("superseded", u64::from(superseded)),
-        ],
-    );
+    crate::telemetry::lookup([
+        (lookup_metric(scope, &reply), 1),
+        (bucket, 1),
+        ("superseded", u64::from(superseded)),
+    ]);
     reply
 }
 

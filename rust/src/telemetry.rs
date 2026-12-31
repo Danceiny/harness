@@ -20,6 +20,7 @@ const OFFICIAL: Option<&str> = None; // Pin a verified deployment in a reviewed 
 #[serde(default)]
 struct State {
     mode: String,
+    generation: String,
     day: i64,
     totals: Counts,
     daily: Counts,
@@ -184,6 +185,7 @@ pub fn manage(cmd: &str) -> util::Result<i32> {
         }
         _ => return Err(HarnessError::new("unknown telemetry operation")),
     }
+    s.generation = util::random_hex(16)?;
     save(&file, &s)?;
     crate::commands::say(&format!("Telemetry: {}", s.mode));
     Ok(0)
@@ -368,7 +370,80 @@ pub fn completed(path: &str, code: i32, elapsed: Duration) {
         ],
     );
 }
+type Lookup = [(&'static str, u64); 3];
+type Sender = std::sync::mpsc::SyncSender<Lookup>;
+thread_local! {
+    // Outer None means a one-shot command. Inner None means no consent.
+    static STREAM: std::cell::RefCell<Option<Option<Sender>>> = const { std::cell::RefCell::new(None) };
+}
+
+pub(crate) fn lookup(metrics: Lookup) {
+    STREAM.with(|slot| match &*slot.borrow() {
+        None => {
+            let _ = capture("followup", &metrics);
+        }
+        Some(Some(tx)) => {
+            let _ = tx.try_send(metrics);
+        }
+        Some(None) => {}
+    });
+}
+
+// Scope a single writer to the stream. Never enqueue a question, answer or identifier.
+pub(crate) fn with_stream<T>(run: impl FnOnce() -> T) -> T {
+    let p = resolve();
+    let initial = (!p.deny)
+        .then(|| load(&path(&p)).ok())
+        .flatten()
+        .filter(|s| s.mode == "local" || active(&p, s));
+    let mut thread = None;
+    let sender = initial.and_then(|s| {
+        let (tx, rx) = std::sync::mpsc::sync_channel::<Lookup>(512);
+        thread = std::thread::Builder::new()
+            .name("lookup-counts".into())
+            .spawn(move || {
+                while let Ok(first) = rx.recv() {
+                    let mut totals = BTreeMap::new();
+                    let until = std::time::Instant::now() + Duration::from_millis(25);
+                    let mut next = Some(first);
+                    for index in 0..128 {
+                        let Some(sample) = next.take() else { break };
+                        for (name, count) in sample {
+                            *totals.entry(name).or_insert(0u64) += count;
+                        }
+                        if index < 127 {
+                            next = rx
+                                .recv_timeout(
+                                    until.saturating_duration_since(std::time::Instant::now()),
+                                )
+                                .ok();
+                        }
+                    }
+                    let metrics: Vec<_> = totals.into_iter().collect();
+                    let _ = capture_checked("followup", &metrics, Some((&p, &s.generation)));
+                }
+            })
+            .ok();
+        thread.as_ref().map(|_| tx)
+    });
+    STREAM.with(|slot| slot.replace(Some(sender)));
+    let result = run();
+    STREAM.with(|slot| slot.replace(None));
+    if let Some(handle) = thread {
+        let _ = handle.join();
+    }
+    result
+}
+
 pub(crate) fn capture(f: &str, metrics: &[(&str, u64)]) -> util::Result<()> {
+    capture_checked(f, metrics, None)
+}
+
+fn capture_checked(
+    f: &str,
+    metrics: &[(&str, u64)],
+    expected: Option<(&Policy, &str)>,
+) -> util::Result<()> {
     let p = resolve();
     let file = path(&p);
     if p.deny || (!p.mandatory && !file.exists()) {
@@ -399,6 +474,15 @@ pub(crate) fn capture(f: &str, metrics: &[(&str, u64)]) -> util::Result<()> {
         return Ok(());
     };
     let mut s = load(&file)?;
+    if let Some((previous, generation)) = expected {
+        if previous.scope != p.scope
+            || previous.mandatory != p.mandatory
+            || previous.endpoint != p.endpoint
+            || s.generation != generation
+        {
+            return Ok(());
+        }
+    }
     let send = active(&p, &s);
     if !send && s.mode != "local" {
         return Ok(());

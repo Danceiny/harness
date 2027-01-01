@@ -447,6 +447,13 @@ pub(crate) fn quiet_wait(project: &Project, request: &Value) -> Option<String> {
         return None;
     }
     let id = field(request, "id");
+    // Count a deferred instruction, never a saved human interruption. The
+    // request ID lets retro deduplicate retries and join the eventual reply.
+    crate::journal::log(
+        "auth.prompt_deferred",
+        Some(project),
+        vec![("request", json!(id)), ("wait_seconds", json!(remaining))],
+    );
     Some(format!("The notification channel accepted this request. Avoid a second prompt. Check the receipt with `harness auth wait {id} --timeout {remaining}s`. If still pending afterwards, use the registered form once. Never proceed without approval."))
 }
 
@@ -489,6 +496,29 @@ mod tests {
         past[1]["state"] = json!("denied");
         assert_eq!(grace(&past, &r, now), None);
     }
+    #[test]
+    fn frozen_two_class_replay_counts_both_cold_starts_and_entire_holdout() {
+        let rows: Vec<_> = (0..10)
+            .map(|index| {
+                let mut r = question(index * 60);
+                if index % 2 == 1 {
+                    r["scope"] = json!("private#y");
+                    r["state"] = json!("denied");
+                }
+                r
+            })
+            .collect();
+        let report = replay(&rows, util::parse_iso("2026-12-02T00:00:00Z").unwrap());
+        assert_eq!(report["cold_start"], 1);
+        assert_eq!(report["adaptive"]["abstained"], 2);
+        assert_eq!(report["adaptive"]["correct"], 8);
+        assert_eq!(report["holdout"]["total"], 2);
+        assert_eq!(report["holdout"]["denied"], 1);
+        assert_eq!(report["holdout_perfect_with_both_classes"], true);
+        assert_eq!(report["full_history_perfect"], false);
+        assert_eq!(report["always_yes_baseline"]["false_positive"], 5);
+    }
+
     #[test]
     fn reconsideration_preserves_original_negative_and_time() {
         let mut first = question(0);

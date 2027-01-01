@@ -304,12 +304,63 @@ fn replay(rows: &[Value], now: util::Moment) -> Value {
         "interruptions_saved":Value::Null})
 }
 
+// Count distinct instructions that really reached the agent output path.
+// The journal is append-only, so a retry must not count as another person
+// spared. Restrict the join to requests still retained by this project.
+fn observed(rows: &[Value], events: &[Value], now: util::Moment) -> Value {
+    let index: BTreeMap<_, _> = rows.iter().map(|r| (field(r, "id"), r)).collect();
+    let mut first_wait = BTreeMap::new();
+    for e in events {
+        let id = field(e, "request");
+        let Some(row) = index.get(id) else { continue };
+        let (Ok(opened), Ok(at), Some(span)) = (
+            util::parse_iso(field(row, "created")),
+            util::parse_iso(field(e, "ts")),
+            e["wait_seconds"].as_i64(),
+        ) else {
+            continue;
+        };
+        if id.is_empty() || at < opened || at > now || !(1..=900).contains(&span) {
+            continue;
+        }
+        first_wait
+            .entry(id)
+            .and_modify(|prior: &mut (util::Moment, i64)| *prior = (*prior).min((at, span)))
+            .or_insert((at, span));
+    }
+    let mut within = 0;
+    let mut late = 0;
+    let mut unresolved = 0;
+    let mut ambiguous = 0;
+    for (id, (at, span)) in &first_wait {
+        let row = index[id];
+        match util::parse_iso(field(first(row), "decided")) {
+            Ok(answer) if label(row).is_some() && answer <= now => {
+                if answer <= *at {
+                    ambiguous += 1
+                } else if answer - *at <= chrono::Duration::seconds(*span) {
+                    within += 1
+                } else {
+                    late += 1
+                }
+            }
+            _ => unresolved += 1,
+        }
+    }
+    json!({"deferred_requests":first_wait.len(),"answered_in_window":within,"late":late,
+        "unresolved":unresolved,"ambiguous_order":ambiguous})
+}
+
 pub(crate) fn report(project: &Project, everywhere: bool) -> util::Result<Value> {
     if !super::permits_local_recall(project) {
         crate::bail!("Local distillation is unavailable or paused.")
     }
     let rows = auth::requests((!everywhere).then_some(project), &[])?;
-    Ok(replay(&rows, util::now()))
+    let now = util::now();
+    let mut result = replay(&rows, now);
+    let events = crate::journal::tail(usize::MAX, &["auth.prompt_deferred"], "");
+    result["observed_routing"] = observed(&rows, &events, now);
+    Ok(result)
 }
 
 fn high_bar(project: &Project, task_id: &str) -> bool {
@@ -541,6 +592,26 @@ mod tests {
         assert_eq!(grace(&past, &r, now), None);
         past[1]["origin"] = json!("tripwire");
         assert_eq!(grace(&past, &r, now), None);
+    }
+
+    #[test]
+    fn observed_deferrals_are_scoped_and_retries_do_not_extend_the_original_window() {
+        let mut row = question(0);
+        row["id"] = json!("one");
+        let event =
+            |id: &str, t| json!({"request":id,"ts":question(t)["created"],"wait_seconds":10});
+        let events = [event("one", 15), event("one", 1), event("other", 1)];
+        let now = util::parse_iso("2026-12-02T00:00:00Z").unwrap();
+        let counts = observed(&[row.clone()], &events, now);
+        assert_eq!(counts["deferred_requests"], 1);
+        assert_eq!(counts["late"], 1);
+        assert_eq!(counts["answered_in_window"], 0);
+        assert_eq!(
+            observed(&[row.clone()], &events[..1], now)["answered_in_window"],
+            1
+        );
+        row["state"] = json!("pending");
+        assert_eq!(observed(&[row], &events, now)["unresolved"], 1);
     }
 
     #[test]

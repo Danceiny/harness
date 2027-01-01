@@ -893,7 +893,11 @@ pub fn cmd_auth_show(args: &Args) -> Result<i32> {
         say(&format!("Note: {}", note));
     }
     if text_of(&request, "state") == "expired" {
-        say("Nobody answered in time. Still needed? Ask again; otherwise take the route that can be undone.");
+        if !matches!(text_of(&request, "via").as_str(), "" | "asker") {
+            say("The approval expired. Check the result before asking again. This receipt grants no further action.");
+        } else {
+            say("Nobody answered in time. Still needed? Ask again; otherwise take the route that can be undone.");
+        }
     }
     Ok(auth::exit_code(&text_of(&request, "state")))
 }
@@ -1175,7 +1179,7 @@ fn wait_for(id: &str, asked: &str) -> Result<i32> {
     if capped && text_of(&request, "state") == auth::PENDING {
         say(&format!(
             "The time to wait is over. {}",
-            crate::waits::way_out(id)
+            crate::waits::way_out(&request)
         ));
     }
     Ok(code)
@@ -6471,6 +6475,28 @@ mod command_tests {
     }
 
     #[test]
+    fn expired_answer_is_not_an_unanswered_question() {
+        let mut sandbox = Sandbox::new("expired-answer-");
+        let id = "R-20261218-000001";
+        let state = json!({"grants":[],"streaks":{},"agents":[],"requests":{(id):{
+            "id":id,"project":auth::project_key(Some(&sandbox.project())),
+            "scenario":"shared-change","scope":"docs","origin":"declared",
+            "state":"expired","via":"channel:test","once":true,
+            "created":"2026-12-18T09:00:00Z","decided":"2026-12-18T09:00:01Z"
+        }}});
+        fs::write(paths::auth_state(), serde_json::to_vec(&state).unwrap()).unwrap();
+        let answer = sandbox
+            .run("auth show", &[id], &[])
+            .ends_with("expired", auth::EXIT_DENY);
+        assert!(
+            answer.out.contains("The approval expired"),
+            "{}",
+            answer.out
+        );
+        assert!(!answer.out.contains("Nobody answered"));
+    }
+
+    #[test]
     fn approval_replay_avoids_a_second_prompt_but_never_approves() {
         let mut sandbox = Sandbox::new("learned-notification-");
         sandbox.home.set_more("HARNESS_DISTILL", "on");
@@ -6505,6 +6531,17 @@ mod command_tests {
         let first = run(&mut sandbox, "2026-12-18T09:03:00Z");
         assert!(first.out.contains("Avoid a second prompt"), "{}", first.out);
         assert!(!first.out.contains("approve R-"));
+        let measured = sandbox
+            .run(
+                "auth replay",
+                &[],
+                &[("HARNESS_NOW", "2026-12-18T09:03:01Z")],
+            )
+            .ends_with("recorded deferral", EXIT_OK);
+        let report: Value = serde_json::from_str(&measured.out).unwrap();
+        assert_eq!(report["observed_routing"]["deferred_requests"], 1);
+        assert_eq!(report["observed_routing"]["unresolved"], 1);
+        assert!(report["interruptions_saved"].is_null());
         let later = run(&mut sandbox, "2026-12-18T09:03:31Z");
         assert!(
             !later.out.contains("Avoid a second prompt"),

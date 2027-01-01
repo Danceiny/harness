@@ -95,22 +95,25 @@ fn reason(rows: &[Value], candidate: &Value, at: util::Moment) -> Option<Check> 
         if at - end > chrono::Duration::days(7) {
             continue;
         }
-        // Never treat multiple copies of one observation as independent.
+        // Timestamps have second precision. A batch is one observation,
+        // regardless of input order. Any other outcome makes it ambiguous.
         let removed =
             r["state"] == "withdrawn" && r["via"] == "asker" && r.get("prior_denial").is_none();
-        outcomes
-            .entry(end)
-            .and_modify(|entry: &mut Option<&str>| *entry = None)
-            .or_insert(removed.then(|| field(r, "command")));
+        let batch = outcomes.entry(end).or_insert_with(|| Some(BTreeSet::new()));
+        if !removed {
+            *batch = None;
+        } else if let Some(commands) = batch {
+            commands.insert(field(r, "command"));
+        }
     }
     if receipt {
         return Some(Check::PriorRequest);
     }
-    let mut recent = outcomes.values().rev().take(3).copied();
+    let mut recent = outcomes.values().rev().take(3).map(Option::as_ref);
     let latest = recent.next()??;
     recent
         .flatten()
-        .any(|earlier| earlier != latest)
+        .any(|earlier| !latest.is_subset(earlier))
         .then_some(Check::Withdrawals)
 }
 
@@ -334,6 +337,35 @@ mod tests {
         rows.push(sample(9));
         assert_eq!(reason(&rows, &c, at(11)), None);
         assert_eq!(reason(&[sample(0), sample(0)], &c, at(6)), None);
+    }
+
+    #[test]
+    fn approval_preflight_counts_a_batch_of_withdrawals_once() {
+        let candidate = sample(9);
+        let earlier = sample(1);
+        let mut repeated = earlier.clone();
+        repeated["decided"] = json!(util::iso(at(6)));
+        let fresh = sample(5);
+        let mut rows = vec![repeated.clone(), fresh.clone()];
+        let check = |r: &[Value]| reason(r, &candidate, at(9));
+        assert_eq!(check(&rows), None, "one batch is not two observations");
+        rows.push(earlier.clone());
+        assert_eq!(check(&rows), Some(Check::Withdrawals));
+        rows.reverse();
+        assert_eq!(check(&rows), Some(Check::Withdrawals));
+        rows.push(candidate.clone());
+        assert_eq!(estimate(&rows, at(10))["prior_withdrawals"], 1);
+        assert_eq!(
+            check(&[earlier.clone(), repeated.clone(), repeated.clone()]),
+            None
+        );
+        let mut mixed = repeated;
+        mixed["state"] = json!("expired");
+        mixed["via"] = json!("");
+        let mut rows = vec![earlier, mixed, fresh];
+        assert_eq!(check(&rows), None);
+        rows.reverse();
+        assert_eq!(check(&rows), None);
     }
 
     #[test]

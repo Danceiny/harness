@@ -912,6 +912,8 @@ A fresh refusal holds for that request's lifetime. Changing the head needs a new
 If another checkout or an earlier filing may already cover the work, check the actual result
 first. The same check applies when two distinct commands among the last three outcomes for
 the same merge or protected push target in seven days were withdrawn, including the latest.
+Outcomes in the same second count as one batch. A batch counts only if all its outcomes
+were withdrawals. The latest batch must include a command absent from an earlier qualifying batch.
 A refusal in that window prevents learning a withdrawal pattern. A check runs no command,
 creates no request and notifies nobody. The CLI returns 3. If still needed after verification,
 repeat the exact request within 15 minutes for normal authorization. Explicit waits, high-bar

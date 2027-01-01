@@ -102,10 +102,21 @@ the ones a person opened, that are at rest, and that went on since they were las
 - **Not what others wrote in your name**: what your tool marks as pasted, as selected in the editor or as added by
   itself stays out. A paste it does not mark goes out like what you typed.
 - **Not what another session or a program asked for**: the instructions that another session or Orca started it with,
-  a scheduled prompt in Claude's desktop app, what Cursor says by itself. A session in which nobody else spoke is not
-  read at all. Where a tool does not say who wrote a message, it counts as yours: so does what Orca passes on without
-  its usual opening, and whatever a script sends to Qoder. What you type in Orca is left out where Orca has put notes of
-  its own above it.
+  what Orca's agents write to one another, a scheduled prompt in Claude's desktop app, what Cursor or Orca says by
+  itself. What you add at the end of such a text stays out with it. A session in which nobody else spoke is not read at
+  all. Where a tool does not say who wrote a message, it counts as yours: so does what Orca passes on without its usual
+  opening, and whatever a script sends to Qoder.
+- **What you type in Orca, without what Orca puts above it**: its notes, their lists and what they quote stay out. When
+  in doubt, so does all that stands below them: where harness does not know the note, as above what you send through
+  Slack or where a later Orca adds one, and where it cannot tell where your words begin, as below new rules for the
+  agent, a change to its memory or the results of an automation. What you write in a group of Orca's agents stays out
+  for the same reason.
+- **Not what somebody else types where several people use one agent in Orca**: Orca says who writes when that changes,
+  and not above every message. So from the first message of somebody else on nothing counts as yours, until Orca says
+  that you write again; in a teammate's own chat that holds for one message. Orca does not always say it, and then what
+  you type later in that session stays out too, as it does after a message that you open with such a note yourself.
+  harness cannot tell a note that somebody typed from Orca's: once a teammate opens a message with the one that says you
+  write again, what they type counts as yours until Orca next says who writes.
 - **Without what looks like a secret**: keys, passwords, cookies, the addresses of chat bots, e-mail addresses,
   payment cards, and the mobile and identity numbers of mainland China are taken out first. Names, postal addresses
   and the numbers of other countries are not. It is a net, not a proof: a password in the middle of a sentence can

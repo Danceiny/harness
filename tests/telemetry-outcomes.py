@@ -73,6 +73,17 @@ with tempfile.TemporaryDirectory() as tmp:
             assert proc.wait(timeout=20)==0
     counters=json.loads(run('telemetry','preview'))['local']
     assert counters['followup/bind_error']==2 and counters['followup/request_error']==4,counters
+    # A real board refresh can still own the writer when its navigation
+    # receipt arrives. It runs independently of the UI response.
+    with (home/'private/telemetry/personal.json.lock').open('a') as lock:
+        fcntl.flock(lock,fcntl.LOCK_EX)
+        with subprocess.Popen([binary,'telemetry','surface','--action','orca_section',
+                               '--result','success'],cwd=home,env=env) as proc:
+            time.sleep(.4)
+            fcntl.flock(lock,fcntl.LOCK_UN)
+            assert proc.wait(timeout=20)==0
+    counters=json.loads(run('telemetry','preview'))['local']
+    assert counters['ui_orca_section/success']==1,counters
     run('telemetry','off')
     run('version')
     assert not json.loads(run('telemetry','preview'))['local']

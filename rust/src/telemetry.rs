@@ -761,11 +761,13 @@ fn capture_checked(
         && metrics
             .iter()
             .any(|(m, _)| matches!(*m, "bind_ok" | "bind_error" | "queued"));
-    // Stream writers and receipt workers run outside the response path.
-    // Only these can wait through extended disk contention.
-    let budget = if expected.is_some() || receipt {
+    // Workbench clicks fire a separate receipt without waiting for it. Board
+    // reloads can hold this same lock during navigation. Plugin hooks, however,
+    // await their receipt and need the shorter foreground bound.
+    let background_ui = f.starts_with("ui_desktop_") || f.starts_with("ui_orca_");
+    let budget = if expected.is_some() || receipt || background_ui {
         2000
-    } else if binding || f == "mission" {
+    } else if binding || f == "mission" || f.starts_with("ui_plugin_") {
         200
     } else {
         10

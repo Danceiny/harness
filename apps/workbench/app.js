@@ -1306,6 +1306,9 @@ function handleKey(event) {
 
 function draw() {
   if (composing || panel?.expired) return
+  // Keep the first frame in place through initial listener registration and
+  // the first board read. A real error or an empty board is ready to render.
+  if (!board() && !state.problem && !onPhone && !panel && document.getElementById('startup')) return
   const w = words()
   const paper = document.querySelector('.paper')
   const scroll = paper?.scrollTop

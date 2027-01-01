@@ -328,6 +328,13 @@ fn menu(app: &AppHandle, waiting: &[(String, String)]) -> tauri::Result<Menu<Wry
         true,
         None::<&str>,
     )?)?;
+    menu.append(&MenuItem::with_id(
+        app,
+        "reload-window",
+        "Reload window",
+        true,
+        None::<&str>,
+    )?)?;
     #[cfg(target_os = "macos")]
     {
         let updates = app.state::<update::Updates>();
@@ -462,6 +469,24 @@ fn surface(app: AppHandle, action: String, result: String, root: String) {
     }
 }
 
+#[cfg(target_os = "macos")]
+fn startup_cover(window: &tauri::WebviewWindow, visible: bool) {
+    extern "C" {
+        fn harness_startup(window: *mut std::ffi::c_void, visible: bool);
+    }
+    if let Ok(ptr) = window.ns_window() {
+        // SAFETY: setup and the synchronous IPC handler run on the AppKit
+        // main thread. The live window owns its NSWindow for this call.
+        unsafe { harness_startup(ptr, visible) }
+    }
+}
+
+#[tauri::command]
+fn startup_painted(_window: tauri::WebviewWindow) {
+    #[cfg(target_os = "macos")]
+    startup_cover(&_window, false);
+}
+
 fn main() {
     #[cfg(target_os = "macos")]
     install_update::wait_for_previous();
@@ -469,6 +494,7 @@ fn main() {
         .manage(Desk::default())
         .manage(TaskLink::default())
         .invoke_handler(tauri::generate_handler![
+            startup_painted,
             board,
             surface,
             impact,
@@ -491,6 +517,11 @@ fn main() {
             phone_remove
         ])
         .setup(|app| {
+            if let Some(window) = app.get_webview_window("main") {
+                #[cfg(target_os = "macos")]
+                startup_cover(&window, true);
+                window.show()?;
+            }
             let handle = app.handle().clone();
             let (asked, told) = (handle.clone(), handle.clone());
             app.manage(Phones::new(
@@ -506,6 +537,12 @@ fn main() {
                 .menu(&menu(&handle, &[])?)
                 .on_menu_event(|app, event| match event.id().as_ref() {
                     "open" => open(app, None),
+                    "reload-window" => {
+                        if let Some(window) = app.get_webview_window("main") {
+                            let _ = window.reload();
+                            open(app, None);
+                        }
+                    }
                     #[cfg(target_os = "macos")]
                     "desktop-update" => app.state::<update::Updates>().request(app, true),
                     #[cfg(target_os = "macos")]

@@ -5,6 +5,7 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- **Mac 版在 WebKit 启动时先显示骨架屏。工作区加载卡住时，可从菜单栏选择 Reload window 重新加载。** <!-- desktop fix desktop-startup-first-paint -->
 - **任务启动的东西，从任何目录登记的都找得到，也能归还。** <!-- cli fix leases-by-task -->
   从别的项目、或不在任何项目里为任务登记的租约，以前任务的 `leases` 项和 `harness gc --task` 都看不到：服务还在运行，这一项却判
   `PASS`，任务可以完成。现在两者都按任务查找。只归还登记给这个任务的；属于别的任务的、没有登记给任何任务的、hook 在别的项目里发现的，

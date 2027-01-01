@@ -7,6 +7,7 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **The Mac app shows a placeholder while WebKit starts. If the workspace stalls, choose Reload window from the menu bar.** <!-- desktop fix desktop-startup-first-paint -->
 - **What a task started is found and given back from any directory.** <!-- cli fix leases-by-task -->
   A lease registered for a task from another project, or from outside any project, was invisible to the task's `leases`
   item and to `harness gc --task`: the server still ran, the item said `PASS` and the task could be finished. Both now go

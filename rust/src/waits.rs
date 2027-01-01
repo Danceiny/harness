@@ -80,13 +80,21 @@ pub(crate) fn block_need(record: &Value) -> String {
     if record["state"] != auth::PENDING || record.get("freeze").is_some() {
         return crate::shell::quote(&format!("review request {id}"));
     }
-    let answer = auth::answer_for(record);
+    let answer = format!("{} once", auth::answer_for(record));
+    let (parsed, alone) = auth::chat_decisions(&answer);
+    let target = if auth::red(record) {
+        auth::target_of(record)
+    } else {
+        String::new()
+    };
     if answer.contains(['`', '\n', '\r'])
-        || (auth::red(record) && auth::target_of(record).is_empty())
+        || (auth::red(record) && target.is_empty())
+        || !alone
+        || !matches!(parsed.as_slice(), [one] if one.id==id && one.yes && one.named==target && one.mode=="once" && one.note.is_empty())
     {
         return crate::shell::quote(&format!("review request {id}"));
     }
-    crate::shell::quote(&format!("{answer} once"))
+    crate::shell::quote(&answer)
 }
 
 /// What there is to do once a wait is over.
@@ -193,6 +201,8 @@ mod tests {
         r["origin"] = json!("tripwire");
         r["scope"] = json!("protected-push:main#123");
         assert_eq!(block_need(&r), "'approve R-20270101-123456 main once'");
+        r["scope"] = json!("protected-push:--note#123");
+        assert!(!block_need(&r).contains("approve"));
         r["level"] = json!("scenario");
         assert_eq!(block_need(&r), "'approve R-20270101-123456 once'");
         r["state"] = json!("needs-plan");

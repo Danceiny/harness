@@ -14076,8 +14076,8 @@ mod tests {
         let key = format!("{}@{}", Project::new(&root).id(), paths::place(&root));
         util::write_json(
             &paths::auth_state(),
-            &json!({"requests": {"R-1": {
-                "id": "R-1", "state": "pending", "scenario": "publish", "scope": "publish#fixture", "level":"red",
+            &json!({"requests": {"R-20270101-123456": {
+                "id": "R-20270101-123456", "state": "pending", "scenario": "publish", "scope": "publish#fixture", "level":"red",
                 "project": key, "task": "", "created": util::iso(util::now()),
             }}}),
             util::DEFAULT_MODE,
@@ -14087,7 +14087,9 @@ mod tests {
         let approvals = verdicts(&results, "approvals");
         assert_eq!(approvals.status, "fail");
         assert!(
-            approvals.detail.contains("approve R-1 publish once"),
+            approvals
+                .detail
+                .contains("approve R-20270101-123456 publish once"),
             "{}",
             approvals.detail
         );

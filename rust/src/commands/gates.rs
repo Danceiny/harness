@@ -893,11 +893,7 @@ pub fn cmd_auth_show(args: &Args) -> Result<i32> {
         say(&format!("Note: {}", note));
     }
     if text_of(&request, "state") == "expired" {
-        if !matches!(text_of(&request, "via").as_str(), "" | "asker") {
-            say("The approval expired. Check the result before asking again. This receipt grants no further action.");
-        } else {
-            say("Nobody answered in time. Still needed? Ask again; otherwise take the route that can be undone.");
-        }
+        say(expiry_guidance(&request));
     }
     Ok(auth::exit_code(&text_of(&request, "state")))
 }
@@ -983,6 +979,13 @@ pub(crate) fn approval_help(request: &Value) {
     ));
 }
 
+fn expiry_guidance(request: &Value) -> &'static str {
+    match text_of(request,"via").as_str(){
+        "" | "asker" => "Nobody answered in time. Still needed? Ask again; otherwise take the route that can be undone.",
+        _ => "The approval expired. Check the result before asking again. This receipt grants no further action.",
+    }
+}
+
 fn report_wait(request: &Value) -> i32 {
     let id = request_line(request);
     let state = text_of(request, "state");
@@ -1001,6 +1004,10 @@ fn report_wait(request: &Value) -> i32 {
             "Still waiting: {}. Continue with other work or take the route that can be undone.",
             id
         )),
+        "used" => say(&format!(
+            "Already used: {id}. Check the execution result. This receipt cannot be reused."
+        )),
+        "expired" => say(&format!("{id}. {}", expiry_guidance(request))),
         other => say(&format!(
             "{} is {}: there is no approval to act on. Ask again if it is still needed.",
             id, other
@@ -6494,6 +6501,16 @@ mod command_tests {
             answer.out
         );
         assert!(!answer.out.contains("Nobody answered"));
+        sandbox
+            .run("auth wait", &[id], &[])
+            .ends_with("expired", auth::EXIT_DENY)
+            .says("The approval expired");
+        let mut used = state;
+        used["requests"][id]["state"] = json!("used");
+        fs::write(paths::auth_state(), serde_json::to_vec(&used).unwrap()).unwrap();
+        let spent = sandbox.ok("auth wait", &[id]);
+        assert!(spent.out.contains("cannot be reused"), "{}", spent.out);
+        assert!(!spent.out.contains("Ask again"));
     }
 
     #[test]

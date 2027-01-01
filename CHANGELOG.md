@@ -17,6 +17,15 @@ All notable changes to this project are recorded here. The format follows
   project. Without `--task` nothing changes. The evidence of a task that is no longer here is still listed under its
   whole id, and the list says so. What was recorded earlier under a part of an id keeps that name;
   `harness evidence list` shows it.
+- **Cleaning up after the tests no longer hits a run that is still going, and nobody waits for it.** <!-- test gate-leaves-nothing-behind -->
+  `scripts/rust-test.sh` deletes what a killed run left behind, and asks `ps` whether that run is over. In a sandbox on a
+  Mac `ps` cannot start, and in another time zone or language it tells another start time: then a run that was still going
+  lost its directory, tests and all. Now `ps` has to find the run that asks as well, and a process of that number that runs
+  the script counts as that run. Where nobody can tell, or something that a test started still names the directory, it goes
+  after two days without anything new. The removal goes on in the background, the big files first. Before, the next run
+  waited for it, with its slot and its time limit running, and a run that was stopped had a few seconds for it: a busy Mac
+  whose security software looks at every file removes as few as eight in a second. What another user's run left stays, and
+  so does what does not say whose it is.
 - **Work that another session hands out no longer counts as something you said.** <!-- cli fix given-is-not-said -->
   Where one session starts another in Claude's desktop app, and where Orca dispatches work, the instructions stand where a person types. `harness session distill` sent them to the model as your words, so a proposal could quote them as what you want, and `harness govern` counted them among your requests. Both now go by who began the turn and by how such instructions open. The sessions stay in `harness session list` under the same titles; one in which nobody but a program spoke is not read. Where a tool does not say who wrote a message, it still counts as yours ([what is sent](docs/sessions.md#what-they-are-worth-remembering)). Proposals from before keep their mark: read the quote before you keep one. In `harness govern`, sessions with such work come up for review once more: what you decided stays decided, and what was open waits for that review.
 - **What you type while Qoder is at work counts as yours.** <!-- cli fix typed-while-qoder-works -->

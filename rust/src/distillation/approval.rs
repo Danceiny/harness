@@ -373,7 +373,7 @@ pub(crate) fn advice(
 }
 
 // Preserve the original channel on first contact, after a refusal, on a
-// slow/unanswered delivery, or when there is no time left to wait.
+// missed latest delivery, or when there is no time left to wait.
 fn grace(rows: &[Value], request: &Value, now: util::Moment) -> Option<i64> {
     if request["notified"] != true
         || request["state"] != auth::PENDING
@@ -395,10 +395,9 @@ fn grace(rows: &[Value], request: &Value, now: util::Moment) -> Option<i64> {
     let mut outcomes = BTreeMap::new();
     let mut last_refusal = None;
     for row in rows {
-        if row["notified"] != true
-            || !["project", "scenario", "origin"]
-                .iter()
-                .all(|k| !field(request, k).is_empty() && request[k] == row[k])
+        if !["project", "scenario"]
+            .iter()
+            .all(|k| !field(request, k).is_empty() && request[k] == row[k])
         {
             continue;
         }
@@ -417,6 +416,15 @@ fn grace(rows: &[Value], request: &Value, now: util::Moment) -> Option<i64> {
         }
         if label(row) == Some(false) {
             last_refusal = Some(last_refusal.map_or(answered, |t: util::Moment| t.max(answered)));
+        }
+        // A refusal is relevant even when the notification failed or the
+        // human replied through another interface. Only delivered requests
+        // of this origin can establish a response-time precedent.
+        if row["notified"] != true
+            || field(request, "origin").is_empty()
+            || row["origin"] != request["origin"]
+        {
+            continue;
         }
         let via = field(first(row), "via");
         let outcome = (label(row) == Some(true) && via.starts_with("channel:"))
@@ -528,6 +536,10 @@ mod tests {
         assert_eq!(grace(&past, &r, now), Some(30));
         past[1]["state"] = json!("denied");
         past[1]["via"] = json!("tty");
+        assert_eq!(grace(&past, &r, now), None);
+        past[1]["notified"] = json!(false);
+        assert_eq!(grace(&past, &r, now), None);
+        past[1]["origin"] = json!("tripwire");
         assert_eq!(grace(&past, &r, now), None);
     }
 

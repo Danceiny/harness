@@ -878,6 +878,28 @@ abstentions. The last fifth by opening time also gets a frozen evaluation. All-p
 cannot demonstrate the ability to recognize a refusal. Saved interruptions remain unknown without
 observation of human attention.
 
+The separate `shadow` section asks whether the requester will withdraw an ordinary shared
+change in under 30 seconds. This is not a vote. The score cannot grant permission, change
+a prompt or delay a request. A withdrawal may follow a human response.
+
+The personal distillation worker or `harness distill --tick` refreshes an encrypted local
+snapshot for this checkout. No resident process, download or network call is required.
+A seven-weight logistic model learns from at most 256 recent filings from this project
+in the last seven days, shortened by local retention. It uses the filing route, task
+presence and operation class. Each label has to age past the full observation window.
+It needs four examples and both outcomes. A missing, invalid or stale snapshot gives
+an unknown result. Snapshots expire within an hour or when the oldest input ages out.
+Pausing distillation and managed profiles disable this personal prediction.
+
+- `rolling` and `frozen` compare seven-day training windows with a smoothed project rate
+  on the same scored examples. The last fifth uses weights fixed at the split. These
+  estimates use retained rows for older filings, which retries may have changed. They
+  do not simulate refresh times or shorter retention. Lower Brier error is better.
+- `observed` counts predictions and abstentions actually logged at filing. The existing
+  local request journal adds a binding, a feature code, model version, suggested action
+  and score in basis points when available. `settled` excludes unfinished or unresolvable
+  outcomes. A score above half counts as a suggested recheck. No score is backfilled.
+
 An agent checking a command sees related refusals and repeat patterns. At system level and above,
 or when the project requires interrogation, challenge the precedent against the new target.
 When the configured notification command accepted a pending request and the latest response and a majority of the last three outcomes in seven days

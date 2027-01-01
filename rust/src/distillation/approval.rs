@@ -1,6 +1,7 @@
 //! Local, advisory only. Rebuild from retained answers so withdrawal and
 //! retention take effect without a second copy of the authorization ledger.
 pub(crate) mod preflight;
+pub(crate) mod shadow;
 use super::evaluation::Rule;
 use crate::{auth, interrogate, levels::Layer, paths::Project, tasks, util};
 use serde::Serialize;
@@ -313,6 +314,9 @@ fn observed(rows: &[Value], events: &[Value], now: util::Moment) -> Value {
     let index: BTreeMap<_, _> = rows.iter().map(|r| (field(r, "id"), r)).collect();
     let mut first_wait = BTreeMap::new();
     for e in events {
+        if e["kind"] == "auth.request" {
+            continue;
+        }
         let id = field(e, "request");
         let Some(row) = index.get(id) else { continue };
         let (Ok(opened), Ok(at), Some(span)) = (
@@ -360,7 +364,8 @@ pub(crate) fn report(project: &Project, everywhere: bool) -> util::Result<Value>
     let rows = auth::requests((!everywhere).then_some(project), &[])?;
     let now = util::now();
     let mut result = replay(&rows, now);
-    let events = crate::journal::tail(usize::MAX, &["auth.prompt_deferred"], "");
+    let events = crate::journal::tail(usize::MAX, &["auth.prompt_deferred", "auth.request"], "");
+    result["shadow"] = shadow::report(&rows, &events, now);
     result["observed_routing"] = observed(&rows, &events, now);
     result["observed_preflight"] = preflight::observations(project, everywhere, &rows, now);
     Ok(result)

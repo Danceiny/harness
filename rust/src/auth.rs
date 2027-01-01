@@ -4699,18 +4699,20 @@ fn file_with(
             .and_then(Value::as_str)
             .unwrap_or_default()
             .to_string();
-        journal::log(
-            "auth.request",
-            project,
-            vec![
-                ("request", Value::String(ident.clone())),
-                ("scenario", Value::String(scenario.to_string())),
-                ("scope", Value::String(scope.clone())),
-                ("origin", Value::String(origin.to_string())),
-                ("task", Value::String(task.to_string())),
-                ("what", Value::String(what.to_string())),
-            ],
-        );
+        let mut event = vec![
+            ("request", Value::String(ident.clone())),
+            ("scenario", Value::String(scenario.to_string())),
+            ("scope", Value::String(scope.clone())),
+            ("origin", Value::String(origin.to_string())),
+            ("task", Value::String(task.to_string())),
+            ("what", Value::String(what.to_string())),
+        ];
+        if let Some(score) =
+            project.and_then(|p| crate::distillation::approval::shadow::prediction(p, &fresh))
+        {
+            event.push(("approval_shadow", score));
+        }
+        journal::log("auth.request", project, event);
     }
     let status = state_of(&fresh).to_string();
     // A native prompt is already in front of the human; a red line without a plan is not worth their time.
@@ -5871,12 +5873,10 @@ pub fn requests(project: Option<&Project>, states: &[&str]) -> Result<Vec<Value>
         None => String::new(),
     };
     let mut out: Vec<Value> = Vec::new();
-    for request in state
-        .get("requests")
-        .and_then(Value::as_object)
-        .map(|requests| requests.values().cloned().collect::<Vec<_>>())
-        .unwrap_or_default()
-    {
+    // The local worker also reads this ledger on a tick. Move the parsed
+    // rows into the result instead of cloning every project's history.
+    let requests = std::mem::take(state["requests"].as_object_mut().expect("validated ledger"));
+    for (_, request) in requests {
         let state_name = request.get("state").and_then(Value::as_str).unwrap_or("");
         if !states.is_empty() && !states.contains(&state_name) {
             continue;
@@ -5886,13 +5886,7 @@ pub fn requests(project: Option<&Project>, states: &[&str]) -> Result<Vec<Value>
         }
         out.push(request);
     }
-    out.sort_by_key(|request| {
-        request
-            .get("created")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_string()
-    });
+    out.sort_by(|a, b| text_field(a, "created").cmp(text_field(b, "created")));
     Ok(out)
 }
 

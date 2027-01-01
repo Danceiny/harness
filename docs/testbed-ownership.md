@@ -69,7 +69,7 @@ Writes still use the existing conditional protocol and never go through the cach
 
 The first eligible write starts a local helper from the same binary. It holds up
 to 64 records of 256 KiB each in memory behind a private Unix socket per user
-and machine home. It serves up to 16 clients and exits after 30 seconds idle.
+and machine home. It serves up to 80 clients and exits after 30 seconds idle.
 It never runs provider commands. Cache failures fall back to ordinary execution.
 The operating-system account is the trust boundary. Namespaces prevent accidental
 reuse, not access by other programs running under that account.
@@ -80,3 +80,37 @@ to serialize reads again. No migration or installation is required. Check the
 and [CLI timing](../scripts/testbed-bench.py) with Python 3 and a path to the
 built binary. Compare like builds under the same load. Keep these paths opt-in
 where checking versions costs as much as reading the values.
+
+## Shared read execution
+
+For a stateless provider that can answer multiple JSON lines per connection, set
+`HARNESS_TESTBED_POOL_PROVIDER` to its manifest name and `HARNESS_TESTBED_SCOPE`
+to a non-secret identity, tenant and configuration generation. The socket is
+`$HARNESS_HOME/tb-cache/providers/<name>.sock`. The providers directory must
+belong to the current user with mode 0700. Each socket serves one configured
+target. Give different targets distinct names. The provider must authorize each
+read and return one JSON object per line. Do not select a target from the client
+environment inside the helper. Request and response frames are limited to 256 KiB.
+
+Only v1 identify reads with an actor, no token or write precondition and a 1–300
+second deadline qualify. The broker ignores arbitrary command paths and never
+forwards writes. Without an endpoint or opt-in, the ordinary command is used.
+Once selected, the socket path takes priority over conditional caching. A failed
+exchange fails the read without retrying through a second transport.
+
+One helper per private machine home rotates between checkout queues. Up to eight
+distinct reads can run, four per checkout, with 64 waiting callers. Identical
+in-flight reads share one response. Identity includes the checkout, cwd, selected
+manifest, actor, task, instance, scope, socket identity and all request fields
+except the random ID. A later read checks again. Connections are exclusively
+leased and bounded to 16 total. On checkout, idle connections older than 30 seconds,
+closed peers and peers with unexpected pending data are discarded. Worker idle
+shutdown releases the pool. Provider services have their own lifetime.
+
+The [read-only Git example](../scripts/testbed-git-provider.py) takes one repository
+path and serves code.head on githead.sock. Start it with an explicit private
+HARNESS_HOME and a matching githead provider manifest. Stop it with Ctrl-C.
+Unset HARNESS_TESTBED_POOL_PROVIDER before withdrawing the endpoint. The
+[real checkout comparison](../scripts/testbed-live.py) takes a binary and a
+repository. The [scheduler test](../scripts/testbed-scheduling-test.py) takes a
+binary and deliberately delays reads to verify limits and namespace separation.

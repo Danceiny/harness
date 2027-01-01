@@ -24,10 +24,11 @@
 //! (or `observe`) with no `keys` asks for every fact the provider reads: the conformance kit relies on
 //! it to learn the keys it then asks for by name.
 use std::collections::BTreeMap;
-use std::io::Read as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::time::{Duration, Instant};
+use std::time::Duration;
+#[cfg(test)]
+use std::time::Instant;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -54,6 +55,9 @@ pub struct Manifest {
     /// Where the manifest was read from; not in the file.
     #[serde(skip)]
     pub path: PathBuf,
+    /// Selected checkout, including when the manifest comes from the user or organization.
+    #[serde(skip)]
+    pub checkout: PathBuf,
     /// Whose it is: `project`, `engineer` or `organization`; not in the file.
     #[serde(skip)]
     pub source: String,
@@ -197,6 +201,7 @@ pub fn catalogue(root: &Path) -> (Vec<Manifest>, Vec<String>) {
             match Manifest::load(&path) {
                 Ok(mut manifest) => {
                     manifest.source = source.to_string();
+                    manifest.checkout = root.to_owned();
                     found.push(manifest);
                 }
                 // `load` names the file in what it says.
@@ -270,7 +275,12 @@ pub fn call(manifest: &Manifest, op: Op, request: Request) -> Result<Response> {
             .unwrap_or_default();
     }
     let line = serde_json::to_value(&request).expect("a request is always JSON");
-    let scope = (op == Op::Identify)
+    let shared = if op == Op::Identify {
+        super::shared::try_read(manifest, &request)?
+    } else {
+        None
+    };
+    let scope = (op == Op::Identify && shared.is_none())
         .then(|| super::reuse::scope(manifest, &line))
         .flatten();
     if let Some(key) = &scope {
@@ -280,7 +290,12 @@ pub fn call(manifest: &Manifest, op: Op, request: Request) -> Result<Response> {
             return Ok(hit);
         }
     }
-    let response = exchange(manifest, what, &line)?;
+    let response = match shared {
+        None => exchange(manifest, what, &line)?,
+        Some(value) => serde_json::from_value(value).map_err(|error| {
+            HarnessError::new(format!("provider {name}: invalid shared reply: {error}"))
+        })?,
+    };
     let broken = response.violations(op);
     if !broken.is_empty() {
         crate::bail!(
@@ -318,47 +333,18 @@ fn exchange_json(manifest: &Manifest, what: &str, request: &Value) -> Result<Val
             program.display()
         ))
     })?;
-    let mut stdin = child.stdin.take().expect("stdin is piped");
-    let writer = std::thread::spawn(move || {
-        // A provider that does not read its request is not an error here; what it prints decides.
-        let _ = crate::util::feed(&mut stdin, line.as_bytes());
-    });
-    let mut stdout = child.stdout.take().expect("stdout is piped");
-    let waiter = std::thread::current();
-    let out = std::thread::spawn(move || {
-        let mut text = String::new();
-        let _ = stdout.read_to_string(&mut text);
-        waiter.unpark();
-        text
-    });
-    let mut stderr = child.stderr.take().expect("stderr is piped");
-    let err = std::thread::spawn(move || {
-        let mut text = String::new();
-        let _ = stderr.read_to_string(&mut text);
-        text
-    });
-    let deadline = Instant::now() + Duration::from_secs(timeout);
-    let mut interval = Duration::from_millis(1);
-    let status = loop {
-        match child.try_wait()? {
-            Some(status) => break status,
-            None if Instant::now() >= deadline => {
+    let (status, text, errors) =
+        match super::pipes::transfer(&mut child, line.as_bytes(), Duration::from_secs(timeout)) {
+            Ok(result) => result,
+            Err(error) => {
                 let _ = child.kill();
                 let _ = child.wait();
-                // The readers are left to finish on their own: a grandchild may still hold the pipes.
-                crate::bail!("provider {name}, {what}: no answer within {timeout}s");
+                if error.kind() == std::io::ErrorKind::TimedOut {
+                    crate::bail!("provider {name}, {what}: no answer within {timeout}s");
+                }
+                return Err(error.into());
             }
-            None => {
-                std::thread::park_timeout(
-                    interval.min(deadline.saturating_duration_since(Instant::now())),
-                );
-                interval = (interval * 2).min(Duration::from_millis(20));
-            }
-        }
-    };
-    let _ = writer.join();
-    let text = out.join().unwrap_or_default();
-    let errors = err.join().unwrap_or_default();
+        };
     let last = errors
         .lines()
         .map(str::trim)

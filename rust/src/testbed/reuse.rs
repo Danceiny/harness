@@ -25,7 +25,14 @@ pub(super) fn scope(manifest: &Manifest, line: &Value) -> Option<String> {
     request.as_object_mut()?.remove("id");
     let cwd = std::env::current_dir().ok()?.canonicalize().ok()?;
     let path = manifest.path.canonicalize().ok()?;
-    let material = json!([scope, cwd.to_str()?, path.to_str()?, manifest, request]);
+    let material = json!([
+        scope,
+        cwd.to_str()?,
+        path.to_str()?,
+        manifest.checkout.to_str()?,
+        manifest,
+        request
+    ]);
     Some(format!("{:x}", Sha256::digest(material.to_string())))
 }
 

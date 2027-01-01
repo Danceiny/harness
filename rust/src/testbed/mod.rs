@@ -10,11 +10,15 @@
 //! first; what is shared carries the resource's own version, and writes are conditional on it.
 pub mod broker;
 pub mod ledger;
+mod pipes;
+mod pool;
 pub mod protocol;
 pub mod provider;
 pub mod resolve;
 mod reuse;
 pub mod run;
+mod scheduler;
+mod shared;
 pub mod spec;
 pub mod stage;
 pub mod validate;

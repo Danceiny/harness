@@ -1,6 +1,6 @@
-//! Optional per-installation, per-user memo store. Values are opaque and never authoritative.
+//! Per-user transient broker for conditional reads and explicitly enabled socket providers.
 //! The caller owns scoping and revalidation. Missing, busy or incompatible brokers mean a miss.
-//! No provider executable, credential, environment or working directory is needed here.
+//! The worker never executes provider binaries or inherits the caller environment.
 use std::{
     collections::VecDeque,
     fs::{self, File},
@@ -18,15 +18,15 @@ use std::{
     time::{Duration, Instant},
 };
 
-const ARG: &str = "--internal-testbed-cache-v1";
-const SOCKET: &str = "v1.sock";
+const ARG: &str = "--internal-testbed-cache-v2";
+const SOCKET: &str = "v2.sock";
 const IDLE: Duration = Duration::from_secs(30);
 const IO: Duration = Duration::from_millis(150);
 const MAX_VALUE: usize = 256 * 1024;
 const MAX_ENTRIES: usize = 64; // At most 16 MiB plus keys and bounded I/O buffers.
-const MAX_CLIENTS: usize = 16;
+const MAX_CLIENTS: usize = 80;
 
-fn directory() -> io::Result<PathBuf> {
+pub(super) fn directory() -> io::Result<PathBuf> {
     let home = crate::machine::machine_home();
     let dir = home.join("tb-cache");
     fs::DirBuilder::new()
@@ -66,7 +66,7 @@ fn socket_path(dir: &Path) -> io::Result<PathBuf> {
         return Err(io::ErrorKind::PermissionDenied.into());
     }
     let digest = Sha256::digest(canonical.as_os_str().as_encoded_bytes());
-    Ok(short.join(format!("v1-{digest:x}")))
+    Ok(short.join(format!("v2-{digest:x}")))
 }
 
 fn exclusive(dir: &Path) -> io::Result<File> {
@@ -79,6 +79,9 @@ fn exclusive(dir: &Path) -> io::Result<File> {
 }
 
 fn connect(dir: &Path, start: bool) -> io::Result<UnixStream> {
+    connect_with_timeout(dir, start, IO)
+}
+fn connect_with_timeout(dir: &Path, start: bool, wait: Duration) -> io::Result<UnixStream> {
     let socket = socket_path(dir)?;
     match UnixStream::connect(&socket) {
         Ok(stream) => return Ok(stream),
@@ -124,7 +127,7 @@ fn connect(dir: &Path, start: bool) -> io::Result<UnixStream> {
             let _ = child.wait();
         })?;
     }
-    let deadline = Instant::now() + IO;
+    let deadline = Instant::now() + wait;
     loop {
         match UnixStream::connect(&socket) {
             Ok(stream) => return Ok(stream),
@@ -185,6 +188,20 @@ pub fn put(key: &str, value: &str) {
     let _ = exchange(key, Some(value));
 }
 
+// Non-hex opcode keeps reads separate from opaque cache entries.
+const READ: [u8; 64] = [b'!'; 64];
+pub(super) fn request(dir: &Path, data: &str, timeout: Duration) -> io::Result<String> {
+    if data.len() > MAX_VALUE {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    let mut stream = connect_with_timeout(dir, true, timeout.min(Duration::from_secs(5)))?;
+    stream.set_read_timeout(Some(timeout))?;
+    stream.set_write_timeout(Some(IO))?;
+    stream.write_all(&READ)?;
+    send(&mut stream, Some(data))?;
+    receive(&mut stream)?.ok_or(io::ErrorKind::UnexpectedEof.into())
+}
+
 type Store = Mutex<VecDeque<([u8; 64], String)>>;
 
 fn handle(mut stream: UnixStream, store: &Store) -> io::Result<()> {
@@ -192,6 +209,16 @@ fn handle(mut stream: UnixStream, store: &Store) -> io::Result<()> {
     stream.set_write_timeout(Some(IO))?;
     let mut key = [0; 64];
     stream.read_exact(&mut key)?;
+    if key == READ {
+        let data = receive(&mut stream)?.ok_or(io::ErrorKind::InvalidInput)?;
+        let reply = super::shared::execute(&data).unwrap_or_else(|e| {
+            serde_json::json!({
+                "ok": false, "code": "unavailable", "error": format!("shared identify: {e}")
+            })
+            .to_string()
+        });
+        return send(&mut stream, Some(&reply));
+    }
     if !valid(&key) {
         return Err(io::ErrorKind::InvalidData.into());
     }

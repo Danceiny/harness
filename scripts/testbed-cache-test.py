@@ -65,7 +65,7 @@ esac
         read(expected=state)
         assert trace()[-2:] == ["check", "full"], trace()
     print("verified, isolated, concurrent, changed and failed checks:", trace(), flush=True)
-    socket = home / "tb-cache/v1.sock"
+    socket = home / "tb-cache/v2.sock"
     assert socket.exists()
     deadline = time.monotonic() + 40
     while socket.exists() and time.monotonic() < deadline:

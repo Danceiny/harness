@@ -2879,6 +2879,9 @@ pub fn scope_reach(scenario: &str, scope: &str) -> String {
 
 /// What a yes to this request covers, in words.
 pub fn request_reach(request: &Value) -> String {
+    if request["prepared"] == true {
+        return "only this exact command once in the original checkout".into();
+    }
     if text_field(request, "origin") != CONTRACT {
         return scope_reach(
             text_field(request, "scenario"),
@@ -3892,7 +3895,7 @@ pub fn gate(
         &decision.mark,
         &decision.facts,
         &decision.remote,
-        true,
+        Filing::Spend,
     );
     let (request, status) = match filed {
         // A hook error may be treated as a missing hook. A stale assistance
@@ -3905,7 +3908,10 @@ pub fn gate(
         result => result?,
     };
     decision.request = request.clone();
-    if status == "approved" {
+    if status == DENY {
+        decision.action = DENY.into();
+        decision.reason = text_field(&request, "reason").into();
+    } else if status == "approved" {
         decision.action = ALLOW.to_string();
         decision.reason = format!(
             "approved by the human ({})",
@@ -4036,6 +4042,118 @@ fn spend_covered(state: &mut Value, grant: &Value, to_state: &str) -> Result<()>
     Ok(())
 }
 
+pub(crate) fn pinned_merge(command: &str) -> bool {
+    // Only a literal, head-pinned merge with one numeric target. The tripwire
+    // itself resolves the repository, scope, risk and content fingerprint.
+    static PINNED: OnceLock<Regex> = OnceLock::new();
+    let pinned = PINNED.get_or_init(|| {
+        Regex::new(concat!(
+            r"^gh pr merge [0-9]+ (?:(?:-R|--repo) [A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+ )?",
+            r"--(?:merge|squash|rebase) --match-head-commit [0-9a-fA-F]{40}$"
+        ))
+        .expect("literal head-pinned merge")
+    });
+    command.len() <= 300 && pinned.is_match(command)
+}
+
+/// An agent can name the precise tripwire before the tool runs. Prepare that
+/// question in the original checkout instead of filing an independent
+/// declaration. No existing declaration is converted. Only the normal tool
+/// gate may spend the resulting answer.
+pub(crate) fn prepare_merge(
+    project: &Project,
+    scope: &str,
+    command: &str,
+    what: &str,
+    task: &str,
+    session: &str,
+    wait: bool,
+) -> Result<Option<(Value, String)>> {
+    if !scope.starts_with("pull-request-merge:")
+        || !scope.contains('/')
+        || !pinned_merge(command)
+        || std::env::var_os("HARNESS_TEAM_ASSIST").is_some()
+        || !crate::distillation::permits_local_recall(project)
+    {
+        return Ok(None);
+    }
+    let cwd = std::env::current_dir()?;
+    let d = inspect(
+        Some(project),
+        "Bash",
+        command,
+        "",
+        None,
+        &cwd.to_string_lossy(),
+        None,
+    );
+    if d.action == DENY {
+        return Ok(Some((json!({"reason":d.reason}), DENY.into())));
+    }
+    let policy = load_policy(Some(project), false);
+    let exact = format!("{scope}#{}", &fingerprint(command)[..10]);
+    if policy.threshold(SHARED_CHANGE) != 0
+        || policy.mode(SHARED_CHANGE) != ASK
+        || policy.level_of(SHARED_CHANGE, "", &exact) == RED
+        || crate::freeze::active(&policy.freezes, util::now(), SHARED_CHANGE, &exact).is_some()
+    {
+        return Ok(None);
+    }
+    if d.action != ASK
+        || d.rule != "shared-change.pull-request-merge"
+        || d.scope != scope
+        || d.scenario != SHARED_CHANGE
+        || d.level == RED
+        || !d.remote.is_empty()
+        || d.freeze.is_some()
+        || !d.grants.is_empty()
+    {
+        return Ok(None);
+    }
+    let mut state = read_state()?;
+    normalise(&mut state)?;
+    let key = project_key(Some(project));
+    let checkout = paths::checkout(&project.root);
+    if find_grant(&state, ORDINARY, SHARED_CHANGE, &exact, &key, "declared").is_some()
+        || state["requests"].as_object().unwrap().values().any(|r| {
+            r["project"] == key
+                && r["scenario"] == SHARED_CHANGE
+                && r["scope"] == exact
+                && r["origin"] == "declared"
+                && (r["checkout"] == checkout || text_field(r, "checkout").is_empty())
+                && matches!(state_of(r), PENDING | NEEDS_PLAN | "approved")
+        })
+    {
+        return Ok(None);
+    }
+    if !wait {
+        if let Some(hint) =
+            crate::distillation::approval::preflight::check(project, &d, command, task)
+        {
+            return Ok(Some((json!({"hint":hint}), "preflight".into())));
+        }
+    }
+    let shown = format!("Once in this checkout: {} — {}", d.what, what);
+    file_with(
+        Some(project),
+        &d.scenario,
+        &d.scope,
+        &shown,
+        command,
+        &d.rule,
+        "tripwire",
+        task,
+        session,
+        "",
+        &d.reason,
+        &d.mark,
+        &d.facts,
+        &d.remote,
+        Filing::Prepare,
+    )
+    .map(Some)
+}
+
 /// Ask the human. Returns (request, status): `granted` | `approved` | `pending` | `needs-plan`.
 ///
 /// `needs-plan` is a red line nobody has been told about yet: the asker first says what it affects and
@@ -4075,7 +4193,7 @@ pub fn file_request(
         mark,
         &[],
         &reached(command),
-        true,
+        Filing::Spend,
     )
 }
 
@@ -4108,7 +4226,7 @@ pub fn file_contract(
         mark,
         facts,
         "",
-        true,
+        Filing::Spend,
     )
 }
 
@@ -4141,13 +4259,20 @@ pub fn file_unspent(
         "",
         &[],
         &reached(command),
-        false,
+        Filing::Unspent,
     )
 }
 
 /// The other machines a command that was declared changes something on.
 fn reached(command: &str) -> String {
     crate::far::changes(&read(command, "")).join(", ")
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Filing {
+    Spend,
+    Unspent,
+    Prepare,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -4166,8 +4291,9 @@ fn file_with(
     mark: &str,
     facts: &[String],
     remote: &str,
-    spend: bool,
+    filing: Filing,
 ) -> Result<(Value, String)> {
+    let spend = filing == Filing::Spend;
     let policy = load_policy(project, false);
     if !policy.scenarios.contains_key(scenario) {
         let mut known: Vec<&String> = policy.scenarios.keys().collect();
@@ -4251,6 +4377,7 @@ fn file_with(
     let level = policy.level_of(scenario, rule, &scope);
     let freeze = crate::freeze::active(&policy.freezes, util::now(), scenario, &scope).cloned();
     let mut grant_id: Option<String> = None;
+    let mut refused = None;
     let mut spent: Option<Value> = None;
     let mut fresh: Option<Value> = None;
     let mut newly_asked = false;
@@ -4330,12 +4457,34 @@ fn file_with(
                             continue;
                         }
                         if request_mark != mark
+                            || ((filing == Filing::Prepare || request["prepared"] == true)
+                                && text_field(&request, "command") != command)
                             || kind_of(request.get("origin").and_then(Value::as_str).unwrap_or(""))
                                 != kind
                         {
                             continue;
                         }
                         let state_name = request.get("state").and_then(Value::as_str).unwrap_or("");
+                        if request["prepared"] == true {
+                            if request["rule"] != rule
+                                || request["level"] != level
+                                || !remote.is_empty()
+                                || freeze.is_some()
+                            {
+                                continue;
+                            }
+                            if state_name == "denied" {
+                                let hours = settings().request_ttl_hours;
+                                let ttl =
+                                    chrono::TimeDelta::hours(if hours == 0 { 24 } else { hours });
+                                if when(request.get("created"))
+                                    .is_some_and(|start| util::now() - start <= ttl)
+                                {
+                                    refused = Some(request);
+                                }
+                                continue;
+                            }
+                        }
                         if state_name == "approved" {
                             if let Some(stored) = state
                                 .get_mut("requests")
@@ -4397,7 +4546,7 @@ fn file_with(
                             break;
                         }
                     }
-                    if spent.is_none() && fresh.is_none() {
+                    if spent.is_none() && fresh.is_none() && refused.is_none() {
                         let mut ident = util::new_id("R")?;
                         while state
                             .get("requests")
@@ -4413,6 +4562,9 @@ fn file_with(
                             ("scope", Value::String(scope.clone())),
                             ("project", Value::String(key.clone())),
                         ];
+                        if filing == Filing::Prepare {
+                            fields.push(("prepared", Value::Bool(true)));
+                        }
                         if !assistance.is_empty() {
                             fields.push(("assistance", Value::String(assistance.clone())));
                         }
@@ -4504,6 +4656,15 @@ fn file_with(
             );
         }
         return Ok((spent, "approved".to_string()));
+    }
+    if fresh.is_none() {
+        if let Some(mut previous) = refused {
+            previous["reason"] = json!(format!(
+                "The human refused this exact command ({}). Do not ask again.",
+                text_field(&previous, "id")
+            ));
+            return Ok((previous, DENY.into()));
+        }
     }
     let mut fresh = fresh.expect("a request was filed");
     let existing = fresh.get("_existing") == Some(&Value::Bool(true));
@@ -5086,7 +5247,11 @@ pub(crate) fn decide_checked(
                 if assisted && always {
                     bail!("team assistance permits one operation on this request only");
                 }
-                let once = once || assisted;
+                let prepared = state["requests"][request_id.as_str()]["prepared"] == true;
+                if prepared && always {
+                    bail!("a prepared command can only be approved once");
+                }
+                let once = once || assisted || prepared;
                 let red = policy.level_of_request(&state["requests"][request_id.as_str()]) == RED;
                 if red && approve && always {
                     bail!(
@@ -5272,7 +5437,7 @@ pub(crate) fn decide_checked(
         ("scope", Value::String(scope)),
         ("project_id", Value::String(project)),
         ("via", Value::String(via.to_string())),
-        ("once", Value::Bool(once)),
+        ("once", outcome.request["once"].clone()),
     ];
     if !emergency.is_empty() {
         fields.push(("emergency", Value::Bool(true)));

@@ -899,3 +899,30 @@ counts once, against the earliest wait window. A reply in the same second has am
 order. A late, missing or ambiguous reply does not count as an answer inside the window.
 These are agent instructions, not measurements of human attention. For an expired approval,
 check the actual result before asking again. The old approval cannot authorize another attempt.
+
+### Before contacting the human
+
+An agent that declares a single, literal `gh pr merge` with a numeric PR, a merge method and
+a full `--match-head-commit` can prepare the tool's own request. The repository scope must
+match what the tripwire reads. This applies with local distillation on, counting off and
+ordinary shared-change policy. Older declarations keep their original meaning. The prepared
+answer is for one exact command in the original checkout. The tool gate consumes it.
+A fresh refusal holds for that request's lifetime. Changing the head needs a new decision.
+
+If another checkout or an earlier filing may already cover the work, check the actual result
+first. The same check applies when two distinct commands among the last three outcomes for
+the same merge or protected push target in seven days were withdrawn, including the latest.
+A refusal in that window prevents learning a withdrawal pattern. A check runs no command,
+creates no request and notifies nobody. The CLI returns 3. If still needed after verification,
+repeat the exact request within 15 minutes for normal authorization. Explicit waits, high-bar
+tasks, red lines, freezes and remote changes skip this early stop.
+
+During an interactive retry the agent can get a receipt check instead of another form
+instruction for up to 90 seconds, bounded by the task budget. A Codex form answer does
+not establish that an external notification works. Both retry clocks use bounded private
+caches of digests and timestamps. They cannot give permission.
+
+`preflight_estimate` replays historical opportunities before live policy, task, budget and
+client checks. It shows subsequent withdrawals and answers separately. `observed_preflight`
+counts distinct checks and requests with repeated form instructions held over seven days.
+Neither is a count of human interruptions saved.

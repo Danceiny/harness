@@ -102,14 +102,22 @@ fn before_work(constraint: &Constraint) -> bool {
 /// Resolve every project item of `project` that says what it must run on, for `task_id`. Items in
 /// the contract's order; items without an environment are left out. Asks are drafted on the task.
 pub fn resolve(project: &Project, task_id: &str) -> Vec<Resolved> {
+    resolve_items(project, task_id, false)
+}
+
+pub fn resolve_items(project: &Project, task_id: &str, discovery_only: bool) -> Vec<Resolved> {
     let terms = crate::contract::in_force(project);
     let mut out = Vec::new();
+    let mut task_info = None;
     for (item_id, item) in terms
         .get("items")
         .and_then(Value::as_object)
         .into_iter()
         .flatten()
     {
+        if discovery_only && item["discover"] != true {
+            continue;
+        }
         let provider_name = item.get("provider").and_then(Value::as_str).unwrap_or("");
         let spec = match item_spec(item) {
             Some(Ok(spec)) => spec,
@@ -121,9 +129,82 @@ pub fn resolve(project: &Project, task_id: &str) -> Vec<Resolved> {
                 });
                 continue;
             }
-            None if provider_name.is_empty() => continue,
+            None if provider_name.is_empty() && item["discover"] != true => continue,
             None => Spec::default(),
         };
+        if item.get("discover").and_then(Value::as_bool) == Some(true) {
+            let (task, changed) = task_info.get_or_insert_with(|| {
+                let task = crate::tasks::load(task_id).ok();
+                let changed = task
+                    .as_ref()
+                    .and_then(|t| crate::tasks::changed_files(&project.root, t).ok().flatten());
+                (task, changed)
+            });
+            if let Some(paths) = item["when"].as_array() {
+                if !paths.is_empty()
+                    && !task
+                        .as_ref()
+                        .is_some_and(|t| super::selection::hinted(item, t))
+                    && changed.as_ref().is_some_and(|files| {
+                        !files.iter().any(|f| {
+                            paths
+                                .iter()
+                                .filter_map(Value::as_str)
+                                .any(|p| util::glob_match(f, p))
+                        })
+                    })
+                {
+                    continue;
+                }
+            }
+            let choice = (|| -> crate::util::Result<_> {
+                if provider_name.is_empty() {
+                    crate::bail!("discover requires a provider")
+                }
+                let m = run::find_provider(&project.root, provider_name)?;
+                let reads = table(item, "read");
+                let sources = run::Sources {
+                    root: &project.root,
+                    task: task_id,
+                    reads: &reads,
+                    provider: Some(&m),
+                };
+                let plan = super::stage::Plan::of(item.as_object().expect("project item"))?;
+                let binding = run::binding(
+                    &project.root,
+                    task.as_ref()
+                        .map(|t| t.baselines.as_slice())
+                        .unwrap_or_default(),
+                );
+                super::selection::select(&sources, &spec, &plan, item_id, &binding)
+            })();
+            let (ready, line) = match choice {
+                Ok(c) if c.prepare.is_empty() => (
+                    true,
+                    format!("selected {} on {}", c.instance, provider_name),
+                ),
+                Ok(c) => (
+                    false,
+                    format!(
+                        "selected {} on {}; prepare on check: {}",
+                        c.instance,
+                        provider_name,
+                        c.prepare
+                            .iter()
+                            .map(|p| p.0.as_str())
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    ),
+                ),
+                Err(e) => (false, e.message),
+            };
+            out.push(Resolved {
+                item: item_id.clone(),
+                ready,
+                line,
+            });
+            continue;
+        }
         out.push(resolve_one(
             project,
             task_id,

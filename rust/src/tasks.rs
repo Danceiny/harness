@@ -6980,6 +6980,7 @@ impl<'a> Evaluation<'a> {
         provider_name: &str,
         live: bool,
         plan: &crate::testbed::stage::Plan,
+        bindings: &[(String, String)],
     ) -> Result<ItemResult> {
         use crate::testbed::{run, spec::Spec, stage, validate};
         let source = "project";
@@ -6996,12 +6997,16 @@ impl<'a> Evaluation<'a> {
                 Err(error) => return Ok(fail(format!("{}; not run", error.message))),
             }
         };
+        if plan.discover && manifest.is_none() {
+            return Ok(fail("discover requires a provider; not run".to_owned()));
+        }
         if !plan.is_empty() && manifest.is_none() {
             return Ok(fail(
                 "claim, prepare and act go through a provider, and this item names none; not run"
                     .to_string(),
             ));
         }
+        let live = live || plan.discover;
         let described = spec.describe();
         let key = if live {
             String::new()
@@ -7067,7 +7072,65 @@ impl<'a> Evaluation<'a> {
         // party claimed all or none, and the changes prepared. Everything is given back and undone
         // after the cells, whatever they did.
         let dir = task_dir(&self.task.id);
+        let _stage_guard = if plan.discover
+            || manifest.as_ref().is_some_and(|m| m.recovery) && plan.act.is_some()
+        {
+            Some(util::locked(
+                &dir.join("recovery-stage"),
+                util::LOCK_TIMEOUT,
+            )?)
+        } else {
+            None
+        };
         let mut ledger = crate::testbed::ledger::Ledger::load(&dir)?;
+        if plan.discover {
+            if let Err(why) =
+                stage::reconcile_preparations(&project.root, &self.task.id, &mut ledger)
+            {
+                return Ok(fail(format!("{why}; not run")));
+            }
+            if let Some(open) = ledger
+                .open_effects()
+                .into_iter()
+                .find(|o| o.restore.is_some())
+            {
+                return Ok(fail(format!(
+                    "unverified cleanup: run harness testbed compensate {} {} before another check",
+                    open.provider, open.effect.id
+                )));
+            }
+        }
+        let mut selected = String::new();
+        let mut chosen = plan.clone();
+        let mut original = None;
+        if plan.discover {
+            let sources = run::Sources {
+                root: &project.root,
+                reads,
+                provider: manifest.as_ref(),
+                task: &self.task.id,
+            };
+            match crate::testbed::selection::select(
+                &sources,
+                &spec,
+                plan,
+                item_id,
+                &run::binding(&project.root, &self.task.baselines),
+            ) {
+                Ok(choice) => {
+                    selected = choice.instance;
+                    chosen.prepare = choice.prepare;
+                    original = Some(choice.before);
+                }
+                Err(error) => return Ok(fail(format!("{error}; not run"))),
+            }
+        }
+        let plan = &chosen;
+        let description = if selected.is_empty() {
+            plan.describe()
+        } else {
+            format!("instance={selected} {}", plan.describe())
+        };
         let mut held = Vec::new();
         let mut effects = Vec::new();
         if let Some(manifest) = manifest.as_ref().filter(|_| !plan.is_empty()) {
@@ -7088,14 +7151,9 @@ impl<'a> Evaluation<'a> {
                         "{} on {} for {item_id}: {}",
                         op.name(),
                         manifest.name,
-                        plan.describe()
+                        description
                     ),
-                    format!(
-                        "testbed {} {} {}",
-                        op.name(),
-                        manifest.name,
-                        plan.describe()
-                    ),
+                    format!("testbed {} {} {}", op.name(), manifest.name, description),
                     format!("testbed:{}:{}", manifest.name, op.name()),
                 ]);
             }
@@ -7122,14 +7180,22 @@ impl<'a> Evaluation<'a> {
             let staged = stage::claim_party(
                 manifest,
                 &self.task.id,
-                "",
+                &selected,
                 &plan.claim,
                 &claim_keys,
                 &mut ledger,
             )
             .and_then(|got| {
                 held = got;
-                stage::prepare(manifest, &self.task.id, "", &plan.prepare, &mut ledger, &at)
+                stage::prepare(
+                    manifest,
+                    &self.task.id,
+                    &selected,
+                    &plan.prepare,
+                    original.as_ref(),
+                    &mut ledger,
+                    &at,
+                )
             });
             match staged {
                 Ok(made) => effects = made,
@@ -7174,7 +7240,7 @@ impl<'a> Evaluation<'a> {
                             .join(", ")
                     )
                 };
-                let before = match run::identify(&sources, &keys, &cell) {
+                let before = match run::identify_at(&sources, &keys, &cell, &selected) {
                     Ok(found) => found,
                     Err(error) => return Ok(fail(format!("{}{at}; not run", error.message))),
                 };
@@ -7209,17 +7275,34 @@ impl<'a> Evaluation<'a> {
                 };
                 let mut after = |exit_code: i32| {
                     if exit_code == 0 {
-                        record.validation = Some(match run::identify(&sources, &keys, &cell) {
-                            Ok(again) => validate::compare(&before.fingerprint, &again.fingerprint),
-                            Err(error) => validate::Validation {
-                                drifted: vec![validate::Drift {
-                                    key: "*".to_string(),
-                                    before: "read".to_string(),
-                                    after: format!("(cannot read again: {})", error.message),
-                                }],
-                                unversioned: Vec::new(),
-                            },
-                        });
+                        record.validation =
+                            Some(match run::identify_at(&sources, &keys, &cell, &selected) {
+                                Ok(again)
+                                    if !selected.is_empty()
+                                        && (again.needs_human.is_some()
+                                            || again.instance != selected) =>
+                                {
+                                    validate::Validation {
+                                        drifted: vec![validate::Drift {
+                                            key: "instance".into(),
+                                            before: selected.clone(),
+                                            after: "unavailable".into(),
+                                        }],
+                                        unversioned: vec![],
+                                    }
+                                }
+                                Ok(again) => {
+                                    validate::compare(&before.fingerprint, &again.fingerprint)
+                                }
+                                Err(error) => validate::Validation {
+                                    drifted: vec![validate::Drift {
+                                        key: "*".to_string(),
+                                        before: "read".to_string(),
+                                        after: format!("(cannot read again: {})", error.message),
+                                    }],
+                                    unversioned: Vec::new(),
+                                },
+                            });
                         for (window_key, within_s, until) in cell_spec.windows() {
                             let window = match &manifest {
                             Some(manifest) => validate::observe(
@@ -7263,6 +7346,9 @@ impl<'a> Evaluation<'a> {
                     ledger.save(&dir)?;
                     match acted {
                         Ok(made) => effects.extend(made),
+                        Err(why) if manifest.recovery => {
+                            return Ok(fail(format!("{why}{at}; check the ledger before retrying")))
+                        }
                         Err(why) => return Ok(fail(format!("{why}{at}; not run"))),
                     }
                 }
@@ -7278,6 +7364,16 @@ impl<'a> Evaluation<'a> {
                     None
                 };
                 let mut child_env = run::cell_env(&cell);
+                child_env.extend_from_slice(bindings);
+                if plan.discover {
+                    child_env.push(("HARNESS_TESTBED_INSTANCE".into(), selected.clone()));
+                    child_env.push(("HARNESS_TESTBED_TASK".into(), self.task.id.clone()));
+                    child_env.push((
+                        "HARNESS_TESTBED_FACTS".into(),
+                        serde_json::to_string(&crate::testbed::under_test_of(&before.fingerprint))
+                            .map_err(|e| util::HarnessError::new(e.to_string()))?,
+                    ));
+                }
                 child_env.extend(
                     slot.as_ref()
                         .map(|guard| guard.child_env())
@@ -7368,6 +7464,9 @@ impl<'a> Evaluation<'a> {
             let unversioned: std::collections::BTreeSet<String> =
                 passed.iter().flat_map(|(_, keys)| keys.clone()).collect();
             let mut detail = format!("on {described}");
+            if plan.discover {
+                detail.push_str(&format!(" via {provider_name}/{selected}"));
+            }
             if cells.len() > 1 {
                 detail.push_str(&format!(", {} cells", cells.len()));
             }
@@ -7397,6 +7496,9 @@ impl<'a> Evaluation<'a> {
         stuck.extend(stage::release(manifest, &self.task.id, &held, &mut ledger));
         ledger.save(&dir)?;
         let mut outcome = outcome?;
+        if plan.discover && !stuck.is_empty() {
+            outcome.status = "fail".into();
+        }
         if !effects.is_empty() || !held.is_empty() {
             outcome.detail.push_str(&if stuck.is_empty() {
                 format!("; {} undone, {} given back", effects.len(), held.len())
@@ -7575,7 +7677,9 @@ impl<'a> Evaluation<'a> {
                     .collect()
             })
             .unwrap_or_default();
-        if !self.applies(&when) {
+        if !self.applies(&when)
+            && !(extra["discover"] == true && crate::testbed::selection::hinted(extra, task))
+        {
             return Ok(Some(result(
                 item_id,
                 &text,
@@ -7643,38 +7747,43 @@ impl<'a> Evaluation<'a> {
                 )));
             }
         };
-        let verdict =
-            if !env.is_empty() || !provider.is_empty() || !wanted.is_empty() || !plan.is_empty() {
-                let mut whole = env.clone();
-                for (key, value) in &wanted {
-                    whole
-                        .entry(key.clone())
-                        .or_insert_with(|| Value::String(value.clone()));
-                }
-                self.command_env(
-                    project,
-                    item_id,
-                    &text,
-                    &command,
-                    Some(minutes),
-                    &whole,
-                    &table("read"),
-                    &provider,
-                    live,
-                    &plan,
-                )?
-            } else {
-                self.command(
-                    project,
-                    item_id,
-                    &text,
-                    "project",
-                    &command,
-                    Some(minutes),
-                    live,
-                    false,
-                )?
-            };
+        let verdict = if plan.discover
+            || !env.is_empty()
+            || !provider.is_empty()
+            || !wanted.is_empty()
+            || !plan.is_empty()
+        {
+            let mut whole = env.clone();
+            for (key, value) in &wanted {
+                whole
+                    .entry(key.clone())
+                    .or_insert_with(|| Value::String(value.clone()));
+            }
+            self.command_env(
+                project,
+                item_id,
+                &text,
+                &command,
+                Some(minutes),
+                &whole,
+                &table("read"),
+                &provider,
+                live,
+                &plan,
+                &[],
+            )?
+        } else {
+            self.command(
+                project,
+                item_id,
+                &text,
+                "project",
+                &command,
+                Some(minutes),
+                live,
+                false,
+            )?
+        };
         if signer.is_empty() {
             return Ok(Some(verdict));
         }
@@ -7805,6 +7914,72 @@ impl<'a> Evaluation<'a> {
 }
 
 const APPEARED_NOTE: &str = "the repository appeared under the root after the task began; everything in it is this task's work";
+
+/// Workflow data goes to the selected command as environment values, never shell syntax.
+pub(crate) fn run_capability(
+    project: &Project,
+    task: &Task,
+    label: &str,
+    provider: &str,
+    profile: &Value,
+    bindings: &[(String, String)],
+) -> Result<ItemResult> {
+    let mut ev = Evaluation::new(&project.root, task, true)?;
+    let mut plan = crate::testbed::stage::Plan::of(
+        profile
+            .as_object()
+            .ok_or_else(|| util::HarnessError::new("missing profile"))?,
+    )?;
+    plan.discover = true;
+    let command = profile["run"]
+        .as_str()
+        .ok_or_else(|| util::HarnessError::new("missing runner"))?;
+    let env = profile["env"]
+        .as_object()
+        .ok_or_else(|| util::HarnessError::new("missing environment"))?;
+    let row = ev.command_env(
+        project,
+        label,
+        label,
+        command,
+        Some(project.config()?.gates.timeout_minutes as f64),
+        env,
+        &BTreeMap::new(),
+        provider,
+        true,
+        &plan,
+        bindings,
+    )?;
+    ev.finish(&project.root)?;
+    Ok(row)
+}
+
+/// Run only the project discovery items through the normal authorization and evidence path.
+pub fn environment_checks(project: &Project, task: &Task) -> Result<Vec<ItemResult>> {
+    if !in_checkout(task, &project.root) {
+        crate::bail!("run the check from the task checkout")
+    }
+    let terms = contract::in_force(project);
+    let mut ev = Evaluation::new(&project.root, task, true)?;
+    let mut rows = vec![];
+    let minutes = project.config()?.gates.timeout_minutes as f64;
+    for (id, item) in terms["items"].as_object().into_iter().flatten() {
+        if item["discover"] != true
+            || terms["disable"]
+                .as_array()
+                .is_some_and(|v| v.iter().any(|x| x.as_str() == Some(id.as_str())))
+        {
+            continue;
+        }
+        if let Some(row) = ev.project_item(project, task, id, item, minutes, None)? {
+            if row.status != "skip" {
+                rows.push(row)
+            }
+        }
+    }
+    ev.finish(&project.root)?;
+    Ok(rows)
+}
 
 /// The work is committed check for one repository.
 /// The files the task changed, over all its repositories; None when that cannot be told.
@@ -8573,6 +8748,10 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
                 "",
             )
         });
+    }
+
+    if let Some(row) = crate::workflow::verdict(&project, task, terms["workflow"] == true) {
+        results.push(row);
     }
 
     // Claims and real effects in shared environments (H8): a task with no ledger is asked nothing; one

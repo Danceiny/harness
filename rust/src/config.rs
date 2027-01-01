@@ -961,6 +961,9 @@ impl Default for ProjectItem {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct DodConfig {
+    /// Require a fresh workflow verdict in addition to the project's normal gate.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub workflow: bool,
     /// Generic items switched off here, by name.
     pub disable: Vec<String>,
     pub item: Vec<ProjectItem>,
@@ -969,6 +972,7 @@ pub struct DodConfig {
 impl Default for DodConfig {
     fn default() -> Self {
         Self {
+            workflow: false,
             disable: Vec::new(),
             item: Vec::new(),
         }

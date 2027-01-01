@@ -171,6 +171,7 @@ mod verify_plan;
 mod verify_share;
 mod waits;
 pub mod worker;
+pub mod workflow;
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 mod mission;

@@ -2026,6 +2026,36 @@ fn specs() -> &'static Vec<CmdSpec> {
             vec![],
             vec![text_opt("name", "")],
         );
+        let org = || opt("org", "organization id; omit for personal work");
+        let organization = || required("org", "organization id");
+        let role = || required("role", "role to receive the method");
+        let digest = || required("digest", "exact digest from the preview");
+        let item = || vec![text("id", "item id")];
+        entry(&mut all, "field", "Work from a goal and source materials, with or without a repository.", true, vec![], vec![]);
+        entry(&mut all, "field start", "Draft from explicitly supplied files and prepare a grounded agent prompt.", false,
+            vec![org(), append("material","FILE","permitted source file (repeatable)")], vec![text("goal","desired outcome")]);
+        entry(&mut all, "field show", "Read a field task in its original scope.", false, vec![org()], item());
+        entry(&mut all, "field submit", "Check a structured answer against the original material.", false, vec![org(),required("result","answer JSON file")], item());
+        entry(&mut all, "field transfer", "Confirm selected personal sources for a new organization task.", false,
+            vec![organization(),required("goal","organization task goal"),append("material","SOURCE","selected source id (repeatable)")], item());
+        entry(&mut all, "methods", "Discover, review and distribute versioned playbooks without granting execution rights.", true, vec![], vec![]);
+        entry(&mut all, "methods init", "Create a self-managed organization for this engineer.", false, vec![], vec![text("org","organization id")]);
+        entry(&mut all, "methods member", "Set or remove a local engineer's membership.", false, vec![organization(), opt("role","one job role"),flag("transfer","permit confirmed material transfers"),flag("remove","remove this member")], vec![text("member","engineer name")]);
+        entry(&mut all, "methods bind", "Bind this checkout to a verified local organization.", false, vec![], vec![text("org","organization id or - to unbind")]);
+        entry(&mut all, "methods suggest", "Save a private playbook draft from a JSON file.", false, vec![], vec![text("file","strict playbook JSON")]);
+        entry(&mut all, "methods list", "List your available methods, candidate summaries and review queue.", false, vec![org()], vec![]);
+        entry(&mut all, "methods show", "Inspect a method before choosing whether to share or adopt it.", false, vec![org()], item());
+        entry(&mut all, "methods submit", "Submit one personal draft to the specified organization for review.", false, vec![organization()], item());
+        entry(&mut all, "methods approve", "Accept this exact submitted method for a role.", false, vec![organization(),role(),digest()], item());
+        entry(&mut all, "methods discard", "Delete a private draft without changing prior submissions.", false, vec![digest()], item());
+        entry(&mut all, "methods reject", "Return a submitted draft or decline a candidate.", false, vec![org(),digest()], item());
+        entry(&mut all, "methods disable", "Stop using a method without erasing its history.", false, vec![org(),digest()], item());
+        entry(&mut all, "methods publish", "Preview a separate outgoing edition. Supply its digest to publish.", false,
+            vec![organization(),required("book","reviewed standalone JSON with synthetic cases"),required("scope","visibility").with_choices(&["public","direct"]),opt("to","recipient organization link key for direct sharing"),required("dir","dedicated distribution directory"),opt("digest","authorize exactly this preview")],item());
+        entry(&mut all, "methods withdraw", "Replace a published edition with a signed withdrawal.", false, vec![organization(),required("dir","original distribution directory"),digest()], item());
+        entry(&mut all, "methods sync", "Read a signed catalog from a local or mirrored directory without enabling anything.", false, vec![org(),required("issuer","publisher signing public key")],vec![text("dir","catalog directory")]);
+        entry(&mut all, "methods find", "Search locally by goal across available playbooks.", false, vec![org()], vec![text_opt("goal","words in the goal")]);
+        entry(&mut all, "methods adopt", "Record local replay results and select the inspected version for use.", false, vec![org(),opt("role","required for an organization"),digest(),required("positive","local positive case and result"),required("negative","local counterexample and result")],item());
         entry(
             &mut all,
             "packs",
@@ -2971,6 +3001,11 @@ fn specs() -> &'static Vec<CmdSpec> {
             vec![],
             vec![text("task", "")],
         );
+        entry(&mut all, "workflow", "Compose domain playbooks and project infrastructure for a task.", false, vec![task_opt()], vec![]);
+        entry(&mut all, "workflow prompt", "Build the host planner prompt from the goal, live catalogue and evidence.", false, vec![task_opt()], vec![]);
+        entry(&mut all, "workflow run", "Execute a plan from standard input, or use a trusted local planner executable.", false, vec![task_opt(),opt("planner","absolute path to a trusted JSON planner executable")], vec![]);
+        entry(&mut all, "workflow resume", "Continue an interrupted read-only workflow after checking its context.", false, vec![task_opt()], vec![]);
+        entry(&mut all, "workflow status", "Inspect the task workflow, checks and evidence.", false, vec![task_opt()], vec![]);
         entry(&mut all, "testbed", "Verifiable environments: providers, what they read, the task's claims and effects.", true, vec![], vec![]);
         entry(&mut all, "testbed list", "The providers this project and this engineer can use.", false, vec![], vec![]);
         entry(&mut all, "testbed discover", "The instances a provider offers.", false, vec![], vec![text("provider", "")]);
@@ -3025,6 +3060,14 @@ fn specs() -> &'static Vec<CmdSpec> {
             false,
             vec![task_opt()],
             vec![text("provider", ""), text("effect", "")],
+        );
+        entry(
+            &mut all,
+            "testbed check",
+            "Discover, prepare, run and clean up matching project environment checks.",
+            false,
+            vec![task_opt()],
+            vec![],
         );
         entry(
             &mut all,
@@ -4378,7 +4421,10 @@ Prove
   evidence     list · show
   tools        the organization's operations
   x            run one of them: authorized, recorded
-  testbed      list · discover · identify · resolve · conform · ledger · claim · unclaim · act · compensate · serve · schema — verifiable environments
+  workflow     prompt · run · resume · status — plan from goals, playbooks and live resources
+  field        start · show · submit · transfer — work from a goal and documents, without a repository
+  methods      find · suggest · submit · approve · publish · sync · adopt — reviewed playbooks
+  testbed      list · discover · identify · resolve · check · conform · ledger · claim · unclaim · act · compensate · serve · schema — verifiable environments
   chain        the call chain in the handoff: draw it, check its times and retries
   timeline     what happened, on one clock: commits, runs, events, imported deploys and logs
   upkeep       what is due although nobody asked: old dependencies, checks that go both ways, rehearsals

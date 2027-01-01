@@ -1508,6 +1508,11 @@ fn session_start(run: &mut Run) -> Result<()> {
     if let Some(project) = run.project.as_ref() {
         crate::followup::resume(project);
     }
+    if let Some(project) = run.project.as_ref() {
+        if let Err(error) = crate::commands::testbed::wake_recovery(&project.root) {
+            run.say(&format!("{MARK} Could not start recovery: {error}"));
+        }
+    }
     let mut state = load_session(run);
     state.agent = run.agent.clone();
     if state.started.is_empty() {

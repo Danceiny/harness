@@ -54,6 +54,7 @@ pub mod evolve;
 mod exchange;
 pub mod expected;
 mod far;
+mod field;
 mod followup;
 mod followup_team;
 mod followup_worker;
@@ -172,6 +173,7 @@ mod verify_plan;
 mod verify_share;
 mod waits;
 pub mod worker;
+pub mod workflow;
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 mod mission;

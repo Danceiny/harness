@@ -8,6 +8,7 @@
   "properties": {
     "name": { "type": "string", "pattern": "^[A-Za-z0-9_-]+$" },
     "command": { "type": "string", "minLength": 1, "description": "Split at white space. The first word is a file beside the manifest, else a program on PATH; harness is the calling binary." },
+    "recovery": { "type": "boolean", "description": "Require durable operation identity and verified compensation." },
     "protocol": { "const": 1 },
     "dimensions": { "type": "array", "items": { "enum": ["code", "route", "config", "data", "identity", "client", "ext", "net", "time", "traffic", "observe"] } },
     "ops": { "type": "array", "items": { "enum": ["discover", "identify", "health", "claim", "unclaim", "prepare", "act", "observe", "compensate"] } },

@@ -1793,8 +1793,30 @@ const AUTHORITY_FILES: [&str; 9] = [
     "phones.json",
     "exchange.json",
 ];
-const AUTHORITY_DIRS: [&str; 6] = ["journal", "evidence", "contracts", "audit", "peers", "team"];
-const HUMAN_VERBS: [(&str, &str); 11] = [
+const AUTHORITY_DIRS: [&str; 8] = [
+    "journal",
+    "evidence",
+    "contracts",
+    "audit",
+    "peers",
+    "team",
+    "methods",
+    "field",
+];
+const HUMAN_VERBS: [(&str, &str); 24] = [
+    ("field", "transfer"),
+    ("methods", "init"),
+    ("methods", "member"),
+    ("methods", "bind"),
+    ("methods", "discard"),
+    ("methods", "submit"),
+    ("methods", "approve"),
+    ("methods", "reject"),
+    ("methods", "disable"),
+    ("methods", "sync"),
+    ("methods", "adopt"),
+    ("methods", "withdraw"),
+    ("methods", "publish"),
     ("decision", "choose"),
     ("auth", "approve"),
     ("auth", "channel"),
@@ -2009,10 +2031,11 @@ fn authority() -> Authority {
         .map(|name| format!("{}/{}", home, name))
         .collect();
     files.insert(format!("{}/{}", machine_home, machine::ROSTER));
-    let directories: Vec<String> = AUTHORITY_DIRS
+    let mut directories: Vec<String> = AUTHORITY_DIRS
         .iter()
         .map(|name| format!("{}/{}", home, name))
         .collect();
+    directories.push(format!("{machine_home}/method-orgs"));
     let mut whole = vec![home.clone()];
     for root in [engineers.clone(), machine_home.clone()] {
         if !whole.contains(&root) {
@@ -2228,7 +2251,12 @@ fn human_only(segment: &Segment) -> Option<String> {
         .collect();
     let first = verbs.first().copied().unwrap_or("");
     let second = verbs.get(1).copied().unwrap_or("");
-    if HUMAN_VERBS.contains(&(first, second))
+    if (HUMAN_VERBS.contains(&(first, second))
+        && !(first == "methods"
+            && second == "publish"
+            && !words
+                .iter()
+                .any(|w| w == "--digest" || w.starts_with("--digest="))))
         || (first == "auth" && second == "policy" && in_words(&words, "--edit"))
     {
         return Some(ONLY_HUMAN.to_string());
@@ -10025,6 +10053,36 @@ mod tests {
             "screen -ls",
         ] {
             assert_eq!(self_case(command).action, ALLOW, "{}", command);
+        }
+    }
+
+    #[test]
+    fn organization_authority_and_confirmed_transfers_are_human_decisions() {
+        let home = Home::new("auth-org-review-");
+        for command in [
+            "harness methods submit lesson --org studio",
+            "harness methods member sam --org studio --role desk",
+            "harness methods publish lesson --digest=abc",
+            "harness methods approve lesson --org studio --digest abc --role desk",
+            "harness field transfer report --org studio --material S1 --goal review",
+        ] {
+            assert_eq!(self_case(command).action, DENY, "{command}");
+        }
+        for command in [
+            "harness methods list",
+            "harness methods publish lesson --org studio",
+        ] {
+            assert_eq!(self_case(command).action, ALLOW, "{command}");
+        }
+        for path in [
+            home.engineer().join("methods/library.json"),
+            home.engineer().join("field/record.json"),
+            machine::machine_home().join("method-orgs/studio.json"),
+        ] {
+            assert_eq!(
+                self_case(&format!("echo '{{}}' > {}", path.display())).action,
+                DENY
+            );
         }
     }
 

@@ -1,6 +1,6 @@
 ---
 name: harness
-description: Operate as a harness engineer — own a task to its Definition of Done with evidence, authorization for irreversible actions, a clock, a handoff, and model-tier delegation. Use when a repository has `.harness/project.toml`, when the session brief starts with `[harness]`, when asked to start, resume, hand off, verify, report or close a task, or when a stop was refused because the task is not done.
+description: Work from a goal and documents even without Git, or own an engineering task to its Definition of Done. Use when a repository has `.harness/project.toml`, when the session brief starts with `[harness]`, when asked to start, resume, hand off, verify, report or close a task, or when a stop was refused because the task is not done.
 ---
 
 # Working as a harness engineer
@@ -114,7 +114,4 @@ Guard against bureaucracy and dead rules with `harness retro --hygiene`.
 
 ## Method
 
-`harness playbook` lists one-page playbooks: priority, leadership, context, business and technical
-architecture, call chains, timeline and root cause, testing, coding, long-term thinking, authorization,
-expression, Definition of Done, token efficiency, the super-agent front desk, time sense, environments.
-Load the one that fits before you start, not all.
+Load the relevant page from `harness playbook`. For a goal and permitted documents outside a repository, use `harness field start "<goal>" --material <file>` with the requested organization. Follow its prompt and check your draft with `harness field submit <id> --result <file>`. Keep lessons private until explicitly submitted.

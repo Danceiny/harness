@@ -644,6 +644,16 @@ pub fn cmd_brief(args: &Args) -> Result<i32> {
     }
     let resolved = crate::projects::resolution();
     if let Some(project) = resolved.project.as_ref().filter(|p| p.initialized()) {
+        let focus = crate::tasks::get_focus_in(&project.root);
+        if let Err(error) = super::testbed::resume(&project.root, &focus) {
+            say(&format!("recovery needs attention: {error}"));
+        }
+        if !focus.is_empty() {
+            crate::workflow::hint(project, &focus);
+            for one in crate::testbed::resolve::resolve_items(project, &focus, true) {
+                say(&format!("  environment: {} — {}", one.item, one.line));
+            }
+        }
         let refreshed = crate::auth::refreshed_requests(Some(project), &[crate::auth::PENDING])?;
         let unknown: Vec<_> = refreshed
             .iter()
@@ -1228,6 +1238,7 @@ pub fn cmd_task_new(args: &Args) -> Result<i32> {
     }
     // Resolve first (H8): what the checks need of their environments, read now, so a gap a person must
     // close is asked about in the first minute.
+    crate::workflow::hint(&project, &task.id);
     let resolved = crate::testbed::resolve::resolve(&project, &task.id);
     for one in &resolved {
         say(&format!("  environment: {} — {}", one.item, one.line));

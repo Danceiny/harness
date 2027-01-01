@@ -40,6 +40,10 @@ All notable changes to this project are recorded here. The format follows
   Where one session starts another in Claude's desktop app, and where Orca dispatches work, the instructions stand where a person types. `harness session distill` sent them to the model as your words, so a proposal could quote them as what you want, and `harness govern` counted them among your requests. Both now go by who began the turn and by how such instructions open. The sessions stay in `harness session list` under the same titles; one in which nobody but a program spoke is not read. Where a tool does not say who wrote a message, it still counts as yours ([what is sent](docs/sessions.md#what-they-are-worth-remembering)). Proposals from before keep their mark: read the quote before you keep one. In `harness govern`, sessions with such work come up for review once more: what you decided stays decided, and what was open waits for that review.
 - **What you type while Qoder is at work counts as yours.** <!-- cli fix typed-while-qoder-works -->
   It was left out of digests and of the review of past requests. Sessions that hold such words come up for review once more.
+- **Start from documents and a goal, then reuse a reviewed method across roles.** <!-- cli feature scoped-org-methods -->
+  [Field work and workflows](docs/workflow.md) check source material without Git and use the current project's
+  capabilities for live checks. A private suggestion needs submission and role review. Public and directed editions
+  need separate confirmation and local adoption. Verified withdrawals take effect on sync.
 - **The report of a subagent no longer counts as the human's word.** <!-- cli fix agent-reports-are-not-messages -->
   The report of a subagent and the message of another session were logged as messages from the human (`M-1`), and a
   command that asks for the human's word with `--from` took them for it. They are no longer logged, and what the human

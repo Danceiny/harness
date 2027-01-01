@@ -80,6 +80,9 @@ const WALK_VISITS: usize = 20_000;
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Task {
+    /// The archive owns presentation. Keep the original state and verdicts for reads by id.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub archived_into: String,
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub outputs: crate::remote::Catalog,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -433,6 +436,7 @@ pub fn escalate(task: &mut Task, layer: &str, why: &str, ask: &str) -> Result<Es
 impl Default for Task {
     fn default() -> Self {
         Self {
+            archived_into: String::new(),
             id: String::new(),
             title: String::new(),
             goal: String::new(),
@@ -1333,6 +1337,17 @@ fn merge_task_record(baseline: Option<&Value>, ours: &Value, disk: &Value) -> Va
 }
 
 impl Task {
+    pub(crate) fn require_unarchived(&self) -> Result<()> {
+        if !self.archived_into.is_empty() {
+            bail!(
+                "{} is archived in {} and read-only",
+                self.id,
+                self.archived_into
+            );
+        }
+        Ok(())
+    }
+
     pub fn named(&self) -> String {
         format!("{} ({})", self.title, self.id)
     }
@@ -1384,13 +1399,14 @@ fn follow_mount(tasks: &mut [Task]) {
     let here = cwd_root();
     let checkout = paths::checkout(&here);
     for task in tasks {
-        if task.workspace == checkout {
+        if task.archived_into.is_empty() && task.workspace == checkout {
             task.root = here.to_string_lossy().into_owned();
         }
     }
 }
 
 fn save_touch(task: &mut Task, touch: bool) -> Result<()> {
+    task.require_unarchived()?;
     if touch {
         task.updated = util::iso(util::now());
     }
@@ -1402,6 +1418,14 @@ fn save_touch(task: &mut Task, touch: bool) -> Result<()> {
         let _activation = crate::governance::activating(task)?;
         let _guard = util::locked(&path, util::LOCK_TIMEOUT)?;
         let disk_record = util::read_json(&path)?;
+        // A writer that loaded before GC must not mutate the archived original.
+        if disk_record
+            .as_ref()
+            .and_then(|r| r["archived_into"].as_str())
+            .is_some_and(|id| !id.is_empty())
+        {
+            bail!("{} was archived and is read-only", task.id);
+        }
         // Never let a stale background transition overwrite an interactive
         // pause, cancellation or definition change between discovery and save.
         if crate::drive_guard::scheduled()
@@ -1464,7 +1488,7 @@ pub fn all_tasks() -> Result<Vec<Task>> {
     tasks_in(&paths::home())
 }
 
-/// Every task record under one engineer's home, read-only. A missing directory is no tasks; a
+/// Every unarchived task record under one engineer's home, read-only. A missing directory is no tasks; a
 /// record that cannot be read is reported, as [`all_tasks`] reports it.
 pub fn tasks_in(home: &Path) -> Result<Vec<Task>> {
     let directory = home.join("tasks");
@@ -1485,7 +1509,7 @@ pub fn tasks_in(home: &Path) -> Result<Vec<Task>> {
                 let mut task: Task = serde_json::from_value(value.clone())
                     .map_err(|error| HarnessError::new(format!("{}: {}", path.display(), error)))?;
                 task.loaded = Some(value);
-                if !task.id.is_empty() {
+                if !task.id.is_empty() && task.archived_into.is_empty() {
                     found.push(task);
                 }
             }
@@ -1502,6 +1526,9 @@ fn index(task: &Task) {
 }
 
 pub fn index_in(tasks_dir: &Path, task: &Task) {
+    if !task.archived_into.is_empty() {
+        return unindex_in(tasks_dir, &task.id);
+    }
     let path = tasks_dir.join("index.json");
     let id = task.id.clone();
     let mut entry = json!({
@@ -1773,7 +1800,9 @@ pub fn focused_in(root: &Path) -> Option<Task> {
     if task_id.is_empty() {
         return None;
     }
-    load(&task_id).ok()
+    load(&task_id)
+        .ok()
+        .filter(|task| task.archived_into.is_empty())
 }
 
 /// The task in hand, or None: no task, or a record that cannot be used.
@@ -2618,7 +2647,9 @@ pub fn waiting_for(task: &Task, all: &[Task]) -> Vec<String> {
 /// Whether every task `task` needs is done: a waiting fork is not offered by the queue or the board's
 /// next pick until its dependencies are finished.
 pub fn is_ready(task: &Task, all: &[Task]) -> bool {
-    waiting_for(task, all).is_empty() && crate::governance::offered(task, all)
+    task.archived_into.is_empty()
+        && waiting_for(task, all).is_empty()
+        && crate::governance::offered(task, all)
 }
 
 /// Bind a fork to the checkout at `root`: its root, branch, baseline and checkout digest move
@@ -3045,6 +3076,7 @@ fn spawn_lineage(
     extra_context: &[&str],
     needs: &[&str],
 ) -> Result<Task> {
+    parent.require_unarchived()?;
     match kind {
         LineageKind::Fork
             if matches!(parent.state.as_str(), "done" | "cancelled" | "integrated") =>
@@ -3108,6 +3140,7 @@ fn spawn_lineage(
         focus.unwrap_or(true)
     };
     let mut child = Task {
+        archived_into: String::new(),
         expected: Vec::new(),
         expected_baselines: Default::default(),
         outputs: Default::default(),
@@ -3338,7 +3371,12 @@ pub fn writeback_to_parent(child: &mut Task) -> Result<()> {
     if child.writeback_at.is_some() {
         return Ok(());
     }
+    child.require_unarchived()?;
     let mut parent = load(&parent_id)?;
+    // A remaining fork can still close without rewriting the archived handoff.
+    if !parent.archived_into.is_empty() {
+        return Ok(());
+    }
     let headline = if child.state == "cancelled" && !child.cancel_reason.trim().is_empty() {
         format!("cancelled: {}", util::one_line(&child.cancel_reason, 200))
     } else if child.summary.is_empty() {
@@ -3614,6 +3652,7 @@ pub(crate) fn create_inner(
             .is_none_or(|current| current.state != "active")
     });
     let mut task = Task {
+        archived_into: String::new(),
         expected: Vec::new(),
         expected_baselines: Default::default(),
         outputs: Default::default(),
@@ -4787,6 +4826,7 @@ pub fn team() -> Result<Vec<EngineerTasks>> {
 /// here (focus), closed, or the target names nobody — a transfer is not a way to shed an open task
 /// without saying who takes it.
 pub fn transfer(task: &mut Task, to: &str) -> Result<String> {
+    task.require_unarchived()?;
     let to = to.trim();
     if to.is_empty() {
         bail!("say who takes the task: `harness task transfer <id> --to <engineer>`");
@@ -5068,6 +5108,8 @@ pub fn focus_in(root: &Path, task: &mut Task, reopen: &str) -> Result<()> {
 
 // The driver already holds the task slot for its entire run.
 pub(crate) fn focus_claimed_in(root: &Path, task: &mut Task, reopen: &str) -> Result<()> {
+    task.require_unarchived()?;
+    load(&task.id)?.require_unarchived()?;
     crate::governance::admit(&task.id)?;
     paths::settled(root)?;
     paths::settled(Path::new(&task.root))?;
@@ -9882,6 +9924,7 @@ pub fn summarize(results: &[ItemResult]) -> String {
 
 /// Mark a task done. The caller has already seen every item pass.
 pub fn close(root: &Path, task: &mut Task, summary: &str, results: &[ItemResult]) -> Result<()> {
+    task.require_unarchived()?;
     if crate::plan::registered(task) {
         let current = load(&task.id)?;
         if current.rest.get("plan") != task.rest.get("plan") {
@@ -17097,6 +17140,41 @@ verify = "test -s a && test -s b"
             .collect();
         assert!(notes.contains(&"note-from-a"), "{notes:?}");
         assert!(notes.contains(&"note-from-b"), "{notes:?}");
+    }
+
+    #[test]
+    fn archived_original_is_readable_but_never_live_or_writable() {
+        let (_home, root) = sandbox("tasks-archived-");
+        let mut stale = new_task(&root, "Archived original", NewTask::default());
+        let path = task_dir(&stale.id).join(TASK_FILE);
+        let mut raw = util::read_json(&path).unwrap().unwrap();
+        assert!(raw.get("archived_into").is_none());
+        raw["archived_into"] = json!("archive-783");
+        util::write_json(&path, &raw, util::DEFAULT_MODE).unwrap();
+        let mut original = resolve(&stale.id).unwrap();
+        index(&original);
+        assert_eq!(original.archived_into, "archive-783");
+        assert_eq!(original.state, stale.state);
+        assert!(original.closed.is_none());
+        assert!(all_tasks().unwrap().is_empty());
+        assert!(crate::governance::inventory().unwrap().0.is_empty());
+        let board = crate::snapshot::board_view(true).unwrap();
+        assert_eq!(board["open"], json!([]));
+        assert_eq!(board["closed"], json!([]));
+        assert!(elsewhere(root.parent().unwrap()).unwrap().is_empty());
+        assert!(focused_in(&root).is_none());
+        assert!(!is_ready(&original, &[]));
+        assert!(focus_in(&root, &mut original, "").is_err());
+        assert!(focus_in(&root, &mut stale, "").is_err());
+        stale.summary = "late update".into();
+        assert!(save(&mut stale).is_err());
+        let mut child = new_task(&root, "Surviving child", NewTask::default());
+        child.parent = Some(original.id.clone());
+        let prior = std::fs::read(handoff::path_for(&original)).unwrap();
+        writeback_to_parent(&mut child).unwrap();
+        assert!(child.writeback_at.is_none());
+        assert_eq!(std::fs::read(handoff::path_for(&original)).unwrap(), prior);
+        assert_eq!(util::read_json(&path).unwrap().unwrap(), raw);
     }
 
     #[test]

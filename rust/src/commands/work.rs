@@ -2101,6 +2101,9 @@ pub fn cmd_task_show(args: &Args) -> Result<i32> {
         return Ok(EXIT_OK);
     }
     say(&task.named());
+    if !task.archived_into.is_empty() {
+        say(&format!("Archived in {} (read-only)", task.archived_into));
+    }
     for line in context {
         say(&line);
     }
@@ -2316,6 +2319,7 @@ pub fn cmd_task_show(args: &Args) -> Result<i32> {
 pub fn cmd_task_focus(args: &Args) -> Result<i32> {
     let project = cwd_project();
     let mut task = tasks::resolve(&args.first(""))?;
+    task.require_unarchived()?;
     // Focus belongs to the checkout this command runs in: taking a task up in a sibling worktree
     // sets that checkout's focus, and pauses what was in hand there — not elsewhere.
     let root = tasks::cwd_root();

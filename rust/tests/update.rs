@@ -290,6 +290,49 @@ fn a_no_is_a_no_and_a_build_of_your_own_is_yours() {
 }
 
 #[test]
+fn explicit_update_migrates_a_copied_build_and_rollback_restores_its_origin() {
+    let world = World::new("migrate", "source");
+    let receipt = world.base.join("inst/.install");
+    let old = std::fs::read_to_string(&receipt).unwrap() + "revision=abc123\n";
+    std::fs::write(&receipt, &old).unwrap();
+    assert!(world.check(&[]).status.success());
+    assert_eq!(std::fs::read_to_string(&receipt).unwrap(), old);
+    let out = world.run(&["self", "update"], &[]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(world.version(), format!("harness {NEW}"));
+    let updated = std::fs::read_to_string(&receipt).unwrap();
+    assert!(updated.starts_with(&format!("version={NEW}\nsource=release\n")));
+    assert!(!updated.lines().any(|l| l.starts_with("revision=")));
+    assert_eq!(world.state()["available"], serde_json::Value::Null);
+    // Run the real updater as the replacement, since the test archive only prints a version.
+    let bin = world.base.join("inst/bin/harness");
+    std::fs::remove_file(&bin).unwrap();
+    copy(Path::new(env!("CARGO_BIN_EXE_harness")), &bin);
+    assert!(world.run(&["self", "rollback"], &[]).status.success());
+    let restored = std::fs::read_to_string(&receipt).unwrap();
+    assert!(restored.lines().any(|l| l == "source=source"));
+    assert!(restored.lines().any(|l| l == "revision=abc123"));
+    assert!(!restored.contains("previous-"));
+}
+
+#[test]
+fn explicit_update_rejects_unowned_source_paths() {
+    for source in ["in-place", "unknown", "source"] {
+        let world = World::new(&format!("protect-{source}"), source);
+        let file = world.base.join("inst/.install");
+        let old = format!("source={source}\nbinary=/elsewhere/harness\n");
+        std::fs::write(&file, &old).unwrap();
+        assert!(!world.run(&["self", "update"], &[]).status.success());
+        assert_eq!(world.version(), ours());
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), old);
+    }
+}
+
+#[test]
 fn going_back_lasts_until_the_next_release() {
     let world = World::new("back", "release");
     let previous = world.base.join("inst/bin/harness.previous");

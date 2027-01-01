@@ -7,6 +7,7 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- An explicit `harness self update` can now move a copied source installation to a newer verified release. Background checks leave it alone and rollback restores the build origin. <!-- cli fix source-explicit-update -->
 - Review missing project tasks with `harness gc --tasks`, confirm groups and look up preserved verdicts by original ID. <!-- cli feature task-gc-archive -->
 
 ## [0.2.23] - 2026-12-31

@@ -69,7 +69,11 @@ real release on real machines.
 - **A harness up to 0.2.7.** It has no way to. Run the installer once more; from then on it takes care of itself. With
   the Claude Code plugin, a newer plugin does this for you, but Claude Code decides when a plugin is updated.
 - **One that waits** for another machine's word (`[update] after`), until it is given.
-- **One built from source** (`--source`, or a checkout). It says once that a release is out. A session in a checkout
+- **One built from source** (`--source`, or a checkout). Background checks only announce a release. For a build copied by
+  the installer, `harness self update` installs a newer verified release and switches to the release channel.
+  Use `harness self rollback` to restore the source build. An in-place checkout stays under your control.
+  If an older CLI just prints a source-build notice, rerun the [installer](../install.sh) with
+  `--release --no-integrate --no-setup` once. A session in a checkout
   is also told, in its brief, when the `harness` on its `PATH` is older than that checkout (→ [the session brief](concepts.md#the-session-brief)).
 - **CI** (`CI` is set), so a job does not change version halfway.
 - **An installation you may not write to.** `harness doctor` says so.

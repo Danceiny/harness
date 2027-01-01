@@ -703,7 +703,7 @@ pub fn cmd_brief(args: &Args) -> Result<i32> {
             )?);
         }
     }
-    if args.opt("source").is_empty() && args.opt("mode").is_empty() && !args.flag("resume") {
+    if args.opt("mode").is_empty() && !args.flag("resume") {
         if let Some(summary) = crate::portfolio::brief() {
             say(&summary);
         }
@@ -733,6 +733,18 @@ pub fn cmd_clock(args: &Args) -> Result<i32> {
 }
 
 pub fn cmd_board(args: &Args) -> Result<i32> {
+    if args.flag("goals") {
+        if args.flag("team") {
+            bail!("--goals describes one engineer; omit --team")
+        }
+        let view = crate::portfolio::board()?;
+        if args.flag("json") {
+            say(&util::json_text(&view)?);
+        } else {
+            say(&crate::portfolio::display(&view, None));
+        }
+        return Ok(EXIT_OK);
+    }
     if args.flag("json") {
         if args.flag("team") {
             bail!("--json is this engineer's snapshot; --team has none. Run it once per engineer, with HARNESS_HOME set.");

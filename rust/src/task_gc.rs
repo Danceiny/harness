@@ -181,7 +181,7 @@ fn apply_batch(plans: &[Value]) -> Result<()> {
         .into_iter()
         .map(|t| (t.id.clone(), t))
         .collect();
-    let protected = crate::portfolio::protected(&pool);
+    let protected = crate::portfolio::protected(&pool)?;
     let receipts = crate::portfolio::merges();
     for a in plans {
         apply_checked(a, &protected, &receipts, true)?;
@@ -445,6 +445,7 @@ fn full_review(
     let (mode, ids, notes) = crate::portfolio::proposals(pool, model);
     let (plans, mut report) = portfolio_plan(pool, ids, notes)?;
     let goals = crate::portfolio::organize(pool, &mut report["after_confirmation"], model);
+    crate::portfolio::watch(pool, &mut report["after_confirmation"])?;
     say(&format!("Management goals · {goals}"));
     say(&format!("Full task review · {mode}"));
     say(&util::json_text(&report)?);
@@ -472,7 +473,7 @@ fn portfolio_plan(
 ) -> Result<(Vec<Value>, Value)> {
     use crate::portfolio;
     let receipts = portfolio::merges();
-    let protected = portfolio::protected(pool);
+    let protected = portfolio::protected(pool)?;
     let mut reasons = BTreeMap::new();
     let mut rejected = BTreeMap::new();
     let mut plans = vec![];

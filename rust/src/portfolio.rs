@@ -30,7 +30,103 @@ pub(crate) fn proposals(
 }
 
 type Pool = BTreeMap<String, Task>;
-pub(crate) fn protected(pool: &Pool) -> BTreeSet<String> {
+// A request to run a check, or one any reviewer can satisfy, is not a
+// personal decision. Ambiguous requests stay visible for verification.
+fn choice(text: &str) -> bool {
+    let text = text.to_lowercase();
+    [
+        "approve",
+        "approval",
+        "choose",
+        "decision",
+        "decide",
+        "whether",
+        "accept the",
+        "authorize",
+        "adopt or",
+        "同意",
+        "决定",
+        "认可",
+        "确认",
+        "是否",
+        "取舍",
+        "批准",
+        "回绝",
+        "选择",
+        "授权",
+    ]
+    .iter()
+    .any(|v| text.contains(v))
+}
+
+fn decisions(pool: &Pool) -> util::Result<BTreeMap<String, Vec<String>>> {
+    let mut pending: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let ledger = util::read_json(&paths::auth_state())?.unwrap_or_default();
+    let alias = std::env::var("HARNESS_GOAL_OWNER")
+        .unwrap_or_default()
+        .trim()
+        .to_lowercase();
+    let reference = regex::Regex::new(r"R-[0-9]{8}-[a-zA-Z0-9]+").expect("approval ID");
+    if !ledger.is_null() {
+        if let Some(reqs) = ledger["requests"].as_object() {
+            for (id, r) in reqs {
+                if matches!(
+                    r["state"].as_str(),
+                    Some("pending" | "unconfirmed" | "needs-plan")
+                ) {
+                    if let Some(k) = r["task"].as_str().filter(|k| pool.contains_key(*k)) {
+                        let tag = if r["state"] == "pending" {
+                            "decision"
+                        } else {
+                            "check"
+                        };
+                        pending
+                            .entry(k.into())
+                            .or_default()
+                            .push(format!("{tag} {id}"));
+                    }
+                }
+            }
+        }
+    }
+    let mut merged = None;
+    let pr = regex::Regex::new(r"(?i)merge PR #([0-9]+)\b").expect("PR");
+    for t in pool.values() {
+        for ask in crate::asks::open(&t.id)? {
+            let who = ask.who.to_lowercase();
+            let stale = reference
+                .find_iter(&ask.what)
+                .any(|r| ledger["requests"][r.as_str()]["state"] != "pending");
+            let human = (!alias.is_empty() && who.trim_start_matches('@') == alias)
+                || ["human", "owner", "用户", "本人", "所有者", "maintainer"]
+                    .iter()
+                    .any(|s| who.contains(s));
+            let delivered = pr.captures(&ask.what).is_some_and(|m| {
+                let prefix = format!("{}#{}@", project(t), &m[1]);
+                merged
+                    .get_or_insert_with(merges)
+                    .keys()
+                    .any(|k| k.starts_with(&prefix))
+            });
+            let tag = if stale || terminal(t) || ask.status != crate::asks::ASKED || delivered {
+                "check"
+            } else if human && (choice(&ask.what) || pr.is_match(&ask.what)) {
+                "decision"
+            } else if human || crate::asks::is_overdue(&ask, util::now()) {
+                "check"
+            } else {
+                "waiting"
+            };
+            pending
+                .entry(t.id.clone())
+                .or_default()
+                .push(format!("{tag} {}", ask.id));
+        }
+    }
+    Ok(pending)
+}
+
+pub(crate) fn protected(pool: &Pool) -> util::Result<BTreeSet<String>> {
     let mut ids = BTreeSet::new();
     for t in pool.values().filter(|t| !terminal(t)) {
         ids.extend(
@@ -41,7 +137,8 @@ pub(crate) fn protected(pool: &Pool) -> BTreeSet<String> {
                 .cloned(),
         );
     }
-    ids
+    ids.extend(decisions(pool)?.into_keys());
+    Ok(ids)
 }
 
 // Only count a local merge receipt for the current project and matching branch.
@@ -186,7 +283,7 @@ pub(crate) fn reason(t: &Task, receipts: &BTreeMap<String, String>) -> Option<St
 // discharge a review, change a task state or authorize a deletion.
 pub(crate) fn organize(pool: &Pool, view: &mut Value, runtime: Option<&str>) -> String {
     let mut rows = vec![];
-    for bucket in ["review", "backlog"] {
+    for bucket in ["review", "backlog", "now", "next", "waiting", "dormant"] {
         for id in view["buckets"][bucket]
             .as_array()
             .into_iter()
@@ -228,6 +325,9 @@ fn management(pool: &Pool, buckets: &Value, groups: &[(Vec<String>, Vec<String>)
     };
     let review = ids("review");
     let mut pending = ids("backlog");
+    for key in ["now", "next", "waiting", "dormant"] {
+        pending.extend(ids(key));
+    }
     pending.extend(review.iter().cloned());
     let mut goals = vec![];
     let mut add = |label: &str, mut tasks: Vec<String>| {
@@ -243,11 +343,19 @@ fn management(pool: &Pool, buckets: &Value, groups: &[(Vec<String>, Vec<String>)
                 !name.trim().is_empty()
                     && prefix
                         .split_whitespace()
-                        .flat_map(|s| s.split('+'))
+                        .flat_map(|s| s.split(['+', '/']))
                         .all(|part| {
                             matches!(
                                 part,
                                 "review"
+                                    | "now"
+                                    | "next"
+                                    | "waiting"
+                                    | "dormant"
+                                    | "blocked"
+                                    | "paused"
+                                    | ""
+                                    | "·"
                                     | "backlog"
                                     | "queued"
                                     | "active"
@@ -352,85 +460,216 @@ pub(crate) fn review_path() -> std::path::PathBuf {
     paths::home().join("portfolio.json")
 }
 
-// Recompute on read. The saved review supplies labels only, never eligibility.
-pub(crate) fn brief() -> Option<String> {
-    let saved = util::read_json(&review_path()).ok().flatten();
-    if saved.is_none() {
-        let index = util::read_json(&paths::tasks_dir().join("index.json")).ok()??;
-        if index.as_object()?.len() <= 20 {
-            return None;
+// Keep the membership stable across priority changes. A new child follows its
+// parent, never a task in another project. Unrelated arrivals stay visible.
+fn refreshed(pool: &Pool, saved: &Value) -> Value {
+    let mut groups = Vec::new();
+    let mut assigned = BTreeMap::new();
+    for g in saved["goals"].as_array().into_iter().flatten() {
+        let mut members = Vec::new();
+        for k in g["tasks"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+        {
+            if pool.contains_key(k) && !assigned.contains_key(k) {
+                assigned.insert(k.to_owned(), groups.len());
+                members.push(k.to_owned());
+            }
         }
-        return Some(format!(
-            "{} records across projects. Review: harness gc --tasks --all --dry-run",
-            index.as_object()?.len()
+        groups.push((
+            members,
+            vec![g["goal"].as_str().unwrap_or("待分配目标").to_owned()],
         ));
     }
-    let pool: Pool = tasks::all_tasks()
-        .ok()?
+    loop {
+        let before = assigned.len();
+        for (id, t) in pool {
+            if assigned.contains_key(id) {
+                continue;
+            }
+            if let Some(parent) = t
+                .parent
+                .as_ref()
+                .filter(|p| assigned.contains_key(*p) && project(&pool[*p]) == project(t))
+            {
+                let index = assigned[parent];
+                groups[index].0.push(id.clone());
+                assigned.insert(id.clone(), index);
+            }
+        }
+        if before == assigned.len() {
+            break;
+        }
+    }
+    dashboard(pool, &groups)
+}
+
+fn signals(t: &Task, pending: Option<&Vec<String>>, now: util::Moment) -> Value {
+    let mut flags = json!({});
+    let mut risks = Vec::new();
+    if let Some(ids) = pending {
+        let personal: Vec<_> = ids.iter().filter(|x| x.starts_with("decision ")).collect();
+        if !personal.is_empty() {
+            flags["decision"] = json!(personal);
+        }
+        if ids.iter().any(|x| x.starts_with("check ")) {
+            risks.push("unresolved record");
+        }
+    }
+    if terminal(t) {
+        // Only records that could not be archived are passed to this view.
+        flags["acceptance"] = json!(t.state);
+    } else {
+        if t.state == "blocked" || t.blocked.is_some() {
+            risks.push("blocked");
+        }
+        if let Some(block) = &t.blocked {
+            let need = block.need.to_lowercase();
+            if pending.is_none()
+                && ["批准", "决定", "确认", "approve", "decision"]
+                    .iter()
+                    .any(|s| need.contains(s))
+                && !need.contains("到期后")
+            {
+                flags["decision"] = json!([format!("block {}", block.since)]);
+            }
+        }
+        if t.state == "stalled" {
+            risks.push("stalled");
+        }
+        if t.urgent == Some(true) {
+            risks.push("urgent");
+        }
+        if t.deadline
+            .as_deref()
+            .is_some_and(|d| util::parse_iso(d).is_ok_and(|at| at <= now))
+        {
+            risks.push("overdue");
+        }
+        if t.dod.iter().any(|d| {
+            d.status == "waived" && util::parse_iso(&d.waived_until).is_ok_and(|at| at <= now)
+        }) {
+            risks.push("waiver expired");
+        } else if !t.dod.is_empty()
+            && t.dod
+                .iter()
+                .all(|d| matches!(d.status.as_str(), "attested" | "waived"))
+        {
+            flags["acceptance"] = json!(t.dod.iter().map(|d| (&d.id, &d.at)).collect::<Vec<_>>());
+        }
+    }
+    if !risks.is_empty() {
+        flags["risk"] = json!({"reasons":risks,"pending":pending,"deadline":t.deadline,"since":t.blocked.as_ref().map(|b|&b.since)});
+    }
+    flags
+}
+
+pub(crate) fn watch(pool: &Pool, view: &mut Value) -> util::Result<()> {
+    let pending = decisions(pool)?;
+    let now = util::now();
+    let mut events = json!({});
+    let mut titles = json!({});
+    for g in view["goals"].as_array_mut().into_iter().flatten() {
+        let mut ids = Vec::new();
+        for id in g["tasks"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+        {
+            let t = &pool[id];
+            titles[id] = json!(util::one_line(&t.title, 100));
+            let flags = signals(t, pending.get(id), now);
+            if flags != json!({}) {
+                ids.push(id.to_owned());
+                events[id] = flags;
+            }
+        }
+        g["attention"] = json!(ids);
+    }
+    view["titles"] = titles;
+    view["alerts"] = events;
+    Ok(())
+}
+
+pub(crate) fn board() -> util::Result<Value> {
+    let saved = util::read_json(&review_path())?.unwrap_or_default();
+    let pool: Pool = tasks::all_tasks()?
         .into_iter()
         .map(|t| (t.id.clone(), t))
         .collect();
-    let mut groups = Vec::new();
-    let mut seen = BTreeSet::new();
-    for group in saved?["goals"].as_array()? {
-        let ids = group["tasks"]
-            .as_array()?
-            .iter()
+    let mut view = refreshed(&pool, &saved);
+    watch(&pool, &mut view)?;
+    Ok(view)
+}
+
+pub(crate) fn display(view: &Value, previous: Option<&Value>) -> String {
+    let mut lines = vec![];
+    for goal in view["goals"].as_array().into_iter().flatten() {
+        let mut counts = [0; 3];
+        let mut first = None;
+        for id in goal["attention"]
+            .as_array()
+            .into_iter()
+            .flatten()
             .filter_map(Value::as_str)
-            .filter(|id| pool.contains_key(*id))
-            .map(String::from)
-            .collect::<Vec<_>>();
-        seen.extend(ids.iter().cloned());
-        groups.push((ids, vec![group["goal"].as_str()?.to_owned()]));
-    }
-    groups.extend(
-        pool.keys()
-            .filter(|id| !seen.contains(*id))
-            .map(|id| (vec![id.clone()], vec![])),
-    );
-    let view = dashboard(&pool, &groups);
-    let bucket = |key: &str| view["buckets"][key].as_array().map(Vec::len).unwrap_or(0);
-    let mut line = format!(
-        "Portfolio: {} now, {} next, {} waiting, {} backlog, {} goals covering backlog and review, {} to review.",
-        bucket("now"),
-        bucket("next"),
-        bucket("waiting"),
-        bucket("backlog"),
-        view["goals"].as_array()?.len(),
-        bucket("review")
-    );
-    line.push_str(&format!(" {} dormant.", bucket("dormant")));
-    for key in ["now", "next"] {
-        for id in view["buckets"][key].as_array().into_iter().flatten() {
-            let t = pool.get(id.as_str()?)?;
-            line.push_str(&format!(
-                "\n  {key} · {} ({})",
-                util::one_line(&t.title, 70),
-                t.id
-            ));
+        {
+            let flags = &view["alerts"][id];
+            for (index, key) in ["decision", "risk", "acceptance"].iter().enumerate() {
+                if !flags[*key].is_null() && previous.is_none_or(|old| old[id][*key] != flags[*key])
+                {
+                    counts[index] += 1;
+                    if first.is_none() || index == 0 {
+                        first = Some(id);
+                    }
+                }
+            }
         }
-    }
-    for g in view["goals"].as_array()?.iter().take(15) {
-        let first = pool.get(g["next_task"].as_str()?)?;
-        line.push_str(&format!(
-            "\n  {} · {} ({} tasks, {} review) · {} {} ({})",
-            project(first),
-            util::one_line(g["goal"].as_str()?, 60),
-            g["tasks"].as_array()?.len(),
-            g["review_count"],
-            if g["review_count"] != 0 {
-                "Review"
-            } else {
-                "Next"
-            },
-            util::one_line(&first.title, 60),
-            first.id
+        if previous.is_some() && first.is_none() {
+            continue;
+        }
+        let key = first
+            .or_else(|| goal["next_task"].as_str())
+            .unwrap_or_default();
+        lines.push(format!(
+            "{} · {} ({} tasks) · {} decision / {} risk / {} acceptance · {} ({})",
+            goal["project"].as_str().unwrap_or_default(),
+            util::one_line(goal["goal"].as_str().unwrap_or_default(), 80),
+            goal["tasks"].as_array().map_or(0, Vec::len),
+            counts[0],
+            counts[1],
+            counts[2],
+            view["titles"][key].as_str().unwrap_or_default(),
+            key
         ));
     }
-    if bucket("review") > 0 || bucket("now") > 3 || view["goals"].as_array()?.len() > 15 {
-        line.push_str("\nReview: harness gc --tasks --all --dry-run");
+    lines.join("\n")
+}
+
+fn changes() -> util::Result<Option<String>> {
+    let view = board()?;
+    let mut text = String::new();
+    util::update_json(
+        &paths::home().join("portfolio-alerts.json"),
+        json!({}),
+        util::PRIVATE_MODE,
+        |old| {
+            text = display(&view, Some(old));
+            *old = view["alerts"].clone();
+            Ok(())
+        },
+    )?;
+    Ok((!text.is_empty()).then(|| format!("Goals · harness board --goals\n{text}")))
+}
+
+pub(crate) fn brief() -> Option<String> {
+    if !review_path().exists() {
+        return None;
     }
-    Some(line)
+    changes()
+        .unwrap_or_else(|_| Some("Goal review unavailable. Check harness board --goals.".into()))
 }
 
 pub(crate) fn duplicate(root: &std::path::Path, title: &str, goal: &str) -> Option<String> {
@@ -493,7 +732,10 @@ mod tests {
             json!(["T-a-20260101-check", "T-a-20260101-work"])
         );
         assert_eq!(goals[0]["review_count"], 1);
-        assert_eq!(goals[1]["tasks"], json!(["T-b-20260101-other"]));
+        assert_eq!(
+            goals[1]["tasks"],
+            json!(["T-b-20260101-now", "T-b-20260101-other"])
+        );
         assert_eq!(goals[1]["goal"], "待分配目标");
     }
     #[test]
@@ -518,7 +760,7 @@ mod tests {
         let view = dashboard(&pool, &groups);
         assert_eq!(view["buckets"]["now"].as_array().unwrap().len(), 3);
         assert_eq!(view["buckets"]["next"].as_array().unwrap().len(), 7);
-        assert_eq!(view["goals"].as_array().unwrap().len(), 20);
+        assert_eq!(view["goals"].as_array().unwrap().len(), 30);
     }
     #[test]
     fn no_inference_from_a_pr_number_alone() {
@@ -543,5 +785,88 @@ mod tests {
         t.branch = "fix".into();
         t.title.push_str(" and deploy");
         assert!(reason(&t, &receipts).is_none());
+    }
+
+    #[test]
+    fn distinguish_choice_from_work() {
+        assert!(choice(
+            "review PR #34 and decide whether to enable the candidate"
+        ));
+        assert!(choice("确认这次验收是否通过"));
+        assert!(!choice("Wait for GitHub Actions run 120"));
+        assert!(!choice("A separate agent or human signs the review"));
+    }
+    #[test]
+    fn quiet_until_an_event_and_rearm_after_resolution() {
+        let now = util::parse_iso("2027-01-01T12:00:00Z").unwrap();
+        let mut task = Task {
+            id: "T-a-20261201-1".into(),
+            state: "active".into(),
+            deadline: Some("2027-01-02T00:00:00Z".into()),
+            ..Default::default()
+        };
+        assert_eq!(signals(&task, None, now), json!({}));
+        task.deadline = Some("2027-01-01T12:00:00Z".into());
+        let flags = signals(&task, Some(&vec!["decision Q-1".into()]), now);
+        assert!(flags["decision"].is_array() && flags["risk"].is_object());
+        let mut view =
+            json!({"goals":[{"goal":"ship","tasks":["a"],"attention":["a"]}],"alerts":{"a":flags}});
+        assert!(!display(&view, Some(&json!({}))).is_empty());
+        assert!(display(&view, Some(&view["alerts"])).is_empty());
+        let old = view["alerts"].clone();
+        view["alerts"]["a"]["acceptance"] = json!("done");
+        assert!(display(&view, Some(&old)).contains("1 acceptance"));
+        assert!(!display(&view, Some(&json!({}))).is_empty());
+        task.state = "done".into();
+        assert_eq!(signals(&task, None, now), json!({"acceptance":"done"}));
+    }
+
+    #[test]
+    fn a_new_child_follows_only_its_own_project_and_keeps_its_alert() {
+        let a = "T-a-20260101-parent";
+        let saved = json!({"goals":[{"goal":"ship","tasks":[a]}]});
+        let mut pool = Pool::new();
+        for id in [a, "T-a-20260101-child", "T-b-20260101-other"] {
+            pool.insert(
+                id.into(),
+                Task {
+                    id: id.into(),
+                    state: "blocked".into(),
+                    parent: (id != a).then(|| a.into()),
+                    ..Default::default()
+                },
+            );
+        }
+        let v = refreshed(&pool, &saved);
+        assert_eq!(v["goals"][0]["tasks"], json!([a, "T-a-20260101-child"]));
+        assert_eq!(v["goals"][1]["project"], "b");
+        assert_eq!(v["buckets"]["waiting"].as_array().unwrap().len(), 3);
+    }
+
+    #[test]
+    fn outstanding_question_holds_completed_work_out_of_archives() {
+        let _home = crate::testutil::Home::new("watch-");
+        let id = "T-a-20270101-stop";
+        let path = tasks::task_dir(id).join("asks.json");
+        let pool = Pool::from([(
+            id.into(),
+            Task {
+                id: id.into(),
+                state: "done".into(),
+                ..Default::default()
+            },
+        )]);
+        for status in ["asked", "draft", "answered", "withdrawn"] {
+            util::write_json(
+                &path,
+                &json!({"asks":[{"id":"Q1","who":"owner","status":status}]}),
+                util::PRIVATE_MODE,
+            )
+            .unwrap();
+            assert_eq!(
+                protected(&pool).unwrap().contains(id),
+                matches!(status, "asked" | "draft")
+            );
+        }
     }
 }

@@ -55,13 +55,14 @@ can be superseded by a matching project, PR number and branch in local origin/ma
 Open tasks with evidence for every attested requirement can also qualify when every attested commit
 belongs to the merged branch. Local merge history is not automatically fetched. Original verdicts survive. Groups commit sequentially. Repeat review after an interruption.
 
-After eligibility checks, a second pass asks the same runtime to organize backlog and review items into project-specific goals. Large boards aim for 10 to 15 goals in total. Each goal highlights one task, prioritizing review. Unassigned and mixed-project entries remain visible by project. Grouping preserves all obligations. The brief expands up to 15 goals and the full review lists all members.
-
-After confirmation, `harness brief` shows current and next work, normally three and seven tasks.
-Explicitly urgent work can exceed the limit. Waiting work, items to review and backlog goals are counted
-separately. Nonurgent queued tasks without a deadline go dormant after seven days without an update.
-The view recomputes from current states without changing them. Before the first review a board with
-over 20 records prompts for cleanup. Simple requests with the same project, title and goal and no
+Review groups all retained tasks by project, aiming for 10 to 15 goals overall. Open asks, drafts and unresolved approvals prevent archival.
+After confirmation, read `harness board --goals` or use `harness board --goals --json` for every member, title and signal.
+Each read recomputes status and next work. New children follow their parent's goal within a project. Other arrivals remain unassigned.
+The default `harness brief` groups new or changed decisions, risks and acceptance milestones by goal. Cleared events can recur.
+Set HARNESS_GOAL_OWNER to match a personal alias. Pending approvals and personal choices are decisions. Stale requests,
+overdue work, blockers and expired waivers flag risk. Signed or waived criteria and retained terminal tasks signal review.
+Checks run when reading the brief. They do not send messages, approve requests, close tasks or start agents.
+Simple requests with the same project, title and goal and no
 new requirements reuse an existing open task.
 
 Inspect a record with `harness gc --restore-task T-a --dry-run`.

@@ -627,14 +627,18 @@ fn replay_one(project: &Project, check: &str, role: Role, source: &Evidence) -> 
         return Ok(measured);
     }
     // Given back through the lease, so a failure between here and the removal still leaves a
-    // record `gc` reclaims; `--force` because a check may write into the tree it runs on.
+    // record `gc` reclaims, also once the checkout this began in is gone; `--force` because a check may write into the
+    // tree it runs on.
     let lease = leases::add(
         Some(project),
         "worktree",
         &directory.to_string_lossy(),
         "",
         &source.task,
-        &format!("git worktree remove --force '{}'", directory.display()),
+        &format!(
+            "git -C '{0}' worktree remove --force '{0}'",
+            directory.display()
+        ),
         "evolve replay of a candidate check",
     )?;
     let outcome = evidence::run_recorded_env(

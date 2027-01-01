@@ -1209,7 +1209,10 @@ next prompt or session start says so once and names the task whose registered th
 memory limit of its own (cgroup v2), the limit counts when it is nearer.
 
 The `leases` item keeps a task open while it still holds something you registered, so cleaning up is part of done rather
-than a favour.
+than a favour. It counts what was registered from any directory, another project's included, and `harness gc --task <id>`
+gives all of that back. What was registered for another task, or for none, stays, and so does what a hook found in
+another project: that goes with its session, unless you add `--all`. Without `--task`, `harness gc` takes what is due in
+the project at hand; with `--all`, or where there is none, in every project.
 
 **What no lease covers.** `harness gc` also reads the worktree list of the checkout it stands in and names every
 worktree outside every lease — what it holds, when it is locked and why (a lock with a reason is shown as
@@ -1231,9 +1234,12 @@ harness lease add path .harness/local/browser/T-1/dev --env dev --task T-1
 A lease with an active consumer is never reclaimed: a live process, an unexpired lease and an open task
 keep it. A crashed owner (its process is gone) is due at once, and `harness gc` runs the cleanup command
 the owner recorded on the lease when it started the resource — for a dev server, stopping the process
-group it launched, so no listener is left behind. Files of its own apart, harness only ever reclaims what is
-registered for this engineer. It never signals process 1, or a process that runs the command itself, whoever it
-runs as.
+group it launched, so no listener is left behind. The command runs in the workspace of the project that was at hand when
+the lease was registered, or in the directory you were in when there was none, and not where `harness gc` runs. When
+that place is gone, it runs in an empty directory, because in another checkout the same names are other things, and the
+output says so. What fails there stays on the list, and `harness lease release <id>` runs its command where you are. Files
+of its own apart, harness only ever reclaims what is registered for this engineer. It never signals process 1, or a
+process that runs the command itself, whoever it runs as.
 
 **When nobody can tell.** On macOS, harness asks `ps` whether a registered process still runs. In a sandbox, such as the
 one Codex runs commands in, no `ps` starts, and on a very busy machine it may not answer in time. `harness lease list`

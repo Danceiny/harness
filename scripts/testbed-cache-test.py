@@ -45,8 +45,16 @@ esac
         return (root / "log").read_text().splitlines()
     (root / "state").write_text("v1\n")
     read()
-    read()
-    assert trace() == ["full", "check"], trace()
+    assert trace() == ["full"], trace()
+    # Cold launch is deliberately bounded. A slow launch must return a full
+    # read and can only serve later calls once a successful PUT was possible.
+    for attempt in range(5):
+        read()
+        if trace()[-1] == "check":
+            break
+        time.sleep(.2)
+    assert trace() == ["full"] * (attempt + 1) + ["check"], trace()
+    print("cold full reads:", attempt + 1, flush=True)
     read("tenant-b")
     assert trace()[-1] == "full", trace()
     with concurrent.futures.ThreadPoolExecutor(4) as pool:

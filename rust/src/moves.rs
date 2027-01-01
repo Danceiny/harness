@@ -1306,7 +1306,7 @@ mod tests {
         for task in [&outside, &below] {
             let said = gone(task, &main).unwrap();
             assert!(
-                said.contains("is gone") && said.ends_with("(`git worktree add`)"),
+                said.contains("is gone") && said.ends_with("with `git worktree add`)"),
                 "{said}"
             );
         }

@@ -4538,10 +4538,7 @@ pub fn cmd_lease_add(args: &Args) -> Result<i32> {
     // The `leases` item and `gc --task` look for the whole id: kept as typed, a part of one would
     // hold no task open.
     let task = match args.opt("task") {
-        "" => project
-            .as_ref()
-            .map(|project| tasks::get_focus_in(&project.root))
-            .unwrap_or_default(),
+        "" => tasks::get_focus(),
         named => tasks::resolve(named)?.id,
     };
     let lease = leases::add_in(
@@ -4637,7 +4634,9 @@ pub fn cmd_lease_list(args: &Args) -> Result<i32> {
 
 pub fn cmd_lease_release(args: &Args) -> Result<i32> {
     let id = args.first("");
-    let (ok, message, _freed) = leases::release(&id, maybe_project().as_ref())?;
+    let here = std::env::current_dir().ok();
+    let (ok, message, _freed) =
+        leases::release_from(here.as_deref(), &id, maybe_project().as_ref())?;
     say(&format!("{}: {}", id, message));
     Ok(if ok { EXIT_OK } else { EXIT_ERROR })
 }
@@ -4896,11 +4895,8 @@ pub fn cmd_gc(args: &Args) -> Result<i32> {
     } else {
         maybe_project()
     };
-    let mut task = String::new();
-    if !args.given("task").unwrap_or_default().is_empty() {
-        crate::commands::project()?;
-        task = tasks::resolve(args.given("task").unwrap_or_default())?.id;
-    }
+    // Outside any project too: the `leases` item of a task made there tells its reader to run this there.
+    let task = task_arg(args)?;
     if let Some(project) = project.as_ref().filter(|_| !args.flag("dry_run")) {
         audit::trim(project);
     }
@@ -4911,7 +4907,11 @@ pub fn cmd_gc(args: &Args) -> Result<i32> {
         .any(|lease| lease.kind == "process");
     let meter = processes.then(Meter::begin);
     let seen = leases::Processes::default();
-    let due = leases::due(project.as_ref(), &task, args.flag("release_all"), &seen)?;
+    let mut due = leases::due(project.as_ref(), &task, args.flag("release_all"), &seen)?;
+    if project.is_none() && !task.is_empty() && !args.flag("all") {
+        // What a hook found goes with its session, and where no project is at hand it is another project's.
+        due.retain(|(lease, _, _)| !lease.auto);
+    }
     let unseen = seen.unseen();
     if let Some(unseen) = &unseen {
         say(unseen);
@@ -7165,6 +7165,302 @@ mod command_tests {
             !sandbox.repo.join("ran").exists(),
             "a command ran for no task"
         );
+    }
+
+    #[test]
+    fn where_there_is_no_project_what_a_task_started_is_seen_and_given_back_too() {
+        let mut sandbox = Sandbox::new("gates-lease-no-project-");
+        let outside = sandbox.tree.path().join("outside");
+        let not_adopted = sandbox.tree.path().join("not-adopted");
+        testutil::repository(&not_adopted);
+        for place in [outside, not_adopted] {
+            fs::create_dir_all(&place).unwrap();
+            let title = "Load-test the checkout";
+            let task = tasks::create(
+                &place,
+                None,
+                title,
+                "",
+                "",
+                None,
+                true,
+                &["x"],
+                &[],
+                &[],
+                Some(true),
+            )
+            .unwrap();
+            let for_it = ["--task", task.id.as_str()];
+            // For the task named, and for the one in hand there.
+            let started = [place.join("one"), place.join("two")];
+            for (path, named) in started.iter().zip([for_it.as_slice(), &[]]) {
+                fs::create_dir_all(path).unwrap();
+                let words = [&["path", path.to_str().unwrap()], named].concat();
+                sandbox
+                    .run_in(&place, "lease add", &words, &[])
+                    .says(&format!(" for {}", task.id));
+            }
+            sandbox
+                .run_in(&place, "dod check", &for_it, &[])
+                .says("FAIL  leases");
+            sandbox
+                .run_in(&place, "gc", &for_it, &[])
+                .ends_with("gc", EXIT_OK);
+            assert!(
+                !started.iter().any(|path| path.exists()),
+                "{}: they were given back",
+                place.display()
+            );
+            sandbox
+                .run_in(&place, "dod check", &for_it, &[])
+                .says("PASS  leases");
+        }
+    }
+
+    #[test]
+    fn a_lease_from_another_project_or_from_none_holds_its_task_open_until_it_is_given_back() {
+        let mut sandbox = Sandbox::new("gates-lease-place-");
+        let task = sandbox.new_task("Load-test the checkout", &["x"]);
+        let another = sandbox.new_task("Load-test the search", &["x"]);
+        let for_it = ["--task", task.id.as_str()];
+        let outside = sandbox.tree.path().to_path_buf();
+        let [its_own, anothers, nobodys] =
+            ["its-own", "anothers", "nobodys"].map(|name| outside.join(name));
+        for (from, place) in [
+            ("another project", sandbox.another_project("elsewhere")),
+            ("no project", outside),
+        ] {
+            for (path, whose) in [
+                (&its_own, &*task.id),
+                (&anothers, &*another.id),
+                (&nobodys, ""),
+            ] {
+                fs::create_dir_all(path).unwrap();
+                let words = [
+                    "path",
+                    path.to_str().unwrap(),
+                    "--ttl",
+                    "1m",
+                    "--task",
+                    whose,
+                ];
+                sandbox
+                    .run_in(&place, "lease add", &words, &[])
+                    .ends_with(from, EXIT_OK);
+            }
+            // Their time runs out, and they are still not this project's to give back unasked.
+            sandbox.at("2026-12-18T12:00:00Z");
+            sandbox.ok("gc", &[]);
+            assert!(its_own.exists(), "{from}: `gc` alone keeps to this project");
+            sandbox
+                .run("dod check", &for_it, &[])
+                .says("FAIL  leases")
+                .says(&format!("`harness gc --task {}`", task.id));
+            sandbox.ok("gc", &for_it).says("released");
+            assert!(!its_own.exists(), "{from}: it was given back");
+            assert!(anothers.exists(), "{from}: that is another task's");
+            assert!(
+                nobodys.exists(),
+                "{from}: nobody said that it is this task's"
+            );
+            sandbox.run("dod check", &for_it, &[]).says("PASS  leases");
+            sandbox.at(NOW);
+        }
+    }
+
+    #[test]
+    fn a_cleanup_command_runs_where_its_lease_was_registered() {
+        let mut sandbox = Sandbox::new("gates-lease-cleanup-");
+        let task = sandbox.new_task("Load-test the checkout", &["x"]);
+        let ours = sandbox.repo.join("build");
+        fs::create_dir_all(&ours).unwrap();
+        let outside = sandbox.tree.path().join("outside");
+        let places = [
+            sandbox.another_project("elsewhere"),
+            sandbox.other_repo(),
+            outside,
+        ];
+        for (with, place) in ["lease release", "gc", "gc"].into_iter().zip(places) {
+            let theirs = place.join("build");
+            fs::create_dir_all(&theirs).unwrap();
+            let words = [
+                "other",
+                "a build",
+                "--cleanup",
+                "rm -r build",
+                "--task",
+                &task.id,
+            ];
+            sandbox
+                .run_in(&place, "lease add", &words, &[])
+                .ends_with(with, EXIT_OK);
+            let id = leases::all_leases(None, "").unwrap()[0].id.clone();
+            let words = if with == "gc" {
+                vec!["--task", task.id.as_str()]
+            } else {
+                vec![id.as_str()]
+            };
+            sandbox.ok(with, &words);
+            assert!(ours.exists(), "{with}, {}: it ran here", place.display());
+            assert!(
+                !theirs.exists(),
+                "{with}, {}: it did not run there",
+                place.display()
+            );
+        }
+    }
+
+    /// Nobody can say what `rm -r build` hits where it does not belong.
+    #[test]
+    fn a_cleanup_command_whose_directory_is_gone_runs_in_an_empty_one() {
+        let mut sandbox = Sandbox::new("gates-lease-gone-");
+        let task = sandbox.new_task("Load-test the checkout", &["x"]);
+        let for_it = ["--task", task.id.as_str()];
+        let hold = |sandbox: &mut Sandbox, place: &Path, command: &str| {
+            let words = ["other", "a build", "--cleanup", command];
+            sandbox
+                .run_in(place, "lease add", &[&words, &for_it[..]].concat(), &[])
+                .ends_with(command, EXIT_OK);
+            leases::all_leases(None, "").unwrap()[0].id.clone()
+        };
+        let build = |place: &Path| {
+            let build = place.join("build");
+            fs::create_dir_all(&build).unwrap();
+            build
+        };
+        let repo = sandbox.repo.clone();
+        let outside = sandbox.tree.path().join("outside");
+        let (ours, outsides) = (build(&repo), build(&outside));
+
+        // Where somebody happens to ask is no place for it, and neither is another checkout of its own project.
+        for (at, all, sibling) in [
+            (&repo, false, false),
+            (&repo, true, false),
+            (&outside, false, false),
+            (&repo, false, true),
+            (&repo, true, true),
+        ] {
+            let gone = if sibling {
+                sandbox.sibling_worktree(if all { "worktree-two" } else { "worktree-one" })
+            } else {
+                sandbox.another_project("gone")
+            };
+            hold(&mut sandbox, &gone, "rm -rf build");
+            fs::remove_dir_all(&gone).unwrap();
+            let words = [&for_it[..], if all { &["--all"] } else { &[] }].concat();
+            sandbox
+                .run_in(at, "gc", &words, &[])
+                .says("ran in an empty directory, as the one it was registered in is gone");
+        }
+        // An older harness did not write the directory down.
+        hold(&mut sandbox, &outside, "rm -rf build");
+        let forget = |leases: &mut Value| {
+            for lease in leases.as_object_mut().unwrap().values_mut() {
+                lease["root"] = json!("");
+            }
+            Ok(())
+        };
+        util::update_json(&paths::leases_file(), json!({}), util::DEFAULT_MODE, forget).unwrap();
+        sandbox
+            .run_in(&outside, "gc", &for_it, &[])
+            .says("ran in an empty directory, as the one it was registered in is not known");
+        assert!(ours.exists() && outsides.exists(), "it ran where they are");
+
+        // What needs a place of its own fails there, and whoever knows one names the lease and runs it there: in that
+        // very directory, not at the top of the project it is in.
+        let below = repo.join("services/api");
+        for (here, there) in [(&outside, outsides), (&below, build(&below))] {
+            let gone = sandbox.another_project("gone");
+            let id = hold(&mut sandbox, &gone, "rmdir build");
+            fs::remove_dir_all(&gone).unwrap();
+            let hint = format!("`harness lease release {id}` runs it where you are");
+            sandbox
+                .run("gc", &for_it, &[])
+                .ends_with("gc", EXIT_ERROR)
+                .says("KEPT other a build: cleanup `rmdir build` failed in an empty directory")
+                .says(&hint);
+            sandbox
+                .run_in(here, "lease release", &[&id], &[])
+                .ends_with("lease release", EXIT_OK);
+            assert!(!there.exists() && ours.exists(), "{}", here.display());
+        }
+    }
+
+    #[test]
+    fn a_look_at_a_task_leaves_what_ended_in_another_project_to_its_cleanup_command() {
+        let mut sandbox = Sandbox::new("gates-lease-ended-");
+        let task = sandbox.new_task("Load-test the checkout", &["x"]);
+        let for_it = ["--task", task.id.as_str()];
+        let elsewhere = sandbox.another_project("elsewhere");
+        let mut server = std::process::Command::new("sleep")
+            .arg("3600")
+            .spawn()
+            .unwrap();
+        let pid = server.id().to_string();
+        let words = ["process", &pid, "--cleanup", "touch given-back"];
+        sandbox
+            .run_in(
+                &elsewhere,
+                "lease add",
+                &[&words, &for_it[..]].concat(),
+                &[],
+            )
+            .ends_with("lease add", EXIT_OK);
+        server.kill().unwrap();
+        server.wait().unwrap();
+        sandbox.run("dod check", &for_it, &[]).says("PASS  leases");
+        sandbox
+            .ok("gc", &for_it)
+            .says("cleanup `touch given-back` ran");
+        assert!(elsewhere.join("given-back").exists());
+    }
+
+    #[test]
+    fn what_a_hook_found_in_a_project_is_not_given_back_from_outside_it() {
+        let mut sandbox = Sandbox::new("gates-lease-found-");
+        let task = sandbox.new_task("Load-test the checkout", &["x"]);
+        let for_it = ["--task", task.id.as_str()];
+        let found = sandbox.tree.path().join("found-data");
+        fs::create_dir_all(&found).unwrap();
+        let path = found.to_str().unwrap();
+        leases::add_found(
+            &sandbox.project(),
+            "path",
+            path,
+            &task.id,
+            "",
+            "S1",
+            "",
+            None,
+            None,
+        )
+        .unwrap();
+        let outside = sandbox.tree.path().join("outside");
+        let not_adopted = sandbox.tree.path().join("not-adopted");
+        fs::create_dir_all(&outside).unwrap();
+        testutil::repository(&not_adopted);
+        for place in [outside, not_adopted] {
+            sandbox
+                .run_in(&place, "gc", &for_it, &[])
+                .says("Nothing to reclaim");
+            assert!(found.exists(), "{}", place.display());
+        }
+        sandbox.ok("gc", &for_it).says("released");
+        assert!(!found.exists());
+    }
+
+    #[test]
+    fn a_lease_is_registered_from_a_directory_that_is_gone() {
+        let mut sandbox = Sandbox::new("gates-lease-from-gone-");
+        let gone = sandbox.tree.path().join("gone");
+        fs::create_dir_all(&gone).unwrap();
+        std::env::set_current_dir(&gone).unwrap();
+        fs::remove_dir_all(&gone).unwrap();
+        let words = ["other", "a build", "--cleanup", "true"];
+        let outcome = sandbox.run("lease add", &words, &[]);
+        std::env::set_current_dir(&sandbox.repo).unwrap();
+        outcome.ends_with("lease add", EXIT_OK);
+        assert_eq!(leases::all_leases(None, "").unwrap().len(), 1);
     }
 
     #[test]

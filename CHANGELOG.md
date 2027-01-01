@@ -8,6 +8,20 @@ All notable changes to this project are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.2.26] - 2027-01-01
+- Record desktop workbench action outcomes separately from CLI exits. <!-- cli feature desktop-observations -->
+- Track Orca panel and workbench interactions without passing work content. <!-- cli feature orca-observations -->
+- Distinguish plugin panel opens, refreshes and drafts. <!-- cli feature plugin-panel-observations -->
+- Count integration tool results separately by fixed action. <!-- cli feature plugin-mcp-observations -->
+- Measure qualified delivery without nudges and without decisions using matched denominators. <!-- cli feature autonomous-closure -->
+- Accept declared idea, delivery, trial, sale and feedback milestones without customer data. <!-- cli feature reported-milestones -->
+- Record measured human effort in four bands independently from decision counts. <!-- cli feature measured-attention -->
+- Separate observed seven-day rework and explicitly stable deliveries from missing follow-up. <!-- cli feature seven-day-observations -->
+- Report explicit helpfulness with an observed feedback denominator. <!-- cli feature feedback-observations -->
+- Keep statistics available during interactive consent and respect concurrent withdrawal. <!-- cli fix consent-writer-lock -->
+- Combine one-shot cache read, request outcome and command counters into one update. <!-- cli fix lookup-write-coalescing -->
+- Read organization settings from the private GitHub profile with legacy compatibility. <!-- cli feature private-org-settings -->
+
 ## [0.2.25] - 2027-01-01
 - Submit one idempotent batch for the selected project or explicitly include all authorized projects. <!-- cli feature batch-project-scope -->
 - Run background governance when capacity remains after user work, or use scheduled and manual modes. <!-- cli feature spare-capacity -->

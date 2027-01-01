@@ -134,8 +134,15 @@ fn read(path: &Path) -> Option<String> {
         return None;
     }
     let mut text = String::new();
-    file.take(65537).read_to_string(&mut text).ok()?;
-    (text.len() <= 65536).then_some(text)
+    // Branch metadata in a long-lived checkout can easily exceed 64 KiB.
+    // Never parse a truncated prefix: another origin or include may follow it.
+    let limit = if path.file_name()? == "config" {
+        4 * 1024 * 1024
+    } else {
+        65536
+    };
+    file.take(limit + 1).read_to_string(&mut text).ok()?;
+    (text.len() as u64 <= limit).then_some(text)
 }
 
 fn discover_in(cwd: &Path) -> Option<String> {
@@ -358,6 +365,18 @@ mod tests {
             "[remote \"origin\"]\nurl = https://github.com/org/repo",
         )
         .unwrap();
+        assert_eq!(discover_in(&base).as_deref(), Some("org"));
+        let large = format!(
+            "[remote \"origin\"]\nurl = https://github.com/org/repo\n{}",
+            "[branch \"main\"]\nremote = origin\n".repeat(3000)
+        );
+        fs::write(
+            common.join("config"),
+            format!("{large}[include]\npath = other"),
+        )
+        .unwrap();
+        assert!(discover_in(&base).is_none());
+        fs::write(common.join("config"), large).unwrap();
         assert_eq!(discover_in(&base).as_deref(), Some("org"));
         fs::write(linked.join(".git"), "gitdir: ../.git/worktrees/linked").unwrap();
         fs::write(own.join("commondir"), "../..").unwrap();

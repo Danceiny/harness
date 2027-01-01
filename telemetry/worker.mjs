@@ -32,10 +32,14 @@ function priorMonth(day, n = 1) {
     return stamp(date).slice(0, 7);
 }
 
+// Keep fine-grained actions and outcome summaries out of breakdowns
+// and public releases, even where the public sample threshold is met.
+const privateFeature = (f) => f.startsWith('op_') || f === 'mission' || f === 'quality';
+const fields = ['schema', 'batch', 'rate', 'detail_rate', 'rows'];
 export function groups(data) {
     if (
-        !exact(data, ['schema', 'batch', 'rate', 'detail_rate', 'rows']) ||
-        data.schema !== 1 ||
+        !(data?.schema === 1 && exact(data, fields) ||
+          data?.schema === 2 && exact(data, [...fields, 'day']) && integer(data.day, 0, 2932896)) ||
         typeof data.batch !== 'string' ||
         !/^[a-f0-9]{32}$/.test(data.batch) ||
         !integer(data.rate, 1, 10000) ||
@@ -58,6 +62,7 @@ export function groups(data) {
             return null;
         const base = dimension === 'all';
         if (!base) {
+            if (privateFeature(feature)) return null;
             if (!data.detail_rate || (detail && detail !== dimension)) return null;
             detail = dimension;
         }
@@ -86,13 +91,29 @@ reports=reports+1, metrics=(SELECT json_group_object(k,n) FROM (
   ) GROUP BY key
 ))`;
 
-export async function ingest(db, data, day, now, aggregateOnly = false) {
+export async function ingest(db, data, day, now, aggregateOnly = false, firstDay = 0) {
     const rows = groups(data);
     if (!rows || (aggregateOnly && rows.some((r) => r.dimension !== 'all'))) return error(400);
+    // Attribute v2 counters to the observation day. Charge quota and
+    // expire receipts by arrival date, including on cross-month retries.
+    let period = day;
+    if (data.schema === 2) {
+        const delay = Date.parse(day) / 86400000 - data.day;
+        if (!integer(delay, 0, 7) || data.day < firstDay) return error(400);
+        period = before(day, delay);
+        const key = delay > 1 ? 'delay_2_7d' : 'delay_' + delay + 'd';
+        for (const row of rows) row.metrics[key] = 1;
+    }
     const digest = await sha(data.batch);
     const claim = crypto.randomUUID();
     // Reserve for receipt, receipt index, expiration and budget update.
-    const cost = rows.length + 5;
+    // A v1 receiver may have already finalized this month on the first.
+    // Backfill its aggregate in the same transaction and invalidate a
+    // pending review. Never change an already published snapshot.
+    const month = period.slice(0, 7);
+    const legacyRollup = month !== day.slice(0, 7) &&
+        await db.prepare('SELECT 1 FROM snapshots WHERE month=?').bind(month).first();
+    const cost = rows.length + 5 + (legacyRollup ? rows.length + 1 : 0);
     const statements = [
         db
             .prepare(
@@ -100,7 +121,7 @@ export async function ingest(db, data, day, now, aggregateOnly = false) {
       SELECT ?,?,? WHERE COALESCE((SELECT writes FROM budget WHERE day=?),0)+? <= 80000`,
             )
             .bind(digest, claim, day, day, cost),
-        db.prepare(upsert).bind(day, JSON.stringify(rows), digest, claim),
+        db.prepare(upsert).bind(period, JSON.stringify(rows), digest, claim),
         db
             .prepare(
                 `INSERT INTO budget(day,writes,requests)
@@ -111,14 +132,22 @@ export async function ingest(db, data, day, now, aggregateOnly = false) {
         db
             .prepare(
                 `SELECT writes, requests, EXISTS(SELECT 1 FROM receipts WHERE digest=?) AS seen
-      FROM budget WHERE day=?`,
+      FROM (SELECT 1) LEFT JOIN budget ON day=?`,
             )
             .bind(digest, day),
     ];
+    if (legacyRollup) {
+        statements.push(
+            db.prepare(upsert).bind(month, JSON.stringify(rows), digest, claim),
+            db.prepare(`DELETE FROM snapshots WHERE month=? AND approved=0
+                AND EXISTS (SELECT 1 FROM receipts WHERE digest=? AND claim=?)`)
+                .bind(month, digest, claim),
+        );
+    }
     const result = (await db.batch(statements))[3].results[0];
     if (!result?.seen) return error(429);
     const elapsed = Math.max(1 / 24, (now - Date.parse(day)) / 86400000);
-    const pressure = Math.max(result.writes, result.requests) / (elapsed * 80000);
+    const pressure = Math.max(result.writes ?? 0, result.requests ?? 0) / (elapsed * 80000);
     // Guidance only. Request quota includes rejected requests and other routes.
     const factor = pressure > 1 && (aggregateOnly || !data.detail_rate) ? 1 / pressure : pressure < 0.7 ? 1.2 : 1;
     const rate = Math.min(
@@ -186,7 +215,9 @@ export async function maintain(db, day) {
             .bind(before(day, 89), oldest),
         db.prepare('DELETE FROM snapshots WHERE month < ?').bind(oldest),
     ]);
-    const month = priorMonth(day);
+    // The prior month becomes immutable on the eighth UTC day, once
+    // even the final day is outside the accepted seven-day backfill.
+    const month = priorMonth(before(day, 7));
     if (await db.prepare('SELECT 1 FROM snapshots WHERE month=?').bind(month).first()) return;
     const start = month + '-01',
         end = month + '-31';
@@ -202,6 +233,7 @@ export async function maintain(db, day) {
     // Reports are not people. Human review is mandatory even above threshold.
     const items = [];
     for (const r of results) {
+        if (privateFeature(r.feature)) continue;
         const { attempts, success, failure } = JSON.parse(r.metrics);
         if (attempts === success + failure && success >= 20 && failure >= 20 && attempts >= 100) {
             items.push({
@@ -225,7 +257,7 @@ export function percentile(metrics, prefix, buckets) {
     return buckets[counts.findIndex(value => (cumulative += value) >= total * .95)][1];
 }
 const durations = [['le_100','≤100 ms'],['le_500','≤500 ms'],['le_1000','≤1 s'],['le_2000','≤2 s'],['le_3000','≤3 s'],['le_5000','≤5 s'],['le_10000','≤10 s'],['gt_10000','>10 s']];
-const lookups = [['le_10ms','≤10 ms'],['le_100ms','≤100 ms'],['le_1s','≤1 s'],['le_2s','≤2 s'],['le_3s','≤3 s'],['le_5s','≤5 s'],['gt_5s','>5 s']];
+const lookups = [['le_1ms','≤1 ms'],['le_5ms','≤5 ms'],['le_10ms','≤10 ms'],['le_100ms','≤100 ms'],['le_1s','≤1 s'],['le_2s','≤2 s'],['le_3s','≤3 s'],['le_5s','≤5 s'],['gt_5s','>5 s']];
 
 const html = (title, rows) => {
     const escape = (s) =>
@@ -282,7 +314,7 @@ const html = (title, rows) => {
 async function summaryWindow(db, start, end, today) {
     const days = [];
     for (let day = start; day <= end && day <= today; day = before(day, -1)) days.push(day);
-    const dates = { start, end, elapsed_days: days.length, closed: end < today };
+    const dates = { start, end, elapsed_days: days.length, closed: end < today, settled: end < before(today, 7) };
     if (start < before(today, 89)) return { ...dates, status: 'expired' };
     if (!days.length) return { ...dates, status: 'scheduled' };
     const { results } = await db.prepare(`
@@ -353,7 +385,8 @@ async function route(req, env, day, now) {
                 return error(403);
         }
         if (env.COLLECT !== 'on') return error(503);
-        return ingest(db, await read(req), day, now, env.AGGREGATE_ONLY === 'on');
+        const first = organization ? start : trial ? Number(env.TRIAL_START) * 1000 : 0;
+        return ingest(db, await read(req), day, now, env.AGGREGATE_ONLY === 'on', Math.floor(first / 86400000));
     }
     const oldest = priorMonth(day, 24);
     if (req.method === 'GET' && path === '/' && !organization && !trial && env.PUBLIC_MONTHS === 'on') {

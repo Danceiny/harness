@@ -266,3 +266,19 @@ test('channel enrollment alone cannot submit for a different owner',async()=>{
   await assert.rejects(dispatch('choose_decision',selection),{kind:'failed',text:/identity/})
   assert.equal(calls.length,1)
 })
+
+test('batch control only passes confirmed typed selections to the desktop channel',async()=>{
+  const {dispatch,calls}=fixture(reply(board()),reply({id:'B-a'}))
+  await dispatch('board')
+  const send=(request,confirmed=true)=>dispatch('govern',{input:{action:'batch',request,confirmed}})
+  const start={command:'start',project:'alpha',request_id:'r-1'}
+  await assert.rejects(send(start,false),fail)
+  for(const bad of [{...start,project:'../x'},{...start,text:'untrusted'},{command:'review'},
+    {command:'stop',id:'B-a',revision:-1},{command:'policy',project:'*',policy:null}]){
+    await assert.rejects(send(bad),fail)
+  }
+  assert.deepEqual(await send(start),{id:'B-a'})
+  assert.deepEqual(calls[1].argv,['govern','batch','--request','-','--json'])
+  assert.deepEqual(calls[1].options.input,start)
+  assert.equal(calls[1].options.channel,'desktop')
+})

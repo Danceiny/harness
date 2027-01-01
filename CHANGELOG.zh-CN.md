@@ -11,6 +11,37 @@
   同一进程号上跑的还是这个脚本，就算那次运行还在。说不准的时候，或者测试启动的东西还在命令行里写着这个目录，就等两天没有新内容再删。
   删除改在后台进行，先删大文件。以前下一次运行要等它删完，占着槽位，也算进自己的时限；被中断的运行只有几秒可以删，而安全软件逐个检查文件的
   Mac 忙起来时，一秒有时只删得了八个。别的用户的运行留下的不删，没写明是谁的也不删。
+
+## [0.2.25] - 2027-01-01
+- 按选中项目提交整理批次，重复请求只执行一次，也可显式选择所有已授权项目。
+- 优先执行用户任务，剩余容量用于空闲整理，也可改用定时或手动模式。
+- 将模型授权绑定到指定助手，允许项目覆盖，本地扫描不授予模型访问权。
+- 派发前预留每日用量，验证另设上限。
+- 异常恢复时保留进度，结果未知的调用不自动重发。
+- 单独记录实际引用，区分召回与展示。
+- 对有引用和可比价格的样本扣除治理成本，估算净收益。
+- 按项目、成果类型和脱敏原文长度独立抽样。
+- 对照原文和摘要中的要求，不执行原任务。
+- 明确遗漏时停用问题成果，疑似问题追加验证。
+- 重新整理已停用的成果，修订版通过验证后才允许复用。
+- 提交后显示批次进度和完成数，单列跳过及待核对条目。
+- 逐条对照压缩结果和对应版本原文。
+- 暂停、恢复、取消或强停指定批次，不影响其他项目。
+- 查看模型消耗、复用和预计节省的长期趋势。
+- 发起专项验证并查看质量判定。
+- 在工作台配置调度策略继承和项目预算覆盖。
+
+## [0.2.24] - 2027-01-01
+- 区分各项命令操作、自更新动作和钩子事件，不记录参数。 <!-- cli feature operation-counters -->
+- 单独统计每条追问请求和 MCP 工具调用的结果，避免用进程退出码代替请求结果。 <!-- cli fix stream-request-outcomes -->
+- 区分缓存不存在与读取出错，增加 1 毫秒和 5 毫秒耗时桶。 <!-- cli fix lookup-read-errors -->
+- 在任务关闭时统计四项经济学检查联合通过情况，单列评分缺失。 <!-- cli feature closure-outcomes -->
+- 按区间汇总主动查询的任务 Token 用量，缺失用量单列。 <!-- cli feature usage-bands -->
+- 补投保留原始 UTC 日期，分批时保持同组分子分母完整。自托管请先升级接收端。 <!-- cli fix observed-day -->
+- 追问流正常退出时统计队列丢弃和写锁超时。 <!-- cli feature stream-loss -->
+- 保留升级前的自愿上报范围。用户可重新授权分享扩展汇总。 <!-- cli feature scoped-outcomes -->
+- 识别大型 Git 配置中的组织来源，仍拒绝不明确的来源。 <!-- cli fix large-organization-config -->
+- 已授权的组织可用 `harness telemetry send-now` 立即发送符合条件的汇总。 <!-- cli feature organization-send-now -->
 - 手动运行 `harness self update` 时，安装器复制的源码构建可升级到经校验的新版正式包。后台检查不会替换源码构建，回滚会恢复来源标记。 <!-- cli fix source-explicit-update -->
 - 使用 `harness gc --tasks` 审核目录失联的任务，确认分组并按原 ID 查询验收依据。 <!-- cli feature task-gc-archive -->
 
@@ -2056,7 +2087,9 @@
 - **集成。** Claude Code（hook、skill、插件）、Codex CLI、ZCode、Qoder、MiniMax Code、dsh 及任何读取 `AGENTS.md` 的工具；通往 LoopX 和 OpenViking 的桥；与 Orca 和 CC Switch 共存；Key 渠道。
 - **一条命令安装与卸载**（`install.sh`），以及 `harness doctor`。
 
-[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.23...HEAD
+[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.25...HEAD
+[0.2.25]: https://github.com/Danceiny/harness/compare/v0.2.24...v0.2.25
+[0.2.24]: https://github.com/Danceiny/harness/compare/v0.2.23...v0.2.24
 [0.2.23]: https://github.com/Danceiny/harness/compare/v0.2.22...v0.2.23
 [0.2.22]: https://github.com/Danceiny/harness/compare/v0.2.21...v0.2.22
 [0.2.21]: https://github.com/Danceiny/harness/compare/v0.2.20...v0.2.21

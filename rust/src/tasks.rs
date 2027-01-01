@@ -3797,6 +3797,7 @@ pub(crate) fn create_inner(
             ("state", Value::String(task.state.clone())),
         ],
     );
+    crate::mission::event(&chosen, "task_created");
     Ok(task)
 }
 
@@ -5075,6 +5076,7 @@ pub fn set_state(
     if state == "integrated" {
         clear_focus_for(task)?;
     }
+    crate::mission::transition(task, &previous);
     journal::log(
         "task.state",
         project_of(task).as_ref(),
@@ -8152,13 +8154,18 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
                             &format!(
                                 "waiting for the human: {} — took a route that does not need it? `harness auth withdraw <id> \
                                  --why \"<what you did instead>\"`; cannot finish without it? `harness task block --reason \
-                                 \"<fact>\" --need \"approve <id>\" --ask <id>`",
+                                 \"<fact>\" --need {} --ask <ask-id>`",
                                 pending
                                     .iter()
                                     .take(8)
                                     .filter_map(|request| request.get("id").and_then(Value::as_str))
                                     .collect::<Vec<_>>()
-                                    .join(", ")
+                                    .join(", "),
+                                if pending.len() == 1 {
+                                    crate::waits::block_need(pending[0])
+                                } else {
+                                    "'review each pending request in harness auth list'".to_string()
+                                }
                             ),
                             "",
                         )
@@ -9964,6 +9971,7 @@ pub fn close(root: &Path, task: &mut Task, summary: &str, results: &[ItemResult]
     crate::debt::close(task);
     let summary = task.summary.clone();
     set_state(task, "done", &summary, None)?;
+    crate::mission::closed(task, results);
     if task.parent.is_some() {
         writeback_to_parent(task)?;
     }
@@ -14071,8 +14079,8 @@ mod tests {
         let key = format!("{}@{}", Project::new(&root).id(), paths::place(&root));
         util::write_json(
             &paths::auth_state(),
-            &json!({"requests": {"R-1": {
-                "id": "R-1", "state": "pending", "scenario": "publish", "scope": "publish",
+            &json!({"requests": {"R-20270101-123456": {
+                "id": "R-20270101-123456", "state": "pending", "scenario": "publish", "scope": "publish#fixture", "level":"red",
                 "project": key, "task": "", "created": util::iso(util::now()),
             }}}),
             util::DEFAULT_MODE,
@@ -14081,7 +14089,13 @@ mod tests {
         let results = evaluate(&root, &task, true).unwrap();
         let approvals = verdicts(&results, "approvals");
         assert_eq!(approvals.status, "fail");
-        assert!(approvals.detail.contains("R-"), "{}", approvals.detail);
+        assert!(
+            approvals
+                .detail
+                .contains("approve R-20270101-123456 publish once"),
+            "{}",
+            approvals.detail
+        );
     }
 
     #[test]

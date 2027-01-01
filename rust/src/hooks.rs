@@ -2292,6 +2292,19 @@ fn pre_tool(run: &mut Run) -> Result<()> {
         && preview.freeze.is_none()
         && preview.remote.is_empty()
         && native_prompt_ok(run);
+    if !native {
+        if let Some(hint) = run.project.as_ref().and_then(|project| {
+            crate::distillation::approval::preflight::check(
+                project,
+                &preview,
+                &command,
+                task.as_ref().map(|t| t.id.as_str()).unwrap_or(""),
+            )
+        }) {
+            run.refuse(&format!("{MARK} Not run: {hint}"));
+            return Ok(());
+        }
+    }
     let decision = auth::gate(
         run.project.as_ref(),
         &tool,
@@ -2392,6 +2405,17 @@ fn refuse_until_answered(
             "Do not rephrase the command to get around this.".to_string(),
         ]);
         run.refuse(&lines.join("\n"));
+        return Ok(());
+    }
+    if let Some(wait) = run
+        .project
+        .as_ref()
+        .and_then(|p| crate::distillation::approval::quiet_wait(p, request))
+    {
+        run.refuse(&format!(
+            "{MARK} Not run: {}. Request {ident} is pending. {wait}",
+            decision.reason
+        ));
         return Ok(());
     }
     let told = if truthy(request.get("notified")) {

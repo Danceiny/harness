@@ -4,7 +4,7 @@
 mod storage;
 mod worker;
 
-use super::{insights, store, Archive, Event, Profile, Request, Res};
+use super::{approval::shadow, insights, store, Archive, Event, Profile, Request, Res};
 use crate::{
     cli::Args,
     config,
@@ -92,6 +92,9 @@ impl Store {
     fn summary(&self) -> PathBuf {
         self.dir.join("insights.box")
     }
+    fn approval(&self) -> PathBuf {
+        self.dir.join("approval.box")
+    }
     fn cached(&self) -> Res<Value> {
         let file = self.summary();
         if present(&file) {
@@ -114,6 +117,20 @@ impl Store {
         v["capture_gap"] = json!(present(&self.dir.join("gap.json")));
         Ok(v)
     }
+}
+
+// A cache miss is final for this request. Only a local tick may train.
+pub(super) fn approval_snapshot(project: &Project) -> Option<shadow::Snapshot> {
+    if !enabled(project) || managed() {
+        return None;
+    }
+    let s = Store::existing(&Store::scope(project).ok()?).ok()?;
+    let file = s.approval();
+    if file.symlink_metadata().ok()?.len() > 4096 {
+        return None;
+    }
+    let (days, snapshot): (u32, shadow::Snapshot) = s.load(&file).ok()?;
+    (days == s.retention().ok()?).then_some(snapshot)
 }
 
 // Advice comes from a fixed catalog. Never send an original, an identifier
@@ -258,5 +275,77 @@ pub(super) fn request(project: &Project, request: Request) -> Res<Value> {
         // A local question by itself is never evidence of a fact.
         Request::Knowledge { .. } | Request::Candidate { .. } => Ok(Value::Null),
         _ => Err("this operation requires an organization profile".into()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{auth, testutil::Home};
+
+    #[test]
+    fn approval_snapshot_reads_only_the_current_private_cache_without_repair() {
+        let mut home = Home::new("approval-cache-");
+        home.set_more("HARNESS_DISTILL", "on");
+        home.set_more("HARNESS_NOW", "2026-12-10T12:00:00Z");
+        config::forget();
+        let project = Project::new(home.dir.path().join("repo"));
+        fs::create_dir_all(project.dir()).unwrap();
+        fs::write(
+            project.config_path(),
+            config::project_toml("demo", "Demo", "true", "", ""),
+        )
+        .unwrap();
+        assert!(approval_snapshot(&project).is_none());
+        assert!(!base().exists());
+
+        let mut requests = json!({});
+        let key = auth::project_key(Some(&project));
+        for i in 1..=8 {
+            let id = format!("R-20261210-{i:06}");
+            let start = util::now() - chrono::Duration::minutes(i);
+            let seconds = if i % 2 == 0 { 5 } else { 45 };
+            requests[&id] = json!({
+                "id": id, "project": key, "checkout": "work", "scenario": "shared-change",
+                "scope": format!("pull-request-merge:org/shop#{i}"),
+                "level": "scenario", "origin": "tripwire", "command": format!("gh pr merge {i}"),
+                "created": util::iso(start), "decided": util::iso(start + chrono::Duration::seconds(seconds)),
+                "state": "withdrawn", "via": "asker"
+            });
+        }
+        store::durable(&paths::auth_state(), &json!({"requests": requests})).unwrap();
+        let s = Store::open(&project).unwrap();
+        let _guard = s.lock().unwrap();
+        s.tick(&project).unwrap();
+        let file = s.approval();
+        let sealed = fs::read(&file).unwrap();
+        assert!(approval_snapshot(&project).is_some());
+
+        home.set_more("HARNESS_DISTILL", "off");
+        assert!(approval_snapshot(&project).is_none());
+        home.set_more("HARNESS_DISTILL", "on");
+        store::durable(&base().join("client.json"), &false).unwrap();
+        assert!(approval_snapshot(&project).is_none());
+        remove(&base().join("client.json")).unwrap();
+        store::durable(&s.dir.join("keep-days.json"), &1).unwrap();
+        assert!(approval_snapshot(&project).is_none());
+        assert_eq!(fs::read(&file).unwrap(), sealed);
+        s.tick(&project).unwrap();
+        assert!(approval_snapshot(&project).is_some());
+
+        fs::write(&file, vec![b'x'; 4097]).unwrap();
+        assert!(approval_snapshot(&project).is_none());
+        fs::write(&file, b"corrupt").unwrap();
+        assert!(approval_snapshot(&project).is_none());
+        store::durable(&paths::auth_state(), &false).unwrap();
+        s.tick(&project).unwrap();
+        assert!(!file.exists());
+
+        let id = Store::scope(&project).unwrap();
+        let key = base().join("keys").join(format!("{id}.json"));
+        remove(&key).unwrap();
+        fs::write(&file, sealed).unwrap();
+        assert!(approval_snapshot(&project).is_none());
+        assert!(!key.exists());
     }
 }

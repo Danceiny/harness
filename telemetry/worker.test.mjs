@@ -103,6 +103,65 @@ test('idempotent and additive aggregate SQL separates observed, estimated and di
     assert.equal((await call('/admin/drafts')).status, 403);
 });
 
+test('v2 dates distinct observation and arrival days; retries never count twice', async (t) => {
+    const { DB } = setup(t);
+    const epoch = day => Date.parse(day) / 86400000;
+    const send = (data, received) => ingest(DB, data, received, Date.parse(received));
+    const data = { ...sample, schema: 2, day: epoch('2026-12-31') };
+    for (const day of [null, '2026-12-31', data.day + 1.1, data.day + 2, data.day - 7, -1]) {
+        assert.equal((await send({ ...data, day }, '2027-01-01')).status, 400);
+    }
+    for (const bad of [{ ...sample, day: data.day }, { ...sample, schema: 2 }, { ...data, ts: 1 }])
+        assert.equal((await send(bad, '2027-01-01')).status, 400);
+    assert.equal(DB.prepare('SELECT count(*) n FROM receipts').first().n, 0);
+    assert.equal((await send(data, '2027-01-01')).status, 200);
+    // First request of the new day, before that date has a budget row.
+    assert.equal((await send(data, '2027-01-02')).status, 200);
+    assert.equal(DB.prepare('SELECT day FROM receipts').first().day, '2027-01-01');
+    assert.equal(DB.prepare('SELECT day FROM budget').first().day, '2027-01-01');
+    const observed = DB.prepare('SELECT * FROM totals').first();
+    assert.equal(observed.period, '2026-12-31');
+    assert.equal(observed.reports, 1);
+    assert.deepEqual(JSON.parse(observed.metrics), { attempts: 1, estimate_attempts: 2, delay_1d: 1 });
+    await maintain(DB, '2027-01-07');
+    assert.equal(DB.prepare("SELECT COUNT(*) n FROM snapshots WHERE month='2026-12'").first().n, 0);
+    const later = { ...data, rate: 10000, batch: 'c'.repeat(32) };
+    assert.equal((await send(later, '2027-01-07')).status, 200);
+    await maintain(DB, '2027-01-08');
+    const month = DB.prepare("SELECT * FROM totals WHERE period='2026-12'").first();
+    assert.equal(month.reports, 2);
+    assert.deepEqual(JSON.parse(month.metrics), {
+        attempts: 2, estimate_attempts: 3, delay_1d: 1, delay_2_7d: 1,
+    });
+    assert.equal((await send(later, '2027-01-08')).status, 400);
+    const today = { ...data, day: epoch('2027-01-08'), batch: 'd'.repeat(32) };
+    assert.equal((await send(today, '2027-01-08')).status, 200);
+    assert.equal(JSON.parse(DB.prepare("SELECT metrics FROM totals WHERE period='2027-01-08'").first().metrics).delay_0d, 1);
+});
+
+test('upgrade invalidates early drafts while keeping approved snapshots immutable', async (t) => {
+    for (const approved of [0, 1]) {
+        const { DB } = setup(t);
+        DB.prepare('INSERT INTO snapshots VALUES(?,?,?,?)').bind('2026-12', 'digest', 'body', approved).run();
+        const batch = { ...sample, schema: 2, day: Date.parse('2026-12-31') / 86400000 };
+        for (let i = 0; i < 2; i++) {
+            assert.equal((await ingest(DB, batch, '2027-01-02', Date.parse('2027-01-02'))).status, 200);
+        }
+        const draft = DB.prepare("SELECT body FROM snapshots WHERE month='2026-12'").first();
+        assert.equal(draft?.body, approved ? 'body' : undefined);
+        await maintain(DB, '2027-01-08');
+        assert.equal(DB.prepare("SELECT reports FROM totals WHERE period='2026-12'").first().reports, 1);
+    }
+});
+
+test('operation and outcome families never accept diagnostic dimensions', () => {
+    for (const feature of ['mission', 'quality', 'op_archive_check']) {
+        const rows = [{ ...row, feature }];
+        assert.ok(groups({ ...sample, rows }));
+        assert.equal(groups({ ...sample, rows: [{ ...rows[0], dimension:'os', value:'linux' }] }), null);
+    }
+});
+
 test('quota stop does not consume a receipt or reapply an old batch', async (t) => {
     const { call, DB } = setup(t);
     await call(path, sample);
@@ -132,7 +191,8 @@ test('monthly rollup, complementary suppression, digest-bound publication and ex
             { ...row, metric: 'success', count: 8 },
             { ...row, metric: 'failure', count: 2 },
         ];
-        if (i < 99) rows.push(...rows.map((r) => ({ ...r, feature: 'verify' })));
+        rows.push(...rows.map((r) => ({ ...r, feature: 'op_archive_check' })));
+        if (i < 99) rows.push(...rows.slice(0, 3).map((r) => ({ ...r, feature: 'verify' })));
         const d = i === 0 ? yesterday.slice(0, 7) + '-01' : yesterday;
         await ingest(
             DB,
@@ -141,8 +201,9 @@ test('monthly rollup, complementary suppression, digest-bound publication and ex
             Date.parse(d) + 35000000,
         );
     }
-    await maintain(DB, today);
-    await maintain(DB, today);
+    const settled = today.slice(0, 7) + '-08';
+    await maintain(DB, settled);
+    await maintain(DB, settled);
     const totals = DB.prepare(
         "SELECT * FROM totals WHERE length(period)=7 AND feature='followup'",
     ).first();
@@ -160,11 +221,11 @@ test('monthly rollup, complementary suppression, digest-bound publication and ex
     assert.equal((await call('/admin/approve', approval, true)).status, 200);
     const page = await (await call('/')).text();
     assert.match(page, /followup/);
-    assert.doesNotMatch(page, /verify|estimate_attempts|digest/);
+    assert.doesNotMatch(page, /op_archive_check|verify|estimate_attempts|digest/);
     await maintain(DB, new Date(Date.parse(today) + 95 * 86400000).toISOString().slice(0, 10));
     assert.equal(DB.prepare('SELECT count(*) n FROM receipts').first().n, 0);
     assert.equal(DB.prepare('SELECT count(*) n FROM totals WHERE length(period)=10').first().n, 0);
-    assert.equal(DB.prepare('SELECT count(*) n FROM totals WHERE length(period)=7').first().n, 2);
+    assert.equal(DB.prepare('SELECT count(*) n FROM totals WHERE length(period)=7').first().n, 3);
     await maintain(DB, new Date(Date.parse(today) + 800 * 86400000).toISOString().slice(0, 10));
     assert.equal(DB.prepare('SELECT count(*) n FROM totals').first().n, 0);
     assert.equal(DB.prepare('SELECT count(*) n FROM snapshots WHERE approved=1').first().n, 0);

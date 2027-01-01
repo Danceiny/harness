@@ -2090,6 +2090,7 @@ pub fn cmd_task_show(args: &Args) -> Result<i32> {
     let mut task = tasks::resolve(args.positionals.first().map(String::as_str).unwrap_or(""))?;
     crate::priority::refresh(&mut task);
     let context = crate::governance::brief(&task, crate::brief::DEFAULT_MAX_CHARS);
+    crate::governance::metrics::presented(&task, &context, &context);
     if args.flag("json") {
         let mut value =
             serde_json::to_value(&task).map_err(|error| HarnessError::new(error.to_string()))?;
@@ -3906,6 +3907,7 @@ pub fn cmd_handoff(args: &Args) -> Result<i32> {
     }
     if args.flag("check") {
         let problems = handoff::check(Path::new(&task.root), &task);
+        crate::mission::handoff(&task, problems.is_empty());
         if !problems.is_empty() {
             for problem in &problems {
                 say(&format!("- {problem}"));
@@ -4091,6 +4093,9 @@ pub fn cmd_inbox_triage(args: &Args) -> Result<i32> {
             scope,
             &rules,
         )?;
+        if kind == "feedback" && matches!(scope, "project" | "task") {
+            crate::mission::event(&project.root, "correction_recorded");
+        }
         say(&format!(
             "{} is {}{}",
             ident,
@@ -4232,6 +4237,7 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
         | "telemetry disable"
         | "telemetry off"
         | "telemetry purge"
+        | "telemetry send-now"
         | "telemetry flush" => cmd_telemetry,
         "doctor" => cmd_doctor,
         "whoami" => cmd_whoami,
@@ -7756,6 +7762,42 @@ mod tests {
                 && brief.contains("Never call the supplier twice"),
             "{brief}"
         );
+    }
+
+    #[test]
+    fn mission_closure_is_local_and_does_not_recount_a_rejected_close() {
+        let mut home = Home::new("mission-closure-");
+        scrub(&mut home);
+        setup_engineer(&mut home, true);
+        let root = working_repo(&home, "repo");
+        let (result, _) = run_in(&root, || crate::telemetry::manage("telemetry local"));
+        assert_ok(&result);
+        let task = ready_task(&mut home, &root, "Private mission title");
+        let close = || {
+            run_in(&root, || {
+                cmd_done(&args(
+                    "done",
+                    &[("summary", word("Private mission finished"))],
+                    &[],
+                ))
+            })
+            .0
+        };
+        assert_ok(&close());
+        assert!(close().is_err());
+        let (result, cell) = run_in(&root, || {
+            crate::mission::event(&root.join("outside"), "task_created");
+            crate::telemetry::manage("telemetry preview")
+        });
+        assert_ok(&result);
+        let text = out_of(&cell);
+        assert!(!text.contains("Private mission") && !text.contains(&task));
+        let data: Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(data["local"]["mission/task_created"], 1);
+        assert_eq!(data["local"]["mission/task_closed"], 1);
+        assert_eq!(data["local"]["mission/closure_scored"], 1);
+        assert_eq!(data["local"]["mission/dod_ok"], 1);
+        assert_eq!(data["sending"], false);
     }
 
     #[test]

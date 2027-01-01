@@ -35,3 +35,13 @@ Only a single plain github.com origin is recognized. The owner is a hint, not pr
 To operate this for another organization, give members read access to a dedicated private repository named harness-organization. Publish a private release tagged harness-telemetry with an asset named telemetry.json. Set org to the lowercase organization login, endpoint to the private receiver HTTPS URL ending in /v1/aggregates, ingest_key to the 64 hexadecimal character write-only key, initial_rate to 10000 and aggregate_only to true. Never include an administrator credential. Members can read and copy the shared write key. Rotate it when membership changes. A submission does not prove who sent it. See [receiver configuration](../telemetry/README.md).
 
 Before joining, run `harness telemetry check` in your own terminal to check GitHub access and review the destination without submitting statistics. Use `harness telemetry organizations` to list saved organization settings offline, or `harness telemetry disconnect` from any directory to stop all voluntary team uploads and discard their queued reports. Local counts remain. Mandatory device policies are unchanged.
+
+Enrolled organizations can send eligible aggregates immediately with `harness telemetry send-now`. Pending batches take priority. Early delivery of today’s counters requires full core sampling, preserves local totals and respects retry delays.
+
+## Extended counters and review
+
+Voluntary upgrades retain their sharing scope. Upgrade the collector first, then use `harness telemetry enable` in the workspace to opt in again. Check extended_sharing in `harness telemetry status`. Local mode shows the expanded counters. Managed deployments must update internal notice before rollout. Withdrawal clears outgoing batches. Historical local counts are never backfilled. Small team aggregates may reveal work patterns.
+
+Operations use fixed names without arguments. Extended counts include UTC observation day, request outcomes, approvals, handoff checks, joint task scores, decision counts and coarse token bands for explicit task usage reports. No extra transcript reads are required. Decision and nudge counts cannot measure actual hours. Token bands count reports and cannot reconstruct a bill. Legacy batches use receipt dates. New batches allow seven days of late delivery.
+
+Check missing data, delays and sampling before comparing completed weeks and months. Process exits, request results, visible answers and qualified deliveries have separate meanings. Queue loss counts messages and lock loss counts batches. Abrupt exits and failed final writes can hide loss. Never rank individuals. Operation and feature views overlap.

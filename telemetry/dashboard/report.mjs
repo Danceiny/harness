@@ -1,0 +1,366 @@
+import { percentile } from '../worker.mjs';
+import registry from '../registry.json' with { type: 'json' };
+import { css } from './style.mjs';
+
+const threshold = 5;
+const allowed = new Set(registry.features);
+const stamp = (d) => new Date(d).toISOString().slice(0, 10);
+const offset = (date, days) => stamp(Date.parse(date) + days * 86400000);
+const windows = { rolling: '近 30 天', seven: '近 7 天', week: '上周', month: '上月' };
+export function windowFor(today, q = new URLSearchParams()) {
+    const period = ['week', 'month'].includes(q.get('period'))
+        ? q.get('period')
+        : q.get('days') === '7'
+          ? 'seven'
+          : 'rolling';
+    let end = today,
+        start = offset(today, period === 'seven' ? -6 : -29);
+    if (period === 'week') {
+        end = offset(today, -((new Date(today).getUTCDay() + 6) % 7) - 1);
+        start = offset(end, -6);
+    } else if (period === 'month') {
+        end = offset(today.slice(0, 7) + '-01', -1);
+        start = end.slice(0, 7) + '-01';
+    }
+    return {
+        period,
+        end,
+        start,
+        ops: q.get('view') === 'ops',
+        weighted: q.get('mode') === 'weighted',
+    };
+}
+const bands = (arr) => arr.map((x) => [x.replace('>', 'gt_').replace('≤', 'le_'), x]);
+const command = bands(['≤100', '≤500', '≤1000', '≤2000', '≤3000', '≤5000', '≤10000', '>10000']);
+const lookup = bands(['≤1ms', '≤5ms', '≤10ms', '≤100ms', '≤1s', '≤2s', '≤3s', '≤5s', '>5s']);
+const sum = (m, ...keys) => keys.reduce((total, k) => total + (m[k] || 0), 0);
+const number = (n) => Math.round(n).toLocaleString('en-US');
+const count = (n) => (n >= threshold ? number(n) : '—');
+const percent = (n, d) => (d > 0 && n >= 0 && n <= d ? ((100 * n) / d).toFixed(1) + '%' : '—');
+const record = () => ({ raw: Object.create(null), selected: Object.create(null) });
+function aggregate(rows, opts) {
+    const features = new Map(),
+        daily = new Map(),
+        total = record();
+    let legacy = 0,
+        delayed = 0,
+        reports = 0;
+    for (const row of rows) {
+        if (
+            !allowed.has(row.feature) ||
+            !/^[-a-z0-9_]+$/.test(row.feature) ||
+            row.feature.startsWith('op_') !== opts.ops
+        )
+            continue;
+        if (!opts.ops && !(row.period >= opts.start && row.period <= opts.end)) continue;
+        const values = JSON.parse(row.metrics);
+        if (!features.has(row.feature)) features.set(row.feature, record());
+        const group = features.get(row.feature);
+        const targets = [group];
+        if (!['mission', 'quality'].includes(row.feature)) {
+            targets.push(total);
+            if (!opts.ops) {
+                if (!daily.has(row.period)) daily.set(row.period, record());
+                targets.push(daily.get(row.period));
+            }
+        }
+        reports += row.reports;
+        delayed += values.delay_2_7d || 0;
+        legacy += Math.max(0, row.reports - sum(values, 'delay_0d', 'delay_1d', 'delay_2_7d'));
+        for (const [k, v] of Object.entries(values)) {
+            if (
+                !Number.isSafeInteger(v) ||
+                v <= 0 ||
+                k.startsWith('estimate_') ||
+                k.startsWith('delay_')
+            )
+                continue;
+            const estimate = values['estimate_' + k];
+            const weight =
+                opts.weighted && Number.isFinite(estimate) && estimate >= v ? estimate : v;
+            for (const t of targets) {
+                t.raw[k] = (t.raw[k] || 0) + v;
+                t.selected[k] = (t.selected[k] || 0) + weight;
+            }
+        }
+    }
+    return { features, total, daily, reports, legacy, delayed };
+}
+function ratio({ raw, selected }, num, den) {
+    const keys = Array.isArray(den) ? den : [den];
+    return sum(raw, ...keys) < threshold
+        ? '—'
+        : percent(selected[num] || 0, sum(selected, ...keys));
+}
+function p95(group, prefix, buckets) {
+    const samples = sum(group.raw, ...buckets.map(([suffix]) => prefix + suffix));
+    return samples >= 20 ? percentile(group.selected, prefix, buckets) : '—';
+}
+const card = (name, value, note) =>
+    `<section><span>${name}</span><strong>${value}</strong><small>${note}</small></section>`;
+const grid = (cards) =>
+    '<div class="grid ' + (cards.length === 5 ? 'five' : '') + '">' + cards.join('') + '</div>';
+function table(columns, rows) {
+    return (
+        '<div class="scroll"><table><thead><tr>' +
+        columns.map((h) => '<th>' + h + '</th>').join('') +
+        '</tr></thead><tbody>' +
+        rows
+            .map((row) => '<tr>' + row.map((v) => '<td>' + v + '</td>').join('') + '</tr>')
+            .join('') +
+        '</tbody></table></div>'
+    );
+}
+function mission(g) {
+    const { selected: m, raw } = g;
+    const scored = raw.closure_scored >= threshold;
+    const burden =
+        scored && raw.decision_count >= threshold
+            ? ((100 * (m.closure_qualified || 0)) / m.decision_count).toFixed(1)
+            : '—';
+    const metrics = [
+        ['验收通过', 'dod_ok'],
+        ['按期完成', 'clock_ok'],
+        ['注意力达标', 'attention_ok'],
+        ['请示合规', 'asks_hygiene_ok'],
+    ];
+    return `<article><h2>交付质量与注意力</h2>${grid([
+        card(
+            '四项同时达标',
+            ratio(g, 'closure_qualified', 'closure_scored'),
+            '已评分关闭样本 ' + count(raw.closure_scored),
+        ),
+        card(
+            '关闭评分覆盖',
+            ratio(g, 'closure_scored', 'task_closed'),
+            '关闭事件 ' + count(raw.task_closed),
+        ),
+        card('每百次决策的合格交付', burden, '仅统计已评分的关闭事件'),
+        card(
+            '每次评分对应的催促',
+            scored && raw.nudge_count >= threshold
+                ? (m.nudge_count / m.closure_scored).toFixed(2)
+                : '—',
+            '单位为次，人工工时尚未测量',
+        ),
+    ])}
+ ${
+     scored
+         ? table(
+               metrics.map(([name]) => name),
+               [metrics.map(([, key]) => ratio(g, key, 'closure_scored'))],
+           )
+         : '<p>评分样本不足。关闭事件不能代表全部启动任务的交付率。</p>'
+ }
+ <p>同时达标要求同一次关闭通过全部四项检查。跨期任务、取消和重新激活会影响期间计数。</p>
+ <details><summary>任务流转与持续改进</summary>${table(
+     ['创建', '取消', '取消后重开', '外部等待', '纠正记录', '改进准备', '需负责人', '保留', '回滚'],
+     [
+         [
+             'task_created',
+             'task_cancelled',
+             'task_reopened',
+             'waited_external',
+             'correction_recorded',
+             'rsi_prepared',
+             'rsi_needs_owner',
+             'evolve_kept',
+             'evolve_reverted',
+         ].map((k) => count(m[k] && raw[k] >= threshold ? m[k] : 0)),
+     ],
+ )}
+ <p>各列是独立事件，不据此推算转化率、收益或因果关系。</p></details>
+ <details><summary>Token 用量分布</summary>${table(
+     ['≤ 1 万', '1 万至 10 万', '10 万至 100 万', '超过 100 万', '用量未知'],
+     [
+         ['usage_le_10k', 'usage_le_100k', 'usage_le_1m', 'usage_gt_1m', 'usage_unknown'].map((k) =>
+             count(raw[k]),
+         ),
+     ],
+ )}
+ <p>仅计主动查询用量时得到的原始观测。重复查询会重复计入，无法据此推算任务总成本。</p></details></article>`;
+}
+function followup(g, mcp) {
+    const { raw } = g;
+    const requests = ['request_ok', 'request_error'];
+    const layers = ['l1', 'l2', 'l3'];
+    const hits = layers.map((x) => x + '_hit'),
+        all = [...hits, ...layers.map((x) => x + '_miss')];
+    return `<article><h2>金字塔追问与 MCP</h2>
+ ${!Object.keys(raw).length ? '<p>尚无金字塔追问样本。</p>' : ''}
+ ${grid([
+     card(
+         '追问请求正常返回率',
+         ratio(g, 'request_ok', requests),
+         '请求样本 ' + count(sum(raw, ...requests)),
+     ),
+     card(
+         'MCP 请求正常返回率',
+         ratio(mcp, 'request_ok', requests),
+         '请求样本 ' + count(sum(mcp.raw, ...requests)),
+     ),
+     card(
+         '回答绑定成功率',
+         ratio(g, 'bind_ok', ['bind_ok', 'bind_error']),
+         '绑定样本 ' + count(sum(raw, 'bind_ok', 'bind_error')),
+     ),
+     card(
+         '三级查询命中率',
+         sum(raw, ...all) >= threshold
+             ? percent(sum(g.selected, ...hits), sum(g.selected, ...all))
+             : '—',
+         '命中与未命中合计 ' + count(sum(raw, ...all)),
+     ),
+     card('本地查询 P95', p95(g, 'lookup_', lookup), '不含模型生成和展示耗时'),
+ ])}
+ ${table(
+     ['层级', '查询样本', '命中率'],
+     layers.map((k, i) => {
+         const keys = [k + '_hit', k + '_miss'];
+         return [
+             ['L1 · 会话', 'L2 · 任务', 'L3 · 项目'][i],
+             count(sum(raw, ...keys)),
+             ratio(g, keys[0], keys),
+         ];
+     }),
+ )}
+ <details><summary>证据状态与异步补投</summary>${table(
+     [
+         '查询出错',
+         '证据已更新',
+         '排队',
+         '已接收',
+         '已展示',
+         '已合并',
+         '离线',
+         '拒绝',
+         '验证重试',
+         '回执重试',
+     ],
+     [
+         [
+             'lookup_error',
+             'superseded',
+             'queued',
+             'accepted',
+             'shown',
+             'merged',
+             'offline',
+             'denied',
+             'verify_retry',
+             'receipt_retry',
+         ].map((k) => count(raw[k])),
+     ],
+ )}
+ <p>事件按原始次数统计。接收和展示可能属于同一次投递，不能相加。正常返回与缓存命中均不能证明用户问题已解决。</p></details></article>`;
+}
+function trend(days, daily) {
+    const max = Math.max(1, ...days.map((date) => daily.get(date)?.selected.attempts || 0));
+    const bars = days
+        .map((date) => {
+            const group = daily.get(date);
+            const n = (group?.raw.attempts || 0) >= threshold ? group.selected.attempts : 0;
+            const label = date + ' · ' + (n ? number(n) : '未上报或样本不足');
+            return `<div title="${label}" aria-label="${label}"><i style="height:${((n * 100) / max).toFixed(2)}%"></i></div>`;
+        })
+        .join('');
+    return `<article><h2>每日命令调用</h2><div class="bars">${bars}</div><footer><span>${days[0]}</span><span>${days.at(-1)}</span></footer>
+ <p>空白表示未上报或样本不足。命令只计一次，操作明细不会重复计入。</p></article>`;
+}
+function ranking({ features }, ops) {
+    const rows = [...features]
+        .filter(([, g]) => g.raw.attempts >= threshold)
+        .sort(([a, x], [b, y]) => y.selected.attempts - x.selected.attempts || a.localeCompare(b))
+        .map(([k, g]) => {
+            const base = [
+                ops ? k.slice(3) : k,
+                number(g.raw.attempts),
+                number(g.selected.attempts),
+                ratio(g, 'success', 'attempts'),
+            ];
+            return ops
+                ? base
+                : [
+                      ...base,
+                      p95(g, 'latency_', command),
+                      ratio(g, 'returned_7d', 'eligible_7d'),
+                      ratio(g, 'returned_30d', 'eligible_30d'),
+                  ];
+        });
+    const columns = [ops ? '操作' : '命令族', '原始样本', '调用量', '正常退出率'];
+    if (!ops) columns.push('命令 P95 · ms', '7 天复用', '30 天复用');
+    return `<article><h2>${ops ? '操作' : '命令族'}排行</h2>
+ ${rows.length ? table(columns, rows) : '<p>暂无达到展示门槛的数据。</p>'}
+ <p>${ops ? '操作由注册的命令路径归一化，旧客户端没有操作明细。' : '复用率仅覆盖之后仍有活动、能完成本机结算的窗口，无法代表全体用户留存。'} 正常退出不代表业务成功。</p></article>`;
+}
+function navigation(o) {
+    const link = (label, change) => {
+        const { period, weighted, ops } = { ...o, ...change };
+        const q = [
+            period === 'seven' ? 'days=7' : period === 'rolling' ? '' : 'period=' + period,
+            weighted ? 'mode=weighted' : '',
+            ops ? 'view=ops' : '',
+        ].filter(Boolean);
+        const active = Object.entries(change).every(([k, v]) => o[k] === v);
+        return (
+            '<a ' +
+            (active ? 'aria-current="page" ' : '') +
+            'href="/' +
+            (q.length ? '?' + q.join('&amp;') : '') +
+            '">' +
+            label +
+            '</a>'
+        );
+    };
+    return `<nav><div>${Object.entries(windows)
+        .map(([period, label]) => link(label, { period }))
+        .join(
+            '',
+        )}</div><div>${link('原始观测', { weighted: false })}${link('采样估算', { weighted: true })}</div><div>${link('全局', { ops: false })}${link('操作', { ops: true })}</div></nav>`;
+}
+export function render(rows, today, opts = windowFor(today)) {
+    const data = aggregate(rows, opts);
+    const { features, total, daily, legacy, delayed, reports } = data;
+    const days = [];
+    for (let day = opts.start; day <= opts.end; day = offset(day, 1)) days.push(day);
+    const g = features.get('mission') || record();
+    const q = features.get('quality')?.raw || {};
+    const overview = grid([
+        card(opts.ops ? '操作样本' : '命令样本', number(total.raw.attempts || 0), '原始观测次数'),
+        card(
+            opts.weighted ? '估计调用量' : '正常退出率',
+            opts.weighted
+                ? number(total.selected.attempts || 0)
+                : ratio(total, 'success', 'attempts'),
+            opts.weighted ? '按采样概率加权' : '以命令退出码为准',
+        ),
+        card('功能报告数', number(reports), '不代表独立人数'),
+        opts.ops
+            ? card(
+                  '上榜操作',
+                  number([...features.values()].filter((x) => x.raw.attempts >= threshold).length),
+                  '原始观测至少 5 次',
+              )
+            : card(
+                  '收到命令的天数',
+                  days.filter((k) => daily.get(k)?.raw.attempts).length + ' / ' + days.length,
+                  'UTC 日历日',
+              ),
+    ]);
+    const completeness = `<article><h2>统计质量</h2><p>旧协议按接收日计入的报告占 ${reports >= threshold ? percent(legacy, reports) : '—'}。新协议按发生日统计，延迟 2 至 7 天的报告有 ${count(delayed)} 份。近期数据可能因补投变化。</p>
+ ${
+     opts.ops
+         ? ''
+         : `<p>客户端报告的队列丢弃次数为 ${count(q.queue_drop)}，锁等待丢弃次数为 ${count(q.lock_drop)}。命令解析错误为 ${count(q.usage_error)} 次。没有上报不能推断为零损失。</p>
+ <details><summary>审批和交接</summary>${table(['批准', '拒绝', '交接检查', '可移交率'], [[count(g.raw.approval_granted), count(g.raw.approval_denied), count(g.raw.handoff_checked), ratio(g, 'handoff_portable', 'handoff_checked')]])}<p>审批事件取原始次数。正常拒绝可阻止风险操作，不能计作任务失败。</p></details>`
+ }
+ </article>`;
+    return `<!doctype html><html lang="zh-CN"><head><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><meta http-equiv=refresh content=3600><title>HotelByte · Harness</title><style>${css}</style></head>
+ <body><header><b>HotelByte / Harness</b><span>组织汇总 · UTC</span></header>
+ <main><h1>${opts.ops ? '操作使用情况' : '交付与使用情况'}</h1><p>${opts.start} 至 ${opts.end} · ${windows[opts.period]}</p>
+ ${navigation(opts)}<div class="summary">${overview}</div>
+ <p>${opts.weighted ? '调用量和比率按采样概率倒数加权，缺少权重时沿用原始计数。样本量和报告数始终为原始观测。' : '仅显示实际收到的观测。若各批次采样率不同，请同时查看采样估算。'} 明细和比率至少需要 5 个原始样本，P95 至少需要 20 个耗时样本。— 表示样本不足、缺测或不可计算。</p>
+ ${opts.ops ? '' : mission(g) + trend(days, daily) + followup(features.get('followup') || record(), features.get('mcp') || record())}
+ ${ranking(data, opts.ops)}${completeness}
+ <p>页面每小时刷新，汇总可能缓存 10 分钟。仅含组织汇总，不展示用户、项目或命令参数。</p></main></body></html>`;
+}

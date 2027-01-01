@@ -16,6 +16,37 @@ All notable changes to this project are recorded here. The format follows
   waited for it, with its slot and its time limit running, and a run that was stopped had a few seconds for it: a busy Mac
   whose security software looks at every file removes as few as eight in a second. What another user's run left stays, and
   so does what does not say whose it is.
+
+## [0.2.25] - 2027-01-01
+- Submit one idempotent batch for the selected project or explicitly include all authorized projects. <!-- cli feature batch-project-scope -->
+- Run background governance when capacity remains after user work, or use scheduled and manual modes. <!-- cli feature spare-capacity -->
+- Bind permission to a named scribe and allow project overrides without granting model access on local scans. <!-- cli feature scribe-consent -->
+- Reserve daily usage before dispatch and enforce a separate ceiling for verification. <!-- cli feature governance-budget -->
+- Recover interrupted work without blindly resending calls whose outcome is unknown. <!-- cli feature governance-recovery -->
+- Record explicit reuse of a governance result separately from recall and display. <!-- cli feature governance-citation -->
+- Estimate net savings from cited, price-matched comparisons after governance costs. <!-- cli feature governance-estimates -->
+- Sample independently by project, output type and redacted source length. <!-- cli feature governance-strata -->
+- Compare requirements extracted from the original and the summary without executing the task. <!-- cli feature governance-replay -->
+- Exclude confirmed omissions from future recall and recheck ambiguous cases. <!-- cli feature governance-withdrawal -->
+- Generate a replacement for a withdrawn result and require verification before reuse. <!-- cli feature governance-repair -->
+- Show batch progress and completion counts after submission, including skipped and uncertain items. <!-- desktop feature batch-report -->
+- Compare an individual compact result with the matching source version. <!-- desktop feature batch-diff -->
+- Pause, resume, cancel or force-stop a selected batch without stopping other projects. <!-- desktop feature batch-control -->
+- Inspect usage, reuse and estimated savings over time. <!-- desktop feature governance-trends -->
+- Request a targeted quality check and inspect its verdict. <!-- desktop feature governance-recheck -->
+- Configure inherited scheduling policies and budget overrides in the workbench. <!-- desktop feature governance-settings -->
+
+## [0.2.24] - 2027-01-01
+- Inspect individual registered operations, including update actions and hook events, without recording arguments. <!-- cli feature operation-counters -->
+- Count individual follow-up frames and MCP tool outcomes independently of process exit. <!-- cli fix stream-request-outcomes -->
+- Distinguish missing cache files from unreadable files, and measure reads down to a millisecond. <!-- cli fix lookup-read-errors -->
+- Measure task closure against the four existing economic checks jointly, with unknown scores kept separate. <!-- cli feature closure-outcomes -->
+- Report coarse token bands for explicit task usage reports and keep unknown usage distinct. <!-- cli feature usage-bands -->
+- Keep the original UTC day of delayed reports and preserve ratios across batch splits. Update self-hosted receivers first. <!-- cli fix observed-day -->
+- Surface queue and writer-lock loss on graceful stream shutdown. <!-- cli feature stream-loss -->
+- Preserve the original sharing scope on upgrade. Voluntary users can explicitly opt into expanded aggregate reporting. <!-- cli feature scoped-outcomes -->
+- Recognize organization origins in large Git configs while rejecting ambiguous origins. <!-- cli fix large-organization-config -->
+- Enrolled organizations can send eligible aggregates immediately with `harness telemetry send-now`. <!-- cli feature organization-send-now -->
 - An explicit `harness self update` can now move a copied source installation to a newer verified release. Background checks leave it alone and rollback restores the build origin. <!-- cli fix source-explicit-update -->
 - Review missing project tasks with `harness gc --tasks`, confirm groups and look up preserved verdicts by original ID. <!-- cli feature task-gc-archive -->
 
@@ -3421,7 +3452,9 @@ The first release: the engineer kernel.
   `AGENTS.md` reader; bridges to LoopX and OpenViking; coexistence with Orca and CC Switch; a Key channel.
 - **One-command install** and uninstall (`install.sh`), and `harness doctor`.
 
-[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.23...HEAD
+[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.25...HEAD
+[0.2.25]: https://github.com/Danceiny/harness/compare/v0.2.24...v0.2.25
+[0.2.24]: https://github.com/Danceiny/harness/compare/v0.2.23...v0.2.24
 [0.2.23]: https://github.com/Danceiny/harness/compare/v0.2.22...v0.2.23
 [0.2.22]: https://github.com/Danceiny/harness/compare/v0.2.21...v0.2.22
 [0.2.21]: https://github.com/Danceiny/harness/compare/v0.2.20...v0.2.21

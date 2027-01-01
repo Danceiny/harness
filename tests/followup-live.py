@@ -6,7 +6,8 @@ Run with claude separately. The driver supplies context and routes a synthetic u
 back to the same host thread. No agent settings are installed. The measured interval
 includes the driver and ends on completed agent output, not on actual screen paint.
 Pass --telemetry-local to check isolated counters without enabling uploads. Both
-cache arms then have telemetry enabled, so this is not an SDK overhead test.
+cache arms then have telemetry enabled. For an isolated telemetry A/B, use
+followup-l3.py. The fixture arm reads the same fact as the project lookup.
 """
 import argparse
 import hashlib
@@ -318,12 +319,14 @@ esac
             if arm:
                 run(record)
                 run(bind)
+            ready = CLOCK()
             result = target.answer("List blockers")
             expected = "Three blockers: database, latency, export."
         elif kind == "dynamic":
             context = hint("第一项现在呢？") if arm else "observed-3"
             if arm and "Live verification queued" not in context:
                 raise RuntimeError(f"refresh did not queue for {sample}: {context[-600:]}")
+            ready = CLOCK()
             result = target.answer("Current status? " + context)
             expected = "Three blockers at 10:00 UTC. Current status unverified."
         else:
@@ -335,12 +338,14 @@ esac
                 context = json.dumps(run(dict(op="expand", task="release", answer="v1", position=2)))
             else:
                 context = json.dumps(run(dict(op="lookup", env="demo", id="latency")))
+            ready = CLOCK()
             result = target.answer("Why is item two blocked? " + context)
             expected = "Blocker 2: P99 420 ms, over 300 ms."
         latency = elapsed(start)
         if result != expected or len(server.sizes) <= before:
             raise RuntimeError(f"unexpected {kind} result: {result!r}")
-        row = dict(kind=kind, enabled=arm, sample=sample, output_ms=latency,
+        row = dict(kind=kind, cache_enabled=arm, telemetry="local" if args.telemetry_local else "off",
+                   sample=sample, output_ms=latency, preparation_ms=(ready - start) / 1e6,
                    model_body_bytes=sum(server.sizes[before:]))
         if kind == "dynamic" and arm:
             if sample == 0:
@@ -368,13 +373,15 @@ esac
     report = {}
     for kind in ("initial", "L1", "L2", "L3", "dynamic"):
         def p95(arm, metric="output_ms"):
-            values = sorted(r[metric] for r in rows if r["enabled"] == arm and r["kind"] == kind)
+            values = sorted(r[metric] for r in rows if r["cache_enabled"] == arm and r["kind"] == kind)
             return values[math.ceil(.95 * len(values)) - 1]
-        report[kind] = dict(off=p95(False), on=p95(True))
+        report[kind] = dict(cache_off=p95(False), cache_on=p95(True),
+                            cache_preparation=p95(True, "preparation_ms"))
         if kind == "dynamic":
             report[kind]["driver_correction"] = p95(True, "correction_ms")
-    overhead = (report["initial"]["on"] / report["initial"]["off"] - 1) * 100
-    print(json.dumps(dict(host=args.host, stream=args.stream, paired=args.runs, p95_ms=report, initial_overhead_pct=round(overhead, 2),
+    overhead = (report["initial"]["cache_on"] / report["initial"]["cache_off"] - 1) * 100
+    print(json.dumps(dict(host=args.host, stream=args.stream, paired=args.runs, telemetry="local" if args.telemetry_local else "off",
+                          p95_ms=report, initial_cache_overhead_pct=round(overhead, 2),
                           tokens=None, model="scripted", gui="unverified", routing="test driver")), flush=True)
 
 

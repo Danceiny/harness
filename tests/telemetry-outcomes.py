@@ -1,5 +1,5 @@
 """Real binary with temporary project, no network or human consent."""
-import json, os, subprocess, tempfile
+import fcntl, json, os, subprocess, tempfile, time
 from pathlib import Path
 
 binary = Path(os.getenv('HARNESS_BIN','target/debug/harness')).resolve()
@@ -30,6 +30,21 @@ with tempfile.TemporaryDirectory() as tmp:
                   'quality/usage_error':1,'followup/request_error':3,'followup/success':1,
                   'op_followup_stream/attempts':1,'mcp/request_error':1}.items():
         assert counters.get(key)==n,(key,counters)
+    # A concurrent snapshot owns the statistics lock longer than the old
+    # 10 ms timeout. A bind still replies immediately and is counted on drain.
+    with (home/'private/telemetry/personal.json.lock').open('a') as lock:
+        fcntl.flock(lock,fcntl.LOCK_EX)
+        with subprocess.Popen([binary,'followup','stream'],cwd=home,env=env,
+                              stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True) as proc:
+            proc.stdin.write('{"op":"bind"}\n')
+            proc.stdin.flush()
+            assert not json.loads(proc.stdout.readline())['ok']
+            time.sleep(.055)
+            fcntl.flock(lock,fcntl.LOCK_UN)
+            proc.stdin.close()
+            assert proc.wait(timeout=20)==0
+    counters=json.loads(run('telemetry','preview'))['local']
+    assert counters['followup/bind_error']==2 and counters['followup/request_error']==4,counters
     run('telemetry','off')
     run('version')
     assert not json.loads(run('telemetry','preview'))['local']

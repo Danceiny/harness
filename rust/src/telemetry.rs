@@ -522,8 +522,14 @@ impl State {
         }
     }
 }
-pub fn record(feature: &str, metric: &str, count: u64) {
-    let _ = capture(feature, &[(metric, count)]);
+pub fn record(feature: &str, metric: &'static str, count: u64) {
+    if feature == "followup" {
+        // Bind and delivery events on the stream must use its sole writer.
+        // A second writer here used to race the preceding request's flush.
+        lookup([(metric, count), ("attempts", 0), ("failure", 0)]);
+    } else {
+        let _ = capture(feature, &[(metric, count)]);
+    }
 }
 pub(crate) fn enabled() -> bool {
     let p = resolve();
@@ -673,7 +679,9 @@ fn capture_checked(
         && metrics.iter().any(|(m, _)| {
             matches!(
                 *m,
-                "queued"
+                "bind_ok"
+                    | "bind_error"
+                    | "queued"
                     | "accepted"
                     | "shown"
                     | "merged"
@@ -685,7 +693,11 @@ fn capture_checked(
         });
     let Some(lock) = util::locked_within(
         &file,
-        Duration::from_millis(if transition { 200 } else { 10 }),
+        Duration::from_millis(if transition || expected.is_some() || f == "mission" {
+            200
+        } else {
+            10
+        }),
     )?
     else {
         if expected.is_some() {

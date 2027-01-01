@@ -55,6 +55,8 @@ can be superseded by a matching project, PR number and branch in local origin/ma
 Open tasks with evidence for every attested requirement can also qualify when every attested commit
 belongs to the merged branch. Local merge history is not automatically fetched. Original verdicts survive. Groups commit sequentially. Repeat review after an interruption.
 
+After eligibility checks, a second pass asks the same runtime to organize backlog and review items into project-specific goals. Large boards aim for 10 to 15 goals in total. Each goal highlights one task, prioritizing review. Unassigned and mixed-project entries remain visible by project. Grouping preserves all obligations. The brief expands up to 15 goals and the full review lists all members.
+
 After confirmation, `harness brief` shows current and next work, normally three and seven tasks.
 Explicitly urgent work can exceed the limit. Waiting work, items to review and backlog goals are counted
 separately. Nonurgent queued tasks without a deadline go dormant after seven days without an update.

@@ -443,7 +443,9 @@ fn full_review(
     interactive: bool,
 ) -> Result<()> {
     let (mode, ids, notes) = crate::portfolio::proposals(pool, model);
-    let (plans, report) = portfolio_plan(pool, ids, notes)?;
+    let (plans, mut report) = portfolio_plan(pool, ids, notes)?;
+    let goals = crate::portfolio::organize(pool, &mut report["after_confirmation"], model);
+    say(&format!("Management goals · {goals}"));
     say(&format!("Full task review · {mode}"));
     say(&util::json_text(&report)?);
     if interactive {

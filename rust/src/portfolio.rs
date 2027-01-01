@@ -182,9 +182,119 @@ pub(crate) fn reason(t: &Task, receipts: &BTreeMap<String, String>) -> Option<St
         .map(|sha| format!("superseded by merged PR {key} at {sha}; original verdict unchanged"))
 }
 
+// The management view is built only after archive decisions. It cannot
+// discharge a review, change a task state or authorize a deletion.
+pub(crate) fn organize(pool: &Pool, view: &mut Value, runtime: Option<&str>) -> String {
+    let mut rows = vec![];
+    for bucket in ["review", "backlog"] {
+        for id in view["buckets"][bucket]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+        {
+            let t = &pool[id];
+            let label = format!(
+                "{} {bucket} {} {}",
+                project(t),
+                t.state,
+                util::one_line(&t.title, 100)
+            );
+            rows.push(json!({"management":true,"id":id,"title":label}));
+        }
+    }
+    let (mode, ids, notes) = gc_runtime::suggest(runtime, &Value::Array(rows));
+    if !ids.is_empty() {
+        let groups = ids
+            .into_iter()
+            .zip(notes)
+            .map(|(ids, note)| (ids, vec![note]))
+            .collect::<Vec<_>>();
+        view["goals"] = management(pool, &view["buckets"], &groups);
+    }
+    view["goal_source"] = json!(mode);
+    mode
+}
+
+fn management(pool: &Pool, buckets: &Value, groups: &[(Vec<String>, Vec<String>)]) -> Value {
+    let ids = |key: &str| {
+        buckets[key]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .map(str::to_owned)
+            .collect::<BTreeSet<_>>()
+    };
+    let review = ids("review");
+    let mut pending = ids("backlog");
+    pending.extend(review.iter().cloned());
+    let mut goals = vec![];
+    let mut add = |label: &str, mut tasks: Vec<String>| {
+        tasks.sort_by_key(|k| !review.contains(k));
+        let first = &tasks[0];
+        let count = tasks.iter().filter(|k| review.contains(*k)).count();
+        let project = project(&pool[first]);
+        // Some runners echo the input columns before the actual goal.
+        let label = label
+            .strip_prefix(project)
+            .and_then(|suffix| suffix.split_once(['｜', '：']))
+            .filter(|(prefix, name)| {
+                !name.trim().is_empty()
+                    && prefix
+                        .split_whitespace()
+                        .flat_map(|s| s.split('+'))
+                        .all(|part| {
+                            matches!(
+                                part,
+                                "review"
+                                    | "backlog"
+                                    | "queued"
+                                    | "active"
+                                    | "done"
+                                    | "integrated"
+                                    | "stalled"
+                                    | "cancelled"
+                                    | "/"
+                            )
+                        })
+            })
+            .map_or(label, |(_, name)| name.trim());
+        goals.push(json!({
+            "project":project,"goal":label,"tasks":tasks,
+            "review_count":count,"next_task":first
+        }));
+    };
+    for (members, notes) in groups {
+        let Some(first) = members.iter().find(|k| pending.contains(*k)) else {
+            continue;
+        };
+        if members.iter().any(|k| {
+            pool.get(k)
+                .is_none_or(|t| project(t) != project(&pool[first]))
+        }) {
+            continue;
+        }
+        let tasks = members
+            .iter()
+            .filter(|k| pending.remove(*k))
+            .cloned()
+            .collect();
+        add(notes.first().unwrap_or(&pool[first].title), tasks);
+    }
+    let mut missing: BTreeMap<&str, Vec<String>> = BTreeMap::new();
+    for k in pending {
+        missing.entry(project(&pool[&k])).or_default().push(k);
+    }
+    for tasks in missing.into_values() {
+        add("待分配目标", tasks);
+    }
+    Value::Array(goals)
+}
+
 pub(crate) fn dashboard(pool: &Pool, groups: &[(Vec<String>, Vec<String>)]) -> Value {
     let mut buckets: BTreeMap<String, Vec<String>> = BTreeMap::new();
-    let mut goals = Vec::new();
+
     let mut open: Vec<_> = pool.values().filter(|t| !terminal(t)).collect();
     open.sort_by_key(|t| {
         (
@@ -197,7 +307,7 @@ pub(crate) fn dashboard(pool: &Pool, groups: &[(Vec<String>, Vec<String>)]) -> V
     let moment = util::now();
     let mut now = 0;
     let mut next = 0;
-    let mut queued = BTreeSet::new();
+
     let mut list =
         |key: &str, id: &String| buckets.entry(key.to_string()).or_default().push(id.clone());
     for t in open {
@@ -226,7 +336,6 @@ pub(crate) fn dashboard(pool: &Pool, groups: &[(Vec<String>, Vec<String>)]) -> V
             next += 1;
             "next"
         } else {
-            queued.insert(t.id.clone());
             "backlog"
         };
         list(key, &t.id);
@@ -234,13 +343,8 @@ pub(crate) fn dashboard(pool: &Pool, groups: &[(Vec<String>, Vec<String>)]) -> V
     for t in pool.values().filter(|t| terminal(t)) {
         list("review", &t.id)
     }
-    for (ids, notes) in groups {
-        let members: Vec<_> = ids.iter().filter(|id| queued.contains(*id)).collect();
-        if let Some(first) = members.first() {
-            goals
-                .push(json!({"goal":notes.first().unwrap_or(&pool[*first].title),"tasks":members}));
-        }
-    }
+    let buckets = json!(buckets);
+    let goals = management(pool, &buckets, groups);
     json!({"remaining":pool.len(),"buckets":buckets,"goals":goals})
 }
 
@@ -287,7 +391,7 @@ pub(crate) fn brief() -> Option<String> {
     let view = dashboard(&pool, &groups);
     let bucket = |key: &str| view["buckets"][key].as_array().map(Vec::len).unwrap_or(0);
     let mut line = format!(
-        "Portfolio: {} now, {} next, {} waiting, {} in {} backlog goals, {} to review.",
+        "Portfolio: {} now, {} next, {} waiting, {} backlog, {} goals covering backlog and review, {} to review.",
         bucket("now"),
         bucket("next"),
         bucket("waiting"),
@@ -306,7 +410,24 @@ pub(crate) fn brief() -> Option<String> {
             ));
         }
     }
-    if bucket("review") > 0 || bucket("now") > 3 {
+    for g in view["goals"].as_array()?.iter().take(15) {
+        let first = pool.get(g["next_task"].as_str()?)?;
+        line.push_str(&format!(
+            "\n  {} · {} ({} tasks, {} review) · {} {} ({})",
+            project(first),
+            util::one_line(g["goal"].as_str()?, 60),
+            g["tasks"].as_array()?.len(),
+            g["review_count"],
+            if g["review_count"] != 0 {
+                "Review"
+            } else {
+                "Next"
+            },
+            util::one_line(&first.title, 60),
+            first.id
+        ));
+    }
+    if bucket("review") > 0 || bucket("now") > 3 || view["goals"].as_array()?.len() > 15 {
         line.push_str("\nReview: harness gc --tasks --all --dry-run");
     }
     Some(line)
@@ -335,6 +456,46 @@ pub(crate) fn duplicate(root: &std::path::Path, title: &str, goal: &str) -> Opti
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn goals_cover_review_and_backlog_once_and_never_mix_projects() {
+        let pool: Pool = [
+            "T-a-20260101-work",
+            "T-a-20260101-check",
+            "T-b-20260101-other",
+            "T-b-20260101-now",
+        ]
+        .into_iter()
+        .map(|id| {
+            (
+                id.to_owned(),
+                Task {
+                    id: id.into(),
+                    ..Default::default()
+                },
+            )
+        })
+        .collect();
+        let buckets = json!({"backlog":["T-a-20260101-work","T-b-20260101-other"],"review":["T-a-20260101-check"],"now":["T-b-20260101-now"]});
+        let bad = (
+            vec!["T-a-20260101-work".into(), "T-b-20260101-other".into()],
+            vec!["wrong".into()],
+        );
+        let good = (
+            vec!["T-a-20260101-work".into(), "T-a-20260101-check".into()],
+            vec!["a review done+integrated｜ship".into()],
+        );
+        let goals = management(&pool, &buckets, &[bad, good.clone(), good]);
+        assert_eq!(goals.as_array().unwrap().len(), 2);
+        assert_eq!(goals[0]["goal"], "ship");
+        assert_eq!(goals[0]["next_task"], "T-a-20260101-check");
+        assert_eq!(
+            goals[0]["tasks"],
+            json!(["T-a-20260101-check", "T-a-20260101-work"])
+        );
+        assert_eq!(goals[0]["review_count"], 1);
+        assert_eq!(goals[1]["tasks"], json!(["T-b-20260101-other"]));
+        assert_eq!(goals[1]["goal"], "待分配目标");
+    }
     #[test]
     fn no_quota_can_drop_work() {
         let pool: Pool = (0..30)

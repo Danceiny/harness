@@ -15,6 +15,34 @@ with tempfile.TemporaryDirectory() as tmp:
         assert (result.returncode==0)==ok, (args, result.stderr)
         return result.stdout
     run('telemetry','local')
+    run('telemetry','outcome','--kind','private-customer',ok=False)
+    for kind in ['idea', 'delivered', 'trial', 'sale', 'feedback_applied', 'helpful', 'unhelpful', 'rework_7d', 'stable_7d', 'human_0m', 'human_1_15m', 'human_16_60m', 'human_gt_60m']:
+        run('telemetry','outcome','--kind',kind)
+        assert json.loads(run('telemetry','preview'))['local']['mission/outcome_'+kind]==1
+    assert 'private-customer' not in run('telemetry','preview')
+    # Holding the prompt open must not stall commands or undo concurrent withdrawal.
+    import pty, select
+    master, slave = pty.openpty()
+    try:
+        with subprocess.Popen([binary,'telemetry','enable'], cwd=home, env=env,
+                              stdin=slave,stdout=slave,stderr=slave) as prompt:
+            try:
+                text = b''
+                while b'Enter to decline' not in text:
+                    assert select.select([master],[],[],20)[0], text
+                    text += os.read(master,4096)
+                assert json.loads(run('telemetry','status'))['mode']=='local'
+                run('telemetry','off')
+                os.write(master,b'local\n')
+                assert prompt.wait(timeout=20)!=0
+                assert json.loads(run('telemetry','status'))['mode']=='off'
+            finally:
+                if prompt.poll() is None:
+                    prompt.terminate()
+    finally:
+        os.close(master)
+        os.close(slave)
+    run('telemetry','local')
     run('task','list')
     run('task','show',ok=False)
     run('task','--private-invalid-argument',ok=False)

@@ -6,6 +6,20 @@
 
 ## [Unreleased]
 
+## [0.2.26] - 2027-01-01
+- 单列桌面工作台动作结果，区分界面与命令执行。 <!-- cli feature desktop-observations -->
+- 统计 Orca 面板与工作台操作，不携带工作内容。 <!-- cli feature orca-observations -->
+- 区分插件面板打开、刷新和草稿操作。 <!-- cli feature plugin-panel-observations -->
+- 按固定动作区分集成工具调用结果。 <!-- cli feature plugin-mcp-observations -->
+- 按同一批评分统计无需催促、无需决策的合格交付。 <!-- cli feature autonomous-closure -->
+- 按枚举填报想法、交付、试用、成交和反馈落实，不接收客户数据。 <!-- cli feature reported-milestones -->
+- 人工用时可按四档填报，独立于决策次数。 <!-- cli feature measured-attention -->
+- 区分七日返工、明确稳定和缺少回访。 <!-- cli feature seven-day-observations -->
+- 以主动反馈为分母统计帮助度。 <!-- cli feature feedback-observations -->
+- 授权等待期间释放写锁，并保留并发撤回。 <!-- cli fix consent-writer-lock -->
+- 将单次缓存查询、请求结果和命令计数合为一次写入。 <!-- cli fix lookup-write-coalescing -->
+- 优先从组织私有 GitHub 配置仓库读取设置，兼容旧版。 <!-- cli feature private-org-settings -->
+
 ## [0.2.25] - 2027-01-01
 - 按选中项目提交整理批次，重复请求只执行一次，也可显式选择所有已授权项目。
 - 优先执行用户任务，剩余容量用于空闲整理，也可改用定时或手动模式。

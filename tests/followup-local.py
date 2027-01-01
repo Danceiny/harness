@@ -30,6 +30,12 @@ with tempfile.TemporaryDirectory(prefix="followup-local-") as temp:
     record, bind, session, task, lookup, ask = map(json.loads, examples.splitlines())
     assert send(record)["saved"]
     assert send(bind)["answer"] == "a1"
+    # One-shot reads defer counts to CLI completion. Include failed requests
+    # and assert the operation, request and cache denominators independently.
+    def telemetry(mode):
+        return subprocess.check_output([binary, "telemetry", mode], env=env, cwd=project, timeout=45)
+
+    telemetry("local")
     assert send(session) == send(task)
     assert send(lookup)["fact"]["detail"] == "P99 420 ms"
     send(dict(session, session="B"), False)
@@ -38,6 +44,14 @@ with tempfile.TemporaryDirectory(prefix="followup-local-") as temp:
     assert send(task)["superseded"]
     assert send(session)["facts"][0]["version"] == "v1"
     assert send(lookup)["fact"]["version"] == "v2"
+    counters = json.loads(telemetry("preview"))["local"]
+    for key, expected in {"attempts": 9, "request_ok": 7, "request_error": 2,
+                          "l1_hit": 2, "l1_miss": 1, "l2_hit": 2,
+                          "l3_hit": 2, "l3_miss": 1, "superseded": 2}.items():
+        assert counters["followup/" + key] == expected, (key, counters)
+    assert counters["op_followup_request/success"] == 7, counters
+    assert counters["op_followup_request/failure"] == 2, counters
+    telemetry("off")
     result = send(ask)
     assert not result["current_verified"] and not result["verification"]["started"]
     assert send(ask)["verification"]["duplicate"]

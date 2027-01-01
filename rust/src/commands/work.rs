@@ -488,7 +488,16 @@ fn accept_contract(project: Option<&Project>) -> Result<i32> {
     Ok(EXIT_OK)
 }
 
+#[path = "surface.rs"]
+mod surface;
+
 fn cmd_telemetry(args: &Args) -> Result<i32> {
+    if args.path == "telemetry outcome" {
+        return crate::telemetry::outcome(args.opt("kind"));
+    }
+    if args.path == "telemetry surface" {
+        return surface::record(args.opt("action"), args.opt("result"));
+    }
     crate::telemetry::manage(&args.path)
 }
 
@@ -4227,7 +4236,9 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
         "init" => cmd_init,
         "integrate" => cmd_integrate,
         "uninstall" => cmd_uninstall,
-        "telemetry organizations"
+        "telemetry surface"
+        | "telemetry outcome"
+        | "telemetry organizations"
         | "telemetry disconnect"
         | "telemetry check"
         | "telemetry status"

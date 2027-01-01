@@ -57,6 +57,7 @@ jobs:
       - name: Follow-up binding, project isolation and delivery
         run: |
           python3 tests/telemetry-outcomes.py
+          HARNESS_TEST_BINARY=target/debug/harness node --test tests/telemetry-surfaces.mjs
           python3 tests/followup-local.py
           python3 tests/followup-team.py
           python3 tests/followup-host-test.py

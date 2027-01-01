@@ -34,7 +34,7 @@ function priorMonth(day, n = 1) {
 
 // Keep fine-grained actions and outcome summaries out of breakdowns
 // and public releases, even where the public sample threshold is met.
-const privateFeature = (f) => f.startsWith('op_') || f === 'mission' || f === 'quality';
+const privateFeature = (f) => f.startsWith('op_') || f.startsWith('ui_') || f === 'mission' || f === 'quality';
 const fields = ['schema', 'batch', 'rate', 'detail_rate', 'rows'];
 export function groups(data) {
     if (

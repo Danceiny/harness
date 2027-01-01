@@ -20,11 +20,16 @@
 #                                    run many cases of their own run more of them at once when it is high
 #   HARNESS_TEST_SHARDS=4 ...        how many processes the unit tests are dealt to
 #
+# Some tests remove their own directory only once they have passed, and one that is stopped removes none: with
+# a copy of the build in it that is gigabytes. So each part has a temporary directory of its own inside this
+# run's, and both go whatever the tests said. To look into what a test leaves, run that test by itself.
+#
 # A killed run cannot remove its own temporary directory: `kill -9` skips the
 # EXIT trap. Each run records its pid, start time and checkout in `owner`. The
 # next run removes a directory only when that owner is gone and no process still
-# names it. A directory without `owner` is left alone, so a run started by an
-# older script is not swept out from under itself.
+# names it. Where that cannot be told, two days without anything new have to do.
+# A directory without `owner` is left alone, so a run started by an older script
+# is not swept out from under itself.
 set -eu
 case $0 in */*) cd "${0%/*}/../rust" ;; *) cd ../rust ;; esac
 
@@ -32,37 +37,81 @@ owner_started() {
     ps -p "$1" -o lstart= 2>/dev/null | sed 's/^ *//;s/ *$//'
 }
 
-owner_alive() {
-    pid=$1 started=$2
-    case $pid in ''|*[!0-9]*) return 1 ;; esac
-    kill -0 "$pid" 2>/dev/null || return 1
-    [ -n "$started" ] || return 0
-    [ "$(owner_started "$pid")" = "$started" ]
+# Removes a directory in the background, because nobody can wait for it: a run may leave tens of thousands of files,
+# and a Mac whose security software looks at every one removes eight to sixty in a second. The big files go first,
+# they hold nearly all of it, and `owner` goes last: if this is cut short, the next run finds it. A test may have made
+# a directory in it read-only. And some of a run that was stopped may still write there: on such a Mac a signal takes
+# half a minute to reach them all, a part that starts meanwhile never hears it, and what a test started in a process
+# group of its own is not told at all. Hence the tries, over a quarter of an hour. The directory of a run is looked at
+# for a minute even when it is gone, because such a process makes it again. The output does not stay open for this,
+# and the checkout is not in use.
+#
+# It leaves the process group. When the `harness` that started a gate is gone, the gate keeps its slot for as long as
+# anything is left in its group, and the next one would wait for this after all.
+removal='
+    cd /
+    for wait in 1 2 4 8 16 32 64 128 256 512; do
+        find "$1" -type d ! -perm -700 -exec chmod u+rwx {} \;
+        find "$1" -type f -size +2048 -delete
+        find "$1" -mindepth 1 -maxdepth 1 ! -name owner -exec rm -rf {} +
+        rm -rf "$1" && [ "$wait" -ge "$2" ] && break
+        sleep "$wait"
+    done'
+discard() { # <directory> <no end before this wait, even if it is gone>
+    if command -v setsid; then
+        setsid sh -c "$removal" sh "$1" "$2" &
+    elif command -v bash; then # a Mac has no setsid
+        bash -c 'set -m; sh -c "$1" sh "$2" "$3" &' bash "$removal" "$1" "$2" &
+    else
+        sh -c "$removal" sh "$1" "$2" &
+    fi >/dev/null 2>&1
 }
 
-dir_referenced() {
-    ps -ax -o command= 2>/dev/null | grep -F "$1" | grep -v grep >/dev/null
+# Says whether the run of $pid and $started is "running" or "over", and nothing when that cannot be told or when a
+# process still names its directory. Each machine counts its own processes, and so does a container, and others of
+# them may share the temporary directory. `ps` has to find this run in the same breath: in a sandbox on a Mac it
+# cannot start, and every other run would look gone. It tells a start time in the time zone and the language of
+# whoever asks, so a process of that number that runs this script counts as well. One that has ended, and that nobody
+# has waited for, does not.
+that_run() { # <its directory>
+    case $pid in '' | *[!0-9]*) return ;; esac
+    [ "${counted:-$numbering}" = "$numbering" ] || return 0
+    ps -A -ww -o pid= -o stat= -o lstart= -o args= 2>/dev/null |
+        NAME=${1##*/} STARTED=$started LC_ALL=C awk -v me="$$" -v pid="$pid" '
+            $1 == me { asked = 1; next }
+            $2 ~ /^Z/ { next }
+            index($0, ENVIRON["NAME"]) { named = 1 }
+            $1 != pid { next }
+            /rust-test\.sh/ || (ENVIRON["STARTED"] != "" && index($0, ENVIRON["STARTED"])) { running = 1 }
+            END { print running ? "running" : asked && ! named ? "over" : "" }'
 }
 
-reclaim_orphans() {
-    root=${TMPDIR:-/tmp}
-    for old in "$root"/harness-rust-test.*; do
-        [ -d "$old" ] || continue
+# Without an answer a directory goes after two days without anything new: no run takes that long, and something that
+# a test started may name it for as long as the machine is up. Only what is this user's goes: anybody can make a
+# directory of such a name in a shared one, and put a link to something else in it while it is being removed.
+reclaim_orphans() { # <what removes one>
+    tmp=$(cd "${TMPDIR:-/tmp}" && pwd) me=$(id -u)
+    numbering=$({ uname -n; readlink /proc/self/ns/pid; } 2>/dev/null | cksum)
+    numbering=${numbering%% *}
+    for old in "$tmp"/harness-rust-test.*; do
         [ -f "$old/owner" ] || continue
         pid=$(sed -n 's/^pid=//p' "$old/owner" | head -n 1)
         started=$(sed -n 's/^started=//p' "$old/owner" | head -n 1)
-        owner_alive "$pid" "$started" && continue
-        dir_referenced "$old" && continue
-        dir_referenced "${old##*/}" && continue
-        if [ -d "$old" ] && ! rmdir "$old" 2>/dev/null; then
-            find "$old" -type d ! -perm -700 -exec chmod u+rwx {} \;
-            rm -rf "$old"
-        fi
+        counted=$(sed -n 's/^numbering=//p' "$old/owner" | head -n 1)
+        case $(that_run "$old") in
+            running) continue ;;
+            over) mine=$(find "$old" -prune -type d -user "$me" 2>/dev/null) || continue ;;
+            *) mine=$(find "$old" -prune -type d -user "$me" -mtime +1 2>/dev/null) || continue ;;
+        esac
+        [ -n "$mine" ] || continue
+        echo "removing what an earlier run of the tests left: $old"
+        "$1" "$old" 64
     done
 }
 
-if [ "${1:-}" = --reclaim-orphans ]; then
-    reclaim_orphans
+if [ "${1:-}" = --reclaim-orphans ]; then # and it waits until they are gone
+    here() { sh -c "$removal" sh "$1" 1 2>/dev/null; }
+    reclaim_orphans here
     exit 0
 fi
 
@@ -93,8 +142,8 @@ if [ "${1:-}" = --part ]; then # one part: <directory> <name>
     export CARGO_MANIFEST_DIR CARGO
     # Nor does a test depend on the git configuration of whoever runs it: a commit hook of theirs, or
     # `submodule.recurse`. This one stands in its place, and git writes down in `reads` who read it.
-    # A failed test can leave a copy of its build behind. Give each part a new private
-    # directory under this run, so the outer EXIT trap also covers interrupted parts.
+    # A failed test can leave a copy of its build behind. Give each part a new private directory
+    # under this run, which goes with it: that covers a part that was interrupted, too.
     mkdir "$dir/$name.reads" "$dir/$name.tmp"
     TMPDIR=$(cd "$dir/$name.tmp" && pwd -P)
     export TMPDIR
@@ -116,11 +165,7 @@ if [ "${1:-}" = --part ]; then # one part: <directory> <name>
             "$(built src/main.rs)" --quiet ;;
         *) "$(built "tests/$name.rs")" --quiet ;;
     esac >"$dir/$name.log" 2>&1 || code=$?
-    # Never sweep other runs. Some fixtures contain read-only directories.
-    if [ -d "$TMPDIR" ] && ! rmdir "$TMPDIR" 2>/dev/null; then
-        find "$TMPDIR" -type d ! -perm -700 -exec chmod u+rwx {} \;
-        rm -rf "$TMPDIR"
-    fi
+    rmdir "${dir:?}/${name:?}.tmp" 2>/dev/null || discard "${dir:?}/${name:?}.tmp" 1
     set -- "$dir/$name.reads"/*
     if [ -e "$1" ]; then
         code=1
@@ -170,12 +215,31 @@ if [ "$scope" = parallelism ]; then
     exit 0
 fi
 
-reclaim_orphans
+reclaim_orphans discard
 
-dir=$(mktemp -d "${TMPDIR:-/tmp}/harness-rust-test.XXXXXX")
-printf 'pid=%s\nstarted=%s\ncheckout=%s\n' "$$" "$(owner_started $$)" "$(cd .. && pwd -P)" >"$dir/owner"
-trap 'rm -rf "$dir"' EXIT
-trap 'exit 130' HUP INT TERM
+dir=$(mktemp -d "$tmp/harness-rust-test.XXXXXX")
+printf 'pid=%s\nstarted=%s\nnumbering=%s\ncheckout=%s\n' \
+    "$$" "$(owner_started $$)" "$numbering" "$(cd .. && pwd -P)" >"$dir/owner"
+# Where everything ends with the run, as in a container, nothing goes on after it: that is what the ten seconds are
+# for. Whoever stops a run does not wait.
+finish() {
+    trap '' HUP INT TERM # none of them may end the removal before it has left the group
+    discard "$dir" 64
+    trap 'exit 130' HUP INT TERM
+    for second in 1 2 3 4 5 6 7 8 9 10; do
+        [ -d "$dir" ] || break
+        sleep 1
+    done
+}
+trap finish EXIT
+stopped() {
+    trap - EXIT
+    trap '' HUP INT TERM
+    discard "$dir" 64
+    echo "stopped; what the tests left is being removed in the background: $dir" >&2 || :
+    exit 130
+}
+trap stopped HUP INT TERM
 
 # Resolve Apple's launcher once. Repeated developer-tool selection can consume
 # the entire remote lookup deadline before Git runs. Respect custom Git paths.
@@ -260,6 +324,7 @@ while read -r name; do
     printf '\n==== %s ====\n' "$name"
     cat "$dir/$name.log" 2>/dev/null || echo "it did not run"
 done <"$dir/parts"
+[ "$failed" = 0 ] || printf '\nThe temporary directories named above went with this run. Run a test by itself to see what it leaves.\n'
 
 # A concurrent invocation can read the previous snapshot until rename.
 if [ "$failed" = 0 ] && snapshot=$(mktemp "$history.XXXXXX"); then

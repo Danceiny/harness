@@ -10,6 +10,7 @@ use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::process::Command;
+use std::time::{Duration, Instant};
 
 /// What the gate says of a test program that runs `work`: the line about it, and its log.
 fn part(name: &str, work: &str) -> (String, String) {
@@ -36,10 +37,13 @@ fn part(name: &str, work: &str) -> (String, String) {
         .output()
         .expect("sh runs the gate's part");
     let log = fs::read_to_string(dir.join(format!("{name}.log"))).unwrap();
-    assert!(
-        !dir.join(format!("{name}.tmp")).exists(),
-        "part left a scratch directory"
-    );
+    // What a test leaves is removed in the background.
+    let scratch = dir.join(format!("{name}.tmp"));
+    let until = Instant::now() + Duration::from_secs(600);
+    while scratch.exists() {
+        assert!(Instant::now() < until, "part left a scratch directory");
+        std::thread::sleep(Duration::from_millis(20));
+    }
     fs::remove_dir_all(&dir).unwrap();
     (String::from_utf8_lossy(&out.stdout).into_owned(), log)
 }

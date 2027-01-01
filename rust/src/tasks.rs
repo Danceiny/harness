@@ -3797,6 +3797,7 @@ pub(crate) fn create_inner(
             ("state", Value::String(task.state.clone())),
         ],
     );
+    crate::mission::event(&chosen, "task_created");
     Ok(task)
 }
 
@@ -5075,6 +5076,7 @@ pub fn set_state(
     if state == "integrated" {
         clear_focus_for(task)?;
     }
+    crate::mission::transition(task, &previous);
     journal::log(
         "task.state",
         project_of(task).as_ref(),
@@ -9972,6 +9974,7 @@ pub fn close(root: &Path, task: &mut Task, summary: &str, results: &[ItemResult]
     crate::debt::close(task);
     let summary = task.summary.clone();
     set_state(task, "done", &summary, None)?;
+    crate::mission::closed(task, results);
     if task.parent.is_some() {
         writeback_to_parent(task)?;
     }

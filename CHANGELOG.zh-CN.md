@@ -5,6 +5,16 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+
+## [0.2.24] - 2027-01-01
+- 区分各项命令操作、自更新动作和钩子事件，不记录参数。 <!-- cli feature operation-counters -->
+- 单独统计每条追问请求和 MCP 工具调用的结果，避免用进程退出码代替请求结果。 <!-- cli fix stream-request-outcomes -->
+- 区分缓存不存在与读取出错，增加 1 毫秒和 5 毫秒耗时桶。 <!-- cli fix lookup-read-errors -->
+- 在任务关闭时统计四项经济学检查联合通过情况，单列评分缺失。 <!-- cli feature closure-outcomes -->
+- 按区间汇总主动查询的任务 Token 用量，缺失用量单列。 <!-- cli feature usage-bands -->
+- 补投保留原始 UTC 日期，分批时保持同组分子分母完整。自托管请先升级接收端。 <!-- cli fix observed-day -->
+- 追问流正常退出时统计队列丢弃和写锁超时。 <!-- cli feature stream-loss -->
+- 保留升级前的自愿上报范围。用户可重新授权分享扩展汇总。 <!-- cli feature scoped-outcomes -->
 - 识别大型 Git 配置中的组织来源，仍拒绝不明确的来源。 <!-- cli fix large-organization-config -->
 - 已授权的组织可用 `harness telemetry send-now` 立即发送符合条件的汇总。 <!-- cli feature organization-send-now -->
 - 手动运行 `harness self update` 时，安装器复制的源码构建可升级到经校验的新版正式包。后台检查不会替换源码构建，回滚会恢复来源标记。 <!-- cli fix source-explicit-update -->
@@ -2054,7 +2064,8 @@
 - **集成。** Claude Code（hook、skill、插件）、Codex CLI、ZCode、Qoder、MiniMax Code、dsh 及任何读取 `AGENTS.md` 的工具；通往 LoopX 和 OpenViking 的桥；与 Orca 和 CC Switch 共存；Key 渠道。
 - **一条命令安装与卸载**（`install.sh`），以及 `harness doctor`。
 
-[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.23...HEAD
+[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.24...HEAD
+[0.2.24]: https://github.com/Danceiny/harness/compare/v0.2.23...v0.2.24
 [0.2.23]: https://github.com/Danceiny/harness/compare/v0.2.22...v0.2.23
 [0.2.22]: https://github.com/Danceiny/harness/compare/v0.2.21...v0.2.22
 [0.2.21]: https://github.com/Danceiny/harness/compare/v0.2.20...v0.2.21

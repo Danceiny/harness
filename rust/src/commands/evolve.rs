@@ -863,6 +863,7 @@ pub fn cmd_evolve_keep(args: &Args) -> Result<i32> {
         &measurement,
         args.opt("no_quiet"),
     )?;
+    crate::mission::event(&project.root, "evolve_kept");
     match kept {
         evolve::kept::What::ToolStep(name) => {
             say(&format!(
@@ -895,6 +896,7 @@ pub fn cmd_evolve_revert(args: &Args) -> Result<i32> {
     if candidate.kind == Kind::Toolchain {
         // A toolchain candidate has no check to measure: revert it on its two runs alone.
         evolve::revert(&candidate, &check, &Measurement { runs: Vec::new() })?;
+        crate::mission::reverted(&candidate.task);
         say(&format!(
             "Reverted {} ({}): it is not proposed again for that evidence.",
             candidate.id(),
@@ -910,6 +912,7 @@ pub fn cmd_evolve_revert(args: &Args) -> Result<i32> {
         measure(&project()?, &candidate, &given)?
     };
     evolve::revert(&candidate, &check, &measurement)?;
+    crate::mission::reverted(&candidate.task);
     say(&format!(
         "Reverted {} ({}): it is not proposed again for that evidence.",
         candidate.id(),

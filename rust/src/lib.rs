@@ -173,6 +173,7 @@ mod waits;
 pub mod worker;
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
+mod mission;
 pub mod telemetry;
 mod telemetry_org;
 mod telemetry_policy;

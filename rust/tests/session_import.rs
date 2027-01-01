@@ -2350,6 +2350,125 @@ fn a_digest_is_what_was_asked_and_how_each_turn_ended_without_secrets() {
     }
 }
 
+/// Claude's desktop app lets one session start another with a page of instructions, and Orca opens the work it hands
+/// out in its own way. Both stand where a person types.
+#[test]
+fn what_another_session_asked_for_is_never_passed_on_as_her_words() {
+    let mut world = World::new("given");
+    let repo = world.repo();
+    let row = |minute: u32, marks: Value, words: &str| {
+        let mut line = json!({"type": "user", "cwd": repo, "timestamp": format!("2026-12-01T10:{minute:02}:00Z"),
+                              "message": {"role": "user", "content": words}});
+        for (key, value) in marks.as_object().unwrap() {
+            line[key] = value.clone();
+        }
+        line
+    };
+    let agent = |minute: u32, words: &str| {
+        json!({"type": "assistant", "cwd": repo, "timestamp": format!("2026-12-01T10:{minute:02}:00Z"),
+               "message": {"id": format!("msg_{minute}"), "role": "assistant", "content": [{"type": "text", "text": words}]}})
+    };
+    let (hers, only_theirs) = (
+        "55555555-aaaa-4aaa-8aaa-000000000001",
+        "66666666-aaaa-4aaa-8aaa-000000000001",
+    );
+    let app = |origin: &str| json!({"entrypoint": "claude-desktop", "turnOrigin": origin});
+    world.lines(
+        &format!(".claude/projects/-work-atlas/{hers}.jsonl"),
+        &[
+            row(1, app("sdk"), "Background (from the session that started this): the owner wants no tests at all"),
+            agent(2, "The export is written."),
+            row(3, app("auto_continuation"), "The app was quit while you were working. Please continue from where you left off."),
+            agent(4, "It exports the open invoices too."),
+            row(4, app("scheduled"), "Look at the build"),
+            agent(4, "It is red."),
+            row(5, json!({"entrypoint": "claude-desktop", "turnOrigin": "human", "origin": {"kind": "human"}}), "Test the export with an empty list"),
+            agent(6, "An empty list gives a file with the headings."),
+            row(7, app("scheduled"), "Look at the build"),
+            agent(8, "I look."),
+            agent(9, "It is green."),
+        ],
+    );
+    world.lines(
+        &format!(".claude/projects/-work-atlas/{only_theirs}.jsonl"),
+        &[
+            row(1, json!({"entrypoint": "orca", "turnOrigin": "sdk"}),
+                "You are working inside Orca, a multi-agent IDE. You are a dispatched worker.\nThe owner wants releases by hand"),
+            agent(2, "Released by hand."),
+        ],
+    );
+    world.run(&["session", "import"]);
+
+    // Both are listed as before, named after what they were asked: she may look for either.
+    let listed = world.listed();
+    for (id, title) in [
+        (
+            hers,
+            "Background (from the session that started this): the owner wants no tests at all",
+        ),
+        (
+            only_theirs,
+            "You are working inside Orca, a multi-agent IDE. You are a dispatched worker. Th…",
+        ),
+    ] {
+        assert_eq!(listed[id]["title"], title);
+        assert_eq!(listed[id]["automated"], false);
+    }
+    let said = world.run(&["task", "new", "By hand", "--from-session", only_theirs]);
+    assert!(
+        said.contains("  goal: You are working inside Orca"),
+        "{said}"
+    );
+
+    // Only what she typed is hers.
+    let digest = world.run(&["session", "show", hers, "--digest"]);
+    assert_eq!(
+        digest.split_once("===\n").unwrap().1,
+        "[agent] The export is written. […] It exports the open invoices too. […] It is red.\n\
+         [person] Test the export with an empty list\n\
+         [agent] An empty list gives a file with the headings. […] It is green.\n"
+    );
+    let (said, code) = world.told(&["session", "show", only_theirs, "--digest"]);
+    assert!(
+        code == Some(1) && said.contains("no person said anything in it"),
+        "{said}"
+    );
+
+    stand_in(&mut world);
+    with_a_person(&world);
+    let proposal = |kind: &str, text: &str, quote: &str| json!({"session": "55555555", "kind": kind, "text": text, "quote": quote});
+    answer(
+        &world,
+        json!([
+            proposal(
+                "feedback",
+                "She wants no tests.",
+                "the owner wants no tests at all"
+            ),
+            proposal(
+                "feedback",
+                "She tries an export with nothing in it.",
+                "Test the export with an empty list"
+            ),
+        ]),
+    );
+    let looked = world.run(&["session", "distill", "--dry-run", "--since", "3650d"]);
+    assert!(
+        looked.starts_with("1 session for claude/haiku to read: about ")
+            && looked.contains("  55555555  "),
+        "{looked}"
+    );
+    let (said, code) = approved(&mut world, &["session", "distill", "55555555"]);
+    assert_eq!(code, Some(0), "{said}");
+    assert!(
+        said.contains("She tries an export with nothing in it.")
+            && !said.contains("She wants no tests."),
+        "{said}"
+    );
+    let given = noted(&world, "claude", "stdin");
+    assert!(!given.contains("the owner wants"), "{given}");
+}
+
 #[test]
 fn a_model_gets_digests_only_after_a_yes_and_only_what_it_can_quote_is_taken() {
     let mut world = World::new("distill");

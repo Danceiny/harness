@@ -4735,6 +4735,25 @@ fn file_with(
 /// The request through which the human was told of this one, when several checkouts ask the same.
 const TOLD_WITH: &str = "told_with";
 
+/// Another checkout can carry the prompt, never this checkout's receipt.
+/// A failed re-delivery leaves the old id on file, so check it is still live.
+pub(crate) fn shared_notice(request: &Value) -> Option<&str> {
+    let id = request.get(TOLD_WITH)?.as_str()?;
+    if id.is_empty()
+        || id == text_field(request, "id")
+        || state_of(request) != PENDING
+        || request["notified"] == true
+        || !shared(request)
+    {
+        return None;
+    }
+    let carrier = get_request(id).ok()?;
+    (state_of(&carrier) == PENDING
+        && carrier["notified"] == true
+        && same_question(&carrier, request))
+    .then_some(id)
+}
+
 /// How an unanswered request waits: a red line, and a change on another machine, first need a plan.
 fn waits_as(level: &str, remote: &str, planned: bool) -> &'static str {
     if (level == RED || !remote.is_empty()) && !planned {
@@ -5758,7 +5777,7 @@ pub fn withdraw(request_id: &str, why: &str) -> Result<Value> {
                 .and_then(Value::as_str)
                 .unwrap_or_default()
                 .to_string(),
-            request_id,
+            known,
             false,
         )?;
         request["told"] = Value::Bool(told);

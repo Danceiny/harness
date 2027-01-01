@@ -1,5 +1,6 @@
-//! Explicit, cold-only collection of pre-existing compiler caches.
-//! Discovery and content checks run outside the admission lock. Commit checks
+//! Bounded, cold-only collection of pre-existing compiler caches.
+//! Loose file discovery runs outside the admission lock. Rust sessions also
+//! need profile locks and are inspected under admission. Commit checks
 //! every slot under that same lock so no cooperating build can start mid-unlink.
 use super::{directory, open_lock, queue_path, slot_busy};
 use crate::util::{self, HarnessError, Result};
@@ -217,18 +218,22 @@ fn go_entries(root: &Path, plan: &mut Vec<Candidate>) -> Result<()> {
     Ok(())
 }
 
-fn ts_root() -> Result<PathBuf> {
+fn checkout_root() -> Result<PathBuf> {
     let out = Command::new(util::git_program())
         .args(["rev-parse", "--show-toplevel"])
         .output()?;
     if !out.status.success() {
         return Err(HarnessError::new(
-            "TypeScript collection requires a Git checkout",
+            "Project cache collection requires a Git checkout",
         ));
     }
     output_path(&out.stdout)?.canonicalize().map_err(Into::into)
 }
-fn ts_paths(root: &Path, recheck: Option<&[Candidate]>) -> Result<HashSet<PathBuf>> {
+fn project_paths(
+    root: &Path,
+    kinds: &[&str],
+    recheck: Option<&[Candidate]>,
+) -> Result<HashSet<PathBuf>> {
     let mut git = Command::new(util::git_program());
     git.current_dir(root).args(["-c", "core.fsmonitor=false"]);
     if recheck.is_some() {
@@ -244,16 +249,31 @@ fn ts_paths(root: &Path, recheck: Option<&[Candidate]>) -> Result<HashSet<PathBu
     ]);
     if let Some(plan) = recheck {
         // Under the admission lock only recheck the selected paths.
-        for c in plan.iter().filter(|c| c.kind == "ts") {
+        for c in plan.iter().filter(|c| project_kind(c.kind)) {
             git.arg(
                 c.path
                     .strip_prefix(root)
-                    .map_err(|_| HarnessError::new("path left TypeScript checkout"))?,
+                    .map_err(|_| HarnessError::new("path left Git checkout"))?,
             );
         }
     } else {
+        if kinds.contains(&"ts") {
+            git.arg("*.tsbuildinfo");
+        }
+        if kinds.contains(&"php") {
+            git.args([
+                ":(glob)**/.phpunit.result.cache",
+                ":(glob)**/.phpunit.cache/test-results",
+            ]);
+        }
+        if kinds.contains(&"python") {
+            git.arg(":(glob)**/__pycache__/*.pyc");
+        }
         git.args([
-            "*.tsbuildinfo",
+            ":(exclude,glob)**/.venv/**",
+            ":(exclude,glob)**/venv/**",
+            ":(exclude,glob)**/site-packages/**",
+            ":(exclude,glob)**/target/**",
             ":(exclude,glob)**/node_modules/**",
             ":(exclude,glob)**/dist/**",
             ":(exclude,glob)**/vendor/**",
@@ -262,7 +282,7 @@ fn ts_paths(root: &Path, recheck: Option<&[Candidate]>) -> Result<HashSet<PathBu
     let out = git.output()?;
     if !out.status.success() {
         return Err(HarnessError::new(
-            "cannot verify ignored TypeScript cache paths",
+            "cannot verify ignored project cache paths",
         ));
     }
     let mut paths = HashSet::new();
@@ -270,7 +290,7 @@ fn ts_paths(root: &Path, recheck: Option<&[Candidate]>) -> Result<HashSet<PathBu
         let Ok(name) = std::str::from_utf8(raw) else {
             continue;
         };
-        if !name.ends_with(".tsbuildinfo")
+        if name.is_empty()
             || name.split('/').any(|c| {
                 matches!(
                     c.to_ascii_lowercase().as_str(),
@@ -280,6 +300,12 @@ fn ts_paths(root: &Path, recheck: Option<&[Candidate]>) -> Result<HashSet<PathBu
                         | "node_modules"
                         | "dist"
                         | "vendor"
+                        | "venv"
+                        | ".venv"
+                        | "site-packages"
+                        | "target"
+                        | ".gradle"
+                        | "build"
                         | "release"
                         | ".harness"
                         | ".pnpm-store"
@@ -322,7 +348,7 @@ fn idle(root: &Path) -> Result<bool> {
     Ok(true)
 }
 
-pub(super) fn sweep(runtime: &Path, go: bool, ts: bool, apply: bool, auto: bool) -> Result<Value> {
+pub(super) fn sweep(runtime: &Path, kinds: &[&str], apply: bool, auto: bool) -> Result<Value> {
     if ["GIT_INDEX_FILE", "GIT_WORK_TREE", "GIT_DIR"]
         .iter()
         .any(|k| env::var_os(k).is_some())
@@ -331,9 +357,22 @@ pub(super) fn sweep(runtime: &Path, go: bool, ts: bool, apply: bool, auto: bool)
             "refusing cache collection with a redirected Git context",
         ));
     }
-    let go = if go { go_root()? } else { None };
-    let ts = if ts { Some(ts_root()?) } else { None };
-    let key = util::digest(&format!("{go:?}/{ts:?}"), 24);
+    let go = if kinds.contains(&"go") {
+        go_root()?
+    } else {
+        None
+    };
+    let java = if kinds.contains(&"java") {
+        gradle_root()?
+    } else {
+        None
+    };
+    let checkout = if kinds.iter().any(|k| project_kind(k) || *k == "rust") {
+        Some(checkout_root()?)
+    } else {
+        None
+    };
+    let key = util::digest(&format!("{kinds:?}/{go:?}/{checkout:?}/{java:?}"), 24);
     let marker = runtime.join(format!("prune-{key}"));
     if auto
         && marker.symlink_metadata().is_ok_and(|m| {
@@ -352,19 +391,34 @@ pub(super) fn sweep(runtime: &Path, go: bool, ts: bool, apply: bool, auto: bool)
         return Ok(json!({"state":"busy","removed":0}));
     }
     let mut plan = Vec::new();
-    if let Some(root) = &ts {
+    if let Some(root) = checkout
+        .as_ref()
+        .filter(|_| kinds.iter().any(|k| project_kind(k)))
+    {
         let dev = root.metadata()?.dev();
-        for path in ts_paths(root, None)? {
+        for path in project_paths(root, kinds, None)? {
             if full(&plan) {
                 break;
             }
-            if let Some(c) = inspect(&path, "ts", dev, valid_ts) {
-                plan.push(c);
-                if full(&plan) {
-                    break;
+            let candidate = match path.file_name().and_then(|n| n.to_str()) {
+                Some(name) if kinds.contains(&"ts") && name.ends_with(".tsbuildinfo") => {
+                    inspect(&path, "ts", dev, valid_ts)
                 }
+                Some(".phpunit.result.cache" | "test-results") if kinds.contains(&"php") => {
+                    inspect(&path, "php", dev, valid_php)
+                }
+                Some(_) if kinds.contains(&"python") && python_source(&path) => {
+                    inspect(&path, "python", dev, valid_pyc)
+                }
+                _ => None,
+            };
+            if let Some(c) = candidate {
+                plan.push(c);
             }
         }
+    }
+    if let Some(root) = &java {
+        gradle_entries(root, &mut plan)?;
     }
     if let Some(root) = &go {
         go_entries(root, &mut plan)?
@@ -381,50 +435,104 @@ pub(super) fn sweep(runtime: &Path, go: bool, ts: bool, apply: bool, auto: bool)
     if apply && go.is_some() && go_root()? != go {
         return Err(HarnessError::new("Go cache changed during inspection"));
     }
-    let allowed = if apply && plan.iter().any(|c| c.kind == "ts") {
-        ts_paths(ts.as_ref().unwrap(), Some(&plan))?
+    let allowed = if apply && plan.iter().any(|c| project_kind(c.kind)) {
+        project_paths(checkout.as_ref().unwrap(), kinds, Some(&plan))?
     } else {
         HashSet::new()
     };
+    let _gradle_lock = if apply && plan.iter().any(|c| c.kind == "java") {
+        if gradle_root()? != java {
+            return Err(HarnessError::new("Gradle cache changed during inspection"));
+        }
+        let Some(lock) = gradle_lock(java.as_ref().unwrap())? else {
+            return Ok(json!({"state":"busy","removed":0}));
+        };
+        Some(lock)
+    } else {
+        None
+    };
     let mut entries = Vec::new();
-    let mut bytes = 0;
-    let mut removed = 0;
+    let mut budget = Budget::default();
     for c in &plan {
-        if !same(c) || (apply && c.kind == "ts" && !allowed.contains(&c.path)) {
+        if !same(c)
+            || (apply && project_kind(c.kind) && !allowed.contains(&c.path))
+            || (c.kind == "python" && !python_source(&c.path))
+        {
             continue;
+        }
+        if !budget.reserve(c.stamp.bytes) {
+            break;
         }
         if apply {
             fs::remove_file(&c.path)?;
-            removed += 1;
         }
-        bytes += c.stamp.bytes;
         entries.push(json!({"path":c.path,"kind":c.kind,"logical_bytes":c.stamp.bytes}));
     }
-    if auto && !full(&plan) {
+    let mut busy = false;
+    if kinds.contains(&"rust") && !budget.full {
+        busy = rust_sessions(checkout.as_ref().unwrap(), apply, &mut entries, &mut budget)?;
+    }
+    let removed = if apply { entries.len() } else { 0 };
+    let batch_full = budget.full || full(&plan);
+    if auto && !batch_full && !busy {
         util::atomic_write(&marker, "ok\n", 0o600)?
     }
     Ok(
-        json!({"state":if apply {"applied"}else{"preview"},"go_cache":go,"ts_checkout":ts,
-        "removed":removed,"logical_bytes":bytes,"batch_full":full(&plan),"entries":entries}),
+        json!({"state":if apply {"applied"}else{"preview"},"go_cache":go,"ts_checkout":checkout.as_ref().filter(|_| kinds.contains(&"ts")),"gradle_cache":java,"busy":busy,
+        "removed":removed,"logical_bytes":budget.bytes,"batch_full":batch_full,"entries":entries}),
     )
 }
 
-pub(super) fn after_success(root: &Path) {
-    let Ok(s) = env::var("HARNESS_RESOURCE_AUTOCLEAN") else {
-        return;
+pub(super) const KINDS: [&str; 6] = ["go", "ts", "rust", "java", "php", "python"];
+fn project_kind(kind: &str) -> bool {
+    matches!(kind, "ts" | "php" | "python")
+}
+
+fn inferred(program: &str) -> Option<&'static str> {
+    Some(match program {
+        "go" => "go",
+        "tsc" | "npm" | "pnpm" | "yarn" | "bun" | "npx" => "ts",
+        "cargo" | "rustc" => "rust",
+        "gradle" | "gradlew" => "java",
+        "php" | "phpunit" | "composer" => "php",
+        "python" | "python3" | "pytest" | "py.test" => "python",
+        _ => return None,
+    })
+}
+
+pub(super) fn after_success(root: &Path, program: &str, argv: &[String]) {
+    let setting = match env::var("HARNESS_RESOURCE_AUTOCLEAN") {
+        Ok(s) => s,
+        Err(env::VarError::NotPresent) => "auto".to_owned(),
+        Err(_) => return,
     };
-    let (mut go, mut ts) = (false, false);
-    for word in s.split(',') {
-        match word.trim() {
-            "go" => go = true,
-            "ts" => ts = true,
-            _ => {
-                eprintln!("resource prune: expected go, ts or go,ts");
+    let kinds = match setting.trim() {
+        "off" | "0" | "false" | "" => return,
+        "auto" | "1" | "true" => {
+            if argv
+                .iter()
+                .any(|a| matches!(a.as_str(), "--version" | "-V" | "--help" | "-h"))
+            {
                 return;
             }
+            let Some(kind) = inferred(program) else {
+                return;
+            };
+            vec![kind]
         }
-    }
-    match sweep(root, go, ts, true, true) {
+        list => {
+            let items: Vec<_> = list.split(',').map(str::trim).collect();
+            if !items.iter().all(|s| KINDS.contains(s)) {
+                eprintln!(
+                    "resource prune: expected auto, off or a list of {}",
+                    KINDS.join(", ")
+                );
+                return;
+            }
+            KINDS.into_iter().filter(|k| items.contains(k)).collect()
+        }
+    };
+    match sweep(root, &kinds, true, true) {
         Ok(report) if report["removed"].as_u64().unwrap_or(0) > 0 => eprintln!(
             "resource prune: removed {} cold entries ({} logical bytes)",
             report["removed"], report["logical_bytes"]
@@ -432,4 +540,306 @@ pub(super) fn after_success(root: &Path) {
         Ok(_) => (),
         Err(err) => eprintln!("resource prune skipped: {}", err.message),
     }
+}
+
+// Some rustc targets retain a second link to each incremental object in
+// deps. Only unlink the session name when the other link is accounted for.
+// Index once per profile, lazily, while the Cargo profile locks are held.
+#[derive(Default)]
+pub(super) struct RustObjects(Option<HashSet<(u64, u64)>>);
+
+impl RustObjects {
+    pub(super) fn eligible(&mut self, base: &Path, path: &Path, m: &Metadata) -> bool {
+        if stamp(m).is_some() {
+            return true;
+        }
+        if m.nlink() != 2
+            || path.extension().is_none_or(|s| s != "o")
+            || !m
+                .modified()
+                .ok()
+                .and_then(|t| t.elapsed().ok())
+                .is_some_and(|age| age >= COLD)
+        {
+            return false;
+        }
+        self.0
+            .get_or_insert_with(|| {
+                let deps = base.join("deps");
+                if deps.canonicalize().ok().as_ref() != Some(&deps) {
+                    return HashSet::new();
+                }
+                fs::read_dir(deps)
+                    .into_iter()
+                    .flatten()
+                    .flatten()
+                    .filter(|e| e.file_name().to_string_lossy().ends_with(".rcgu.o"))
+                    .filter_map(|e| e.metadata().ok())
+                    .filter(|m| m.is_file() && m.nlink() == 2)
+                    .map(|m| (m.dev(), m.ino()))
+                    .collect()
+            })
+            .contains(&(m.dev(), m.ino()))
+    }
+}
+pub(super) fn unchanged(before: &Metadata, after: &Metadata) -> bool {
+    before.nlink() == after.nlink()
+        && before.len() == after.len()
+        && before.ctime() == after.ctime()
+        && before.ctime_nsec() == after.ctime_nsec()
+        && before.modified().ok() == after.modified().ok()
+}
+#[derive(Default)]
+pub(super) struct Budget {
+    count: usize,
+    bytes: u64,
+    pub(super) full: bool,
+}
+impl Budget {
+    pub(super) fn reserve(&mut self, bytes: u64) -> bool {
+        // An oversized session can never fit, even in an empty batch.
+        if bytes > MAX_BYTES {
+            return false;
+        }
+        if self.count >= BATCH || self.bytes + bytes > MAX_BYTES {
+            self.full = true;
+            return false;
+        }
+        self.count += 1;
+        self.bytes += bytes;
+        self.full = self.count == BATCH || self.bytes == MAX_BYTES;
+        true
+    }
+}
+
+fn rust_sessions(
+    root: &Path,
+    apply: bool,
+    entries: &mut Vec<Value>,
+    budget: &mut Budget,
+) -> Result<bool> {
+    let mut busy = false;
+    for path in ["target", "rust/target"] {
+        let target = root.join(path);
+        if target.canonicalize().ok().as_ref() != Some(&target)
+            || !target
+                .join(".rustc_info.json")
+                .symlink_metadata()
+                .is_ok_and(|m| m.is_file())
+            || ![root.join("Cargo.toml"), root.join("rust/Cargo.toml")]
+                .iter()
+                .any(|p| p.symlink_metadata().is_ok_and(|m| m.is_file()))
+        {
+            continue;
+        }
+        let git = |args: &[&str]| {
+            Command::new(util::git_program())
+                .current_dir(root)
+                .args(["-c", "core.fsmonitor=false"])
+                .args(args)
+                .output()
+        };
+        // The outer index cannot tell us about files in an embedded repository.
+        if target
+            .ancestors()
+            .take_while(|p| *p != root)
+            .any(|p| p.join(".git").symlink_metadata().is_ok())
+        {
+            continue;
+        }
+        let ignored = git(&["check-ignore", "-q", "--", path])?;
+        let tracked = git(&["ls-files", "--cached", "--", path])?;
+        if !ignored.status.success() || !tracked.status.success() || !tracked.stdout.is_empty() {
+            continue;
+        }
+        for profile in ["debug", "release"] {
+            let base = target.join(profile);
+            let inc = base.join("incremental");
+            if budget.full
+                || base.join(".git").exists()
+                || inc.join(".git").exists()
+                || inc.canonicalize().ok().as_ref() != Some(&inc)
+                || !base.join(".cargo-lock").is_file()
+            {
+                continue;
+            }
+            let mut rows = Vec::new();
+            super::collect_sessions(&base, &inc, apply, &mut rows, Some(budget))?;
+            for mut row in rows {
+                match row["action"].as_str() {
+                    Some("removed" | "preview") => {
+                        row["kind"] = json!("rust");
+                        entries.push(row);
+                    }
+                    Some("busy") => busy = true,
+                    _ => (),
+                }
+            }
+        }
+    }
+    Ok(busy)
+}
+
+fn valid_php(file: &mut File, size: u64) -> bool {
+    if size > 16 * 1024 * 1024 {
+        return false;
+    }
+    let Ok(v) = serde_json::from_reader::<_, Value>(file.take(size + 1)) else {
+        return false;
+    };
+    let valid_map = |value: &Value, times: bool| {
+        value.as_array().is_some_and(Vec::is_empty)
+            || value.as_object().is_some_and(|m| {
+                m.values()
+                    .all(|x| if times { x.is_number() } else { x.is_u64() })
+            })
+    };
+    v.as_object().is_some_and(|obj| obj.len() == 3)
+        && matches!(v["version"].as_u64(), Some(1 | 2))
+        && valid_map(&v["defects"], false)
+        && valid_map(&v["times"], true)
+}
+
+fn python_source(path: &Path) -> bool {
+    let Some(cache) = path.parent().filter(|p| p.ends_with("__pycache__")) else {
+        return false;
+    };
+    let Some((stem, tail)) = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .and_then(|s| s.strip_suffix(".pyc"))
+        .and_then(|s| s.rsplit_once(".cpython-"))
+    else {
+        return false;
+    };
+    let version = tail
+        .strip_suffix(".opt-1")
+        .or_else(|| tail.strip_suffix(".opt-2"))
+        .unwrap_or(tail);
+    !stem.is_empty()
+        && matches!(version.parse::<u16>(), Ok(37..=39 | 310..=399))
+        && cache.parent().is_some_and(|p| {
+            p.join(format!("{stem}.py"))
+                .symlink_metadata()
+                .is_ok_and(|m| m.is_file())
+        })
+}
+fn valid_pyc(file: &mut File, size: u64) -> bool {
+    let mut header = [0u8; 17];
+    size > 17
+        && size <= MAX_BYTES
+        && file.read_exact(&mut header).is_ok()
+        && header[2..4] == *b"\r\n"
+        && matches!(header[4], 0 | 1 | 3)
+        && header[5..8] == [0, 0, 0]
+        && header[16] & 0x7f == b'c'
+}
+
+// Gradle's local task-output cache only. Never inspect module stores or task outputs.
+fn gradle_root() -> Result<Option<PathBuf>> {
+    let Some(home) = env::var_os("GRADLE_USER_HOME")
+        .map(PathBuf::from)
+        .or_else(|| env::var_os("HOME").map(|h| PathBuf::from(h).join(".gradle")))
+    else {
+        return Ok(None);
+    };
+    if !home.is_absolute() || !home.symlink_metadata().is_ok_and(|m| m.is_dir()) {
+        return Ok(None);
+    }
+    let root = home.canonicalize()?.join("caches/build-cache-1");
+    if root.canonicalize().ok().as_ref() != Some(&root)
+        || !root
+            .join("build-cache-1.lock")
+            .symlink_metadata()
+            .is_ok_and(|m| m.is_file() && m.nlink() == 1)
+    {
+        return Ok(None);
+    }
+    if root.ancestors().any(|p| p.join(".git").exists()) {
+        let tracked = Command::new(util::git_program())
+            .current_dir(&root)
+            .args([
+                "-c",
+                "core.fsmonitor=false",
+                "ls-files",
+                "--cached",
+                "--",
+                ".",
+            ])
+            .output()?;
+        if !tracked.status.success() || !tracked.stdout.is_empty() {
+            return Ok(None);
+        }
+    }
+    Ok(Some(root))
+}
+
+fn gradle_lock(root: &Path) -> Result<Option<File>> {
+    use std::os::unix::io::AsRawFd;
+    let path = root.join("build-cache-1.lock");
+    let file = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(&path)?;
+    let m = file.metadata()?;
+    if !m.is_file() || m.nlink() != 1 {
+        return Ok(None);
+    }
+    // Java FileChannel uses POSIX record locks. Cover the entire file, including
+    // the state and information regions. Closing the only descriptor releases it.
+    // SAFETY: all fields of flock are integer fields, zero length means to EOF.
+    let mut lock: libc::flock = unsafe { std::mem::zeroed() };
+    lock.l_type = libc::F_WRLCK as _;
+    lock.l_whence = libc::SEEK_SET as _;
+    // SAFETY: the descriptor and initialized flock live through the call.
+    if unsafe { libc::fcntl(file.as_raw_fd(), libc::F_SETLK, &lock) } == -1 {
+        return Ok(None);
+    }
+    let current = path.symlink_metadata()?;
+    Ok((m.dev() == current.dev() && m.ino() == current.ino()).then_some(file))
+}
+fn gradle_entries(root: &Path, plan: &mut Vec<Candidate>) -> Result<()> {
+    let dev = root.metadata()?.dev();
+    for entry in fs::read_dir(root)? {
+        if full(plan) {
+            break;
+        }
+        let entry = entry?;
+        if !entry.file_name().to_str().is_some_and(|n| hex(n, 32)) {
+            continue;
+        }
+        if let Some(c) = inspect(&entry.path(), "java", dev, |f, size| {
+            if size > MAX_BYTES {
+                return false;
+            }
+            let mut header = [0u8; 2048];
+            if flate2::read::GzDecoder::new(f.take(65536))
+                .read_exact(&mut header)
+                .is_err()
+            {
+                return false;
+            }
+            // Gradle 8 may prepend a one-block POSIX extended timestamp.
+            let offset = if header.starts_with(b"./PaxHeaders.X/METADATA\0") {
+                1024
+            } else {
+                0
+            };
+            if !header[offset..].starts_with(b"METADATA\0")
+                || !header[offset + 257..].starts_with(b"ustar")
+            {
+                return false;
+            }
+            let metadata = String::from_utf8_lossy(&header[offset + 512..offset + 1024]);
+            let key = format!("buildCacheKey={}", entry.file_name().to_string_lossy());
+            metadata.lines().any(|l| l == key)
+                && metadata.contains("gradleVersion=")
+                && metadata.contains("buildInvocationId=")
+                && metadata.contains("executionTime=")
+        }) {
+            plan.push(c);
+        }
+    }
+    Ok(())
 }

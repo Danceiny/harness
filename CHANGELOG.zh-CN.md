@@ -12,6 +12,10 @@
   `harness lease add` 登记的东西算到手头任务名下。租约的 `--cleanup` 命令现在在登记时所在的工作区执行（当时没有项目的，
   就在当时的目录），不再在你归还它时所在的项目里执行。那个地方已经不在时，`harness gc` 在一个空目录里执行它，并写明这一点，
   因为换一个检出，同样的名字指的是别的东西；`harness lease release <id>` 则在你所在的目录执行。换过检出的任务不再需要 `gc --all`。
+- **成功构建后默认回收冷缓存。** <!-- cli feature default-cold-caches -->
+  `harness resource run` 根据直接运行的工具选择 Go、TypeScript、Rust、Gradle、PHPUnit 或 Python，
+  仅在空闲时回收七天未修改且可重建的缓存。设置 HARNESS_RESOURCE_AUTOCLEAN=off 可关闭。
+  [查看范围及手动预览方法](docs/host-resources.zh-CN.md)。
 - **凡是用到 `--task` 的命令，都可以只写任务编号的一部分，和帮助里说的一致；任务不存在时拒绝执行。** <!-- cli fix task-option-names-a-task -->
   `prove`、`auth request`、`worker use`、`worker deliver`、`evidence list` 和 `archive` 以前把传入的文字原样使用：为 `load-test`
   证明的运行记在 `load-test` 名下，任务自己的证据里看不到它。对不上任务的名字也照常通过，没有任何提示；`verify` 和 `report` 同样放行，

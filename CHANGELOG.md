@@ -17,6 +17,10 @@ All notable changes to this project are recorded here. The format follows
   longer in the project you give it back from. When that place is gone, `harness gc` runs it in an empty directory, because
   in another checkout the same names are other things, and says so; `harness lease release <id>` runs it where you are. A
   task that moved to another checkout no longer needs `gc --all`.
+- **Successful jobs now reclaim cold caches by default.** <!-- cli feature default-cold-caches -->
+  `harness resource run` selects Go, TypeScript, Rust, Gradle, PHPUnit or Python from the tool
+  invoked and collects rebuildable entries unmodified for seven days while idle.
+  Set HARNESS_RESOURCE_AUTOCLEAN=off to disable. [Scope and preview](docs/host-resources.md).
 - **`--task` takes a part of a task id in every command that uses it, as its help says, and refuses a task that does not exist.** <!-- cli fix task-option-names-a-task -->
   `prove`, `auth request`, `worker use`, `worker deliver`, `evidence list` and `archive` took the words as typed: a run
   proven for `load-test` was kept under `load-test`, and the evidence of the task did not show it. A name that fitted no

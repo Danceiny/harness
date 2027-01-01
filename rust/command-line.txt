@@ -29,6 +29,7 @@ auth list	--all --everywhere --json -a
 auth packs	
 auth plan	--evidence --impact --no-rehearsal --no-rollback --rehearsal --rollback
 auth policy	--edit
+auth replay	--everywhere
 auth request	--command --scope --task --wait --what -t
 auth revoke	
 auth show	--json
@@ -122,7 +123,7 @@ followup tick
 formal	
 formal check	
 formal init	
-gc	--all --auto --dry-run --release-all --task -a -t
+gc	--all --archived --auto --dry-run --release-all --runtime --task --tasks -a -t
 govern	--json --request
 growth	--days --gaps --layer --out
 handoff	--check --json --path --task -t
@@ -359,14 +360,20 @@ team unoffer
 team use	--port
 team wake	--check --daily-limit --task -t
 telemetry	
+telemetry check	
 telemetry disable	
+telemetry disconnect	
 telemetry enable	
 telemetry flush	
 telemetry local	
 telemetry off	
+telemetry organizations	
+telemetry outcome	--kind
 telemetry preview	
 telemetry purge	
+telemetry send-now	
 telemetry status	
+telemetry surface	--action --result
 template	
 testbed	
 testbed act	--param --task -t

@@ -123,6 +123,15 @@ impl Reader {
 
     /// The command line, what the child is told in its environment, and what goes to its standard input.
     fn call(&self, digests: &str) -> (Vec<String>, Vec<(String, String)>, String) {
+        self.isolated_call(PROMPT, digests)
+    }
+
+    /// Governance uses the same tool-free scribe with a different, fixed task.
+    pub(crate) fn isolated_call(
+        &self,
+        prompt: &str,
+        digests: &str,
+    ) -> (Vec<String>, Vec<(String, String)>, String) {
         let mut argv = vec![self.program.clone()];
         let mut add = |parts: &[&str]| argv.extend(parts.iter().map(|part| part.to_string()));
         let env = vec![("HARNESS_DELEGATED".to_string(), "1".to_string())];
@@ -141,7 +150,7 @@ impl Reader {
                 add(&["-m", &self.model]);
             }
             add(&["-"]);
-            return (argv, env, format!("{PROMPT}\n{digests}"));
+            return (argv, env, format!("{prompt}\n{digests}"));
         }
         // Safe mode leaves out instructions, skills, hooks and servers, and keeps where the model is. Asked for as an
         // option: a client too old to know it ends there, before anything went out.
@@ -151,7 +160,7 @@ impl Reader {
         if !self.model.is_empty() {
             add(&["--model", &self.model]);
         }
-        add(&["--system-prompt", PROMPT]);
+        add(&["--system-prompt", prompt]);
         (argv, env, digests.to_string())
     }
 

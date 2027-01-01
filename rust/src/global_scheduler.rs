@@ -271,6 +271,38 @@ fn select(report: &mut Value, book: &Book, cap: usize, passes: u64, paused: bool
     selected
 }
 
+/// A read-only scribe runs outside project directories. Give runnable user work
+/// first claim on the slots, including workers admitted between two review items.
+pub(crate) fn governance_capacity(root: &Path) -> Result<()> {
+    let path = paths::home().join("schedule/ledger.json");
+    let book = Book::load(&path)?;
+    let (cap, pressure) = resource::schedule_capacity(4, true)?;
+    let mut report = global_preview::preview()?;
+    if report["gaps"]
+        .as_array()
+        .is_none_or(|gaps| !gaps.is_empty())
+    {
+        bail!("incomplete inventory");
+    }
+    let selected = select(&mut report, &book, cap, u64::MAX, false);
+    let occupied = report["occupied"].as_u64().unwrap() as usize;
+    if occupied + selected.len() >= cap {
+        bail!("waiting for spare capacity ({pressure})");
+    }
+    let root = util::realpath(root);
+    if book.workers.values().any(|w| overlaps(&root, &w.root))
+        || report["waiting"].as_array().into_iter().flatten().any(|w| {
+            w["occupied"] == true
+                && w["root"]
+                    .as_str()
+                    .is_some_and(|r| overlaps(&root, &util::realpath(Path::new(r))))
+        })
+    {
+        bail!("workspace occupied");
+    }
+    Ok(())
+}
+
 fn victim(report: &Value, book: &Book) -> Option<String> {
     if report["paused"] == true
         || report["capacity"] == 0

@@ -406,6 +406,8 @@ pub enum Said {
     Agent(String),
     /// A question the agent put to the person, by a tool made for that.
     Asked(String),
+    /// What a program or another session gave the agent to do, in the place where a person types.
+    Given(String),
 }
 
 /// How text opens that a session holds as the person's and the person did not write: the tool, a hook or
@@ -434,6 +436,52 @@ static TAG: LazyLock<Regex> =
 fn put_there(said: &str) -> bool {
     let mut openings = NOT_THE_PERSON.iter();
     openings.any(|opening| said.starts_with(opening))
+}
+
+/// How text opens that something else than a person gave the agent to do: in Claude's desktop app the session that
+/// started this one, and the app itself; Orca, whatever tool it has at work, and another agent there; Cursor, when a task
+/// ended, a plan is to be built or a button is pressed. As they were in December 2026. A person who only passes such a
+/// text on did not write it, so it is told by its opening whoever the file names.
+const GIVEN: [&str; 8] = [
+    "Background (from the session that started this",
+    "The app was quit while you were working.",
+    "You are working inside Orca, a multi-agent IDE",
+    "Orca restarted. Resume the original unfinished",
+    "──── From: ORCA_SESSION_ID:",
+    "Briefly inform the user about the task result and perform any follow-up actions",
+    "Implement the plan as specified, it is attached for your reference.",
+    "Execute the selected diff-tab ",
+];
+
+/// The parts of a message that stand as a person's: what they typed, and what the session was given to do.
+fn told_apart(parts: impl IntoIterator<Item = String>) -> Vec<Said> {
+    let mut all: Vec<Said> = Vec::new();
+    for part in parts {
+        let given = GIVEN.iter().any(|opening| part.starts_with(opening));
+        let same = all
+            .iter_mut()
+            .find(|said| matches!(said, Said::Given(_)) == given);
+        match same {
+            Some(Said::Given(words) | Said::Person(words)) => {
+                words.push('\n');
+                words.push_str(&part);
+            }
+            _ if given => all.push(Said::Given(part)),
+            _ => all.push(Said::Person(part)),
+        }
+    }
+    all
+}
+
+/// Whether something other than the person began the turn that `row` of Claude Code's opens: it notes who did. `sdk` is
+/// whatever program runs it. The desktop app names the person where they type in it, so there it is not them; Orca, and
+/// any host not looked at, may be passing on what was typed in its own window.
+fn begun_by_another(row: &Value) -> bool {
+    match text(row, "turnOrigin") {
+        "" | "human" => false,
+        "sdk" => text(row, "entrypoint") == "claude-desktop",
+        _ => true,
+    }
 }
 
 /// How Codex's app opens a message that holds more than the person typed: with the files they name, what they selected,
@@ -574,12 +622,8 @@ fn texts<'a>(content: &'a Value, kinds: &[&str]) -> Vec<&'a str> {
 }
 
 /// What the person wrote in a message. Each part is looked at by itself: an app adds parts of its own to theirs.
-fn persons_words(content: &Value, kinds: &[&str]) -> Option<Said> {
-    let written: Vec<String> = texts(content, kinds)
-        .into_iter()
-        .filter_map(own_words)
-        .collect();
-    (!written.is_empty()).then(|| Said::Person(written.join("\n")))
+fn persons_words(content: &Value, kinds: &[&str]) -> Vec<Said> {
+    told_apart(texts(content, kinds).into_iter().filter_map(own_words))
 }
 
 /// What the agent asked and the person answered: what each of them said.
@@ -591,10 +635,11 @@ fn answered(question: &str, answer: &Value, note: &str) -> Vec<Said> {
     let answer = [chosen.join(", ").trim(), note.trim()].join("\n");
     match answer.trim() {
         "" => Vec::new(),
-        answer => vec![
-            Said::Asked(question.trim().to_string()),
-            Said::Person(answer.to_string()),
-        ],
+        answer => {
+            let mut said = vec![Said::Asked(question.trim().to_string())];
+            said.extend(told_apart([answer.to_string()]));
+            said
+        }
     }
 }
 
@@ -642,19 +687,21 @@ pub fn said(shape: Shape, line: &Value) -> Vec<Said> {
     all
 }
 
-/// What the person says, and not what the agent does.
-fn persons(said: Vec<Said>) -> Option<String> {
+/// What is asked of the agent, whoever asks.
+fn request(said: Vec<Said>) -> Option<String> {
     said.into_iter().find_map(|said| match said {
-        Said::Person(words) => Some(words),
+        Said::Person(words) | Said::Given(words) => Some(words),
         _ => None,
     })
 }
 
-fn message(shape: Shape, line: &Value) -> Option<Said> {
+fn message(shape: Shape, line: &Value) -> Vec<Said> {
     let agent = |content: &Value, kinds: &[&str]| {
         let said = texts(content, kinds).join("\n");
-        let said = said.trim();
-        (!said.is_empty()).then(|| Said::Agent(said.to_string()))
+        match said.trim() {
+            "" => Vec::new(),
+            said => vec![Said::Agent(said.to_string())],
+        }
     };
     match shape {
         Shape::Claude => {
@@ -663,7 +710,7 @@ fn message(shape: Shape, line: &Value) -> Option<Said> {
             let (kind, row, content) = match text(line, "type") {
                 "attachment" if text(queued, "type") == "queued_command" => {
                     if text(queued, "commandMode") != "prompt" {
-                        return None;
+                        return Vec::new();
                     }
                     ("user", queued, &queued["prompt"])
                 }
@@ -671,32 +718,43 @@ fn message(shape: Shape, line: &Value) -> Option<Said> {
             };
             let marked = |key: &str| row[key] == Value::Bool(true);
             if marked("isMeta") || marked("isCompactSummary") {
-                return None;
+                return Vec::new();
             }
             match kind {
                 "assistant" => agent(content, &["text"]),
                 "user" => {
                     // Qoder keeps the prompt as typed beside the one it sent.
                     if let Some(typed) = row["humanInput"]["text"].as_str() {
-                        return own_words(typed).map(Said::Person);
+                        return told_apart(own_words(typed));
                     }
+                    // A bridge is the window the person types in, where that is not the tool's own: Qoder names it so
+                    // in what they type while the agent works.
                     let from = text(&row["origin"], "kind");
-                    if !from.is_empty() && from != "human" {
-                        return None;
+                    if !matches!(from, "" | "human" | "bridge") {
+                        return Vec::new();
                     }
                     // A plan the person approved comes back in their name, and the agent wrote it.
                     if row["planContent"].is_string() {
-                        return own_words(text(row, "planFeedback")).map(Said::Person);
+                        return told_apart(own_words(text(row, "planFeedback")));
                     }
-                    persons_words(content, &["text"])
+                    let said = persons_words(content, &["text"]);
+                    if !from.is_empty() || !begun_by_another(row) {
+                        return said;
+                    }
+                    said.into_iter()
+                        .map(|said| match said {
+                            Said::Person(words) => Said::Given(words),
+                            said => said,
+                        })
+                        .collect()
                 }
-                _ => None,
+                _ => Vec::new(),
             }
         }
         Shape::Codex => {
             let message = &line["payload"];
             if text(line, "type") != "response_item" || text(message, "type") != "message" {
-                return None;
+                return Vec::new();
             }
             let content = &message["content"];
             match text(message, "role") {
@@ -706,34 +764,31 @@ fn message(shape: Shape, line: &Value) -> Option<Said> {
                         ["content_item_kinds"]
                         .as_array();
                     // Newer files name what each part is; in older ones only the opening tells.
-                    let typed: Vec<String> = content
-                        .as_array()
-                        .into_iter()
-                        .flatten()
-                        .enumerate()
-                        .filter(|(at, _)| {
-                            kinds.is_none_or(|kinds| {
-                                kinds.get(*at).is_some_and(|kind| kind == "user.text")
+                    let parts = content.as_array().into_iter().flatten().enumerate();
+                    told_apart(
+                        parts
+                            .filter(|(at, _)| {
+                                kinds.is_none_or(|kinds| {
+                                    kinds.get(*at).is_some_and(|kind| kind == "user.text")
+                                })
                             })
-                        })
-                        .filter_map(|(_, part)| typed_in_codex(text(part, "text")))
-                        .collect();
-                    (!typed.is_empty()).then(|| Said::Person(typed.join("\n")))
+                            .filter_map(|(_, part)| typed_in_codex(text(part, "text"))),
+                    )
                 }
-                _ => None,
+                _ => Vec::new(),
             }
         }
         Shape::WorkBuddy => {
             if text(line, "type") != "message"
                 || line["providerData"]["isMeta"] == Value::Bool(true)
             {
-                return None;
+                return Vec::new();
             }
             let (content, kinds) = (&line["content"], &["input_text", "output_text", "text"]);
             match text(line, "role") {
                 "assistant" => agent(content, kinds),
                 "user" => persons_words(content, kinds),
-                _ => None,
+                _ => Vec::new(),
             }
         }
         Shape::Cursor => {
@@ -741,7 +796,7 @@ fn message(shape: Shape, line: &Value) -> Option<Said> {
             match text(line, "role") {
                 "assistant" => agent(content, &["text"]),
                 "user" => persons_words(content, &["text"]),
-                _ => None,
+                _ => Vec::new(),
             }
         }
         Shape::Dsh => match text(line, "type") {
@@ -749,9 +804,9 @@ fn message(shape: Shape, line: &Value) -> Option<Said> {
             "user/message" if line["data"]["source"]["kind"] == "user" => {
                 persons_words(&line["data"]["content"], &["text"])
             }
-            _ => None,
+            _ => Vec::new(),
         },
-        Shape::Grok | Shape::ZCode | Shape::Hermes => None,
+        Shape::Grok | Shape::ZCode | Shape::Hermes => Vec::new(),
     }
 }
 
@@ -773,7 +828,7 @@ pub fn clean_title(raw: &str) -> String {
 #[derive(Default)]
 struct Reading {
     found: Found,
-    /// The person's first words: the title of a session nobody named.
+    /// What was asked first, whoever asked: the title of a session nobody named.
     first: String,
     /// What the tool named it, and what the person did.
     named: String,
@@ -842,7 +897,7 @@ impl Reading {
             Shape::Cursor | Shape::Grok | Shape::ZCode | Shape::Hermes => {}
         }
         if self.first.is_empty() {
-            self.first = persons(said(shape, line)).unwrap_or_default();
+            self.first = request(said(shape, line)).unwrap_or_default();
         }
         self.late(shape, line);
     }
@@ -988,7 +1043,7 @@ pub fn describe(agent: &str, path: &Path) -> Option<Found> {
     Some(reading.found)
 }
 
-/// The person's first request, whole.
+/// What was asked first, whole. Where another session started this one, that is what it was given to do.
 pub fn first_request(agent: &str, path: &Path) -> Option<String> {
     let reading = read_transcript(by_name(agent)?, path).ok()?;
     (!reading.first.is_empty()).then_some(reading.first)
@@ -1371,7 +1426,10 @@ mod tests {
     use serde_json::json;
 
     fn person(shape: Shape, line: Value) -> Option<String> {
-        persons(said(shape, &line))
+        said(shape, &line).into_iter().find_map(|said| match said {
+            Said::Person(words) => Some(words),
+            _ => None,
+        })
     }
 
     #[test]
@@ -1469,6 +1527,11 @@ mod tests {
             // Typed while the agent works.
             (
                 json!({"type": "attachment", "attachment": {"type": "queued_command", "commandMode": "prompt", "prompt": "And the docs"}}),
+                Some("And the docs"),
+            ),
+            // Qoder names its own window so.
+            (
+                json!({"type": "attachment", "attachment": {"type": "queued_command", "commandMode": "prompt", "origin": {"kind": "bridge"}, "prompt": "And the docs"}}),
                 Some("And the docs"),
             ),
             (
@@ -1574,6 +1637,112 @@ mod tests {
             said(Shape::Claude, &agent),
             [Said::Agent("Done.".to_string())]
         );
+    }
+
+    #[test]
+    fn what_a_program_or_another_session_asked_for_is_not_the_persons() {
+        let line = |marks: Value, words: &str| {
+            let mut line = json!({"type": "user", "message": {"content": words}});
+            for (key, value) in marks.as_object().unwrap() {
+                line[key] = value.clone();
+            }
+            line
+        };
+        let desktop = |origin: &str| json!({"entrypoint": "claude-desktop", "turnOrigin": origin});
+        let orca = json!({"entrypoint": "orca", "turnOrigin": "sdk"});
+        let brief = "Background (from the session that started this): the owner wants short names";
+        for (marks, words) in [
+            // Claude's desktop app says who began the turn, also where it does not say who wrote the message.
+            (desktop("sdk"), brief),
+            (desktop("sdk"), "Reply with one word"),
+            (desktop("host_synthetic"), "Look at the build"),
+            (desktop("scheduled"), "Look at the build"),
+            (desktop("something new"), "Look at the build"),
+            // Orca gives its work an opening of its own, and one agent's words to another a sender.
+            (
+                orca.clone(),
+                "You are working inside Orca, a multi-agent IDE.\n\nThe owner wants short names",
+            ),
+            (
+                orca.clone(),
+                "──── From: ORCA_SESSION_ID:1BAB ────\nRebase first",
+            ),
+            (json!({}), brief),
+            // Nor is it theirs where a tool keeps what was typed by itself.
+            (
+                json!({"origin": {"kind": "human"}, "humanInput": {"mode": "prompt", "text": brief}}),
+                brief,
+            ),
+            (
+                json!({"planContent": "# Plan", "planFeedback": brief}),
+                brief,
+            ),
+            // What an app says by itself to have the agent go on, in a file that names nobody.
+            (
+                json!({}),
+                "The app was quit while you were working. Please continue from where you left off.",
+            ),
+            (
+                json!({}),
+                "Orca restarted. Resume the original unfinished task.",
+            ),
+        ] {
+            let line = line(marks, words);
+            let given = [Said::Given(words.to_string())];
+            assert_eq!(said(Shape::Claude, &line), given, "{line}");
+        }
+        // Cursor writes these itself: when a task ended, when a plan is to be built, when a button is pressed.
+        for its_own in [
+            "Briefly inform the user about the task result and perform any follow-up actions (if needed).",
+            "Implement the plan as specified, it is attached for your reference. Do NOT edit the plan file itself.",
+            "Execute the selected diff-tab action",
+        ] {
+            let query = format!("<user_query>\n{its_own}\n</user_query>");
+            let line = json!({"role": "user", "message": {"content": [{"type": "text", "text": query}]}});
+            assert_eq!(said(Shape::Cursor, &line), [Said::Given(its_own.to_string())]);
+        }
+        // Whatever tool Orca has at work, it opens the work in the same way, and what stands beside it may be typed.
+        let orcas = "You are working inside Orca, a multi-agent IDE. You are a dispatched worker.";
+        let parts = |kind: &str| json!([{"type": kind, "text": orcas}, {"type": kind, "text": "Use short names"}]);
+        let both = [
+            Said::Given(orcas.to_string()),
+            Said::Person("Use short names".to_string()),
+        ];
+        for (shape, line) in [
+            (
+                Shape::Claude,
+                json!({"type": "user", "message": {"content": parts("text")}}),
+            ),
+            (
+                Shape::Codex,
+                json!({"type": "response_item", "payload": {"type": "message", "role": "user", "content": parts("input_text")}}),
+            ),
+        ] {
+            assert_eq!(said(shape, &line), both, "{line}");
+        }
+        let typed_first = json!({"type": "user", "message": {"content": [
+            {"type": "text", "text": "Use short names"}, {"type": "text", "text": orcas}]}});
+        let first = request(said(Shape::Claude, &typed_first));
+        assert_eq!(first.as_deref(), Some("Use short names"));
+        // An agent may answer a question that was put to the person.
+        let answered = json!({"type": "user", "message": {"content": []}, "toolUseResult": {
+            "questions": [{"question": "Which names?"}],
+            "answers": {"Which names?": "──── From: ORCA_SESSION_ID:1BAB ────\nShort ones"}}});
+        assert_eq!(person(Shape::Claude, answered), None);
+        for marks in [
+            desktop("human"),
+            json!({"entrypoint": "claude-desktop", "turnOrigin": "human", "origin": {"kind": "human"}}),
+            // Typed while the agent was at another session's work.
+            json!({"entrypoint": "claude-desktop", "turnOrigin": "sdk", "origin": {"kind": "human"}}),
+            // Neither Orca nor another host says who typed: it may well be the person.
+            orca,
+            json!({"entrypoint": "claude-vscode", "turnOrigin": "sdk"}),
+            json!({"entrypoint": "cli"}),
+        ] {
+            let line = line(marks, "Use short names");
+            let words = person(Shape::Claude, line.clone());
+            assert_eq!(words.as_deref(), Some("Use short names"), "{line}");
+        }
     }
 
     #[test]

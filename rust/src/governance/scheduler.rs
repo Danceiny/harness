@@ -47,7 +47,9 @@ pub(crate) fn inventory() -> Result<(Vec<Task>, Vec<String>)> {
                                     gaps.push(format!("{id}: duplicate task id: {}", task.id));
                                     continue;
                                 }
-                                tasks.push(task);
+                                if task.archived_into.is_empty() {
+                                    tasks.push(task);
+                                }
                             }
                         }
                         Err(err) => gaps.push(format!("{id}: {}", gap_reason(&err))),
@@ -256,6 +258,9 @@ pub(super) fn run(action: &str, r: &Value) -> Result<Value> {
 pub(crate) fn idle() {
     if cfg!(test) || !enabled() || !read().is_ok_and(|l| !l.paused) {
         return;
+    }
+    if let Ok(l) = read() {
+        let _ = jobs::restart(&l);
     }
     let Ok(binary) = std::env::current_exe() else {
         return;

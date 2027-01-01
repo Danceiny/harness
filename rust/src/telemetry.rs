@@ -1,6 +1,7 @@
 //! Opt-in diagnostics. No argv, model output, workspace paths or free-form labels.
 use crate::{
-    telemetry_policy::{resolve, Policy},
+    telemetry_org,
+    telemetry_policy::{resolve as managed, Policy},
     util::{self, HarnessError},
 };
 use serde::{Deserialize, Serialize};
@@ -19,7 +20,10 @@ const OFFICIAL: Option<&str> = None; // Pin a verified deployment in a reviewed 
 #[derive(Default, Serialize, Deserialize)]
 #[serde(default)]
 struct State {
+    extended_consent: bool,
+    surface_consent: bool,
     mode: String,
+    organization_url: Option<String>,
     generation: String,
     day: i64,
     totals: Counts,
@@ -37,6 +41,41 @@ struct State {
 }
 fn now() -> i64 {
     chrono::Utc::now().timestamp()
+}
+// Only verified organization opt-ins ever acquire a route. No GitHub key is persisted.
+fn resolve_for(interactive: bool) -> Policy {
+    let mut p = managed();
+    if p.scope != "personal" || p.deny || p.mandatory {
+        return p;
+    }
+    let folder = crate::machine::machine_home().join("telemetry");
+    if !interactive && !folder.join("organizations").is_dir() {
+        return p;
+    }
+    if let Some(org) = telemetry_org::discover() {
+        let scope = format!("github-{org}");
+        if interactive || folder.join(format!("{scope}.json")).exists() {
+            p.scope = scope;
+            p.aggregate_only = true;
+            p.initial_rate = 10000;
+        }
+    }
+    p
+}
+fn resolve() -> Policy {
+    resolve_for(false)
+}
+fn organization(p: &Policy) -> Option<&str> {
+    p.scope.strip_prefix("github-")
+}
+fn destination<'a>(p: &'a Policy, s: &'a State) -> Option<&'a str> {
+    if p.deny {
+        None
+    } else if organization(p).is_some() {
+        s.organization_url.as_deref()
+    } else {
+        endpoint(p)
+    }
 }
 fn path(p: &Policy) -> PathBuf {
     crate::machine::machine_home()
@@ -64,7 +103,7 @@ fn endpoint(p: &Policy) -> Option<&str> {
     }
 }
 fn active(p: &Policy, s: &State) -> bool {
-    !p.deny && (p.mandatory || s.mode == "send") && endpoint(p).is_some()
+    !p.deny && (p.mandatory || s.mode == "send") && destination(p, s).is_some()
 }
 fn terminal() -> bool {
     io::stdin().is_terminal()
@@ -91,17 +130,80 @@ pub fn invite(cmd: &str) {
     {
         return;
     }
-    let p = resolve();
+    let p = resolve_for(true);
     if p.deny || p.mandatory || path(&p).exists() {
         return;
     }
     let _ = manage("telemetry invite");
 }
+fn organization_settings(disconnect: bool) -> util::Result<i32> {
+    let folder = crate::machine::machine_home().join("telemetry");
+    let mut settings = BTreeMap::new();
+    if folder.try_exists()? {
+        for item in fs::read_dir(folder)? {
+            let entry = item?;
+            let file = entry.path();
+            let Some(name) = file
+                .file_name()
+                .and_then(|n| n.to_str())
+                .and_then(|n| n.strip_prefix("github-"))
+                .and_then(|n| n.strip_suffix(".json"))
+                .filter(|n| telemetry_org::slug(n))
+            else {
+                continue;
+            };
+            if !entry.file_type()?.is_file() {
+                continue;
+            }
+            let _guard = util::locked(&file, Duration::from_secs(6))?;
+            let mut s = load(&file)?;
+            if disconnect && s.mode == "send" {
+                s.reset_upload(false);
+                s.mode = "local".into();
+                s.organization_url = None;
+                s.generation = util::random_hex(16)?;
+                save(&file, &s)?;
+            }
+            settings.insert(name.to_owned(),json!({"mode":s.mode,"destination":s.organization_url,"pending":s.pending.len(),"last_ack_at":s.last_ack}));
+        }
+    }
+    crate::commands::say(&json!(settings).to_string());
+    Ok(0)
+}
+
 pub fn manage(cmd: &str) -> util::Result<i32> {
-    let p = resolve();
+    if matches!(cmd, "telemetry organizations" | "telemetry disconnect") {
+        return organization_settings(cmd == "telemetry disconnect");
+    }
+    let p = resolve_for(matches!(
+        cmd,
+        "telemetry invite" | "telemetry enable" | "telemetry check"
+    ));
+    if cmd == "telemetry check" {
+        crate::commands::human("check organization access with GitHub")?;
+        let name = organization(&p)
+            .ok_or_else(|| HarnessError::new("no eligible organization in this workspace"))?;
+        let profile = telemetry_org::fetch(name).map_err(HarnessError::new)?;
+        let state = load(&path(&p))?;
+        check_profile(name, &profile, state.organization_url.as_deref())?;
+        crate::commands::say(&json!({"organization":name,"destination":profile.endpoint,"membership":"active","uploaded":false}).to_string());
+        return Ok(0);
+    }
     let file = path(&p);
+    if organization(&p).is_some() && matches!(cmd, "telemetry invite" | "telemetry enable") {
+        if !terminal() {
+            return Err(HarnessError::new("requires an interactive human terminal"));
+        }
+        fs::create_dir_all(file.parent().unwrap().join("organizations"))?;
+    }
+    if cmd == "telemetry send-now" {
+        if organization(&p).is_none() || !active(&p, &load(&file)?) {
+            return Err(HarnessError::new("no active organization consent"));
+        }
+        return flush(&p, true);
+    }
     if cmd == "telemetry flush" {
-        return flush(&p);
+        return flush(&p, false);
     }
     let _lock = util::locked(&file, Duration::from_secs(6))?;
     if cmd == "telemetry invite" && file.exists() {
@@ -123,7 +225,9 @@ pub fn manage(cmd: &str) -> util::Result<i32> {
     };
     match cmd {
         "telemetry status" | "telemetry preview" => {
-            let mut data = json!({"mode":mode,"destination":endpoint(&p),"sending":active(&p,&s),"pending":s.pending.len(),"policy_expires_at":p.expires_at,"last_ack_at":s.last_ack,"retry_at":s.retry,"aggregate_only":p.aggregate_only,"sample_basis_points":if s.expires < now()/86400 {p.initial_rate} else {s.rate}});
+            let mut data = json!({"mode":mode,"organization":organization(&p),"destination":destination(&p,&s),"sending":active(&p,&s),"pending":s.pending.len(),"policy_expires_at":p.expires_at,"last_ack_at":s.last_ack,"retry_at":s.retry,"aggregate_only":p.aggregate_only,"sample_basis_points":if s.expires < now()/86400 {p.initial_rate} else {s.rate}});
+            data["extended_sharing"] = json!(active(&p, &s) && (p.mandatory || s.extended_consent));
+            data["surface_sharing"] = json!(active(&p, &s) && (p.mandatory || s.surface_consent));
             if cmd.ends_with("preview") {
                 data["local"] = json!(s.totals);
                 data["queued"] = json!(s.pending);
@@ -144,6 +248,7 @@ pub fn manage(cmd: &str) -> util::Result<i32> {
             } else {
                 s.mode = "off".into()
             }
+            s.organization_url = None;
             s.reset_upload(false)
         }
         "telemetry off" | "telemetry purge" => {
@@ -157,9 +262,12 @@ pub fn manage(cmd: &str) -> util::Result<i32> {
                 return Err(HarnessError::new("requires an interactive human terminal"));
             }
 
+            let org = organization(&p);
             let target = endpoint(&p);
-            eprintln!("Optional statistics: feature counts, timing buckets, repeat usage, coarse version, OS or host. No text, accounts or persistent IDs. Off by default. Local keeps statistics on this machine.");
-            if let Some(url) = target {
+            eprintln!("Optional statistics: desktop, Orca and plugin actions, explicit business milestones, feedback and human effort bands, command and operation counts, task outcomes, approvals, decision counts, token usage bands from explicit reports, UTC day, timing buckets, repeat usage, coarse version, OS or host. No text, accounts or persistent IDs. Off by default. Local keeps statistics on this machine.");
+            if let Some(name) = org {
+                eprintln!("GitHub workspace {name}. Type team to check membership and view the private destination using GitHub CLI. No statistics sent yet.");
+            } else if let Some(url) = target {
                 eprintln!("Send daily summaries to {url}. Network providers may see IPs. Merged totals cannot be individually withdrawn. Daily 90 days, monthly 24 months. Stop sending with 'telemetry disable'. Type send to agree.");
             } else {
                 eprintln!("Remote collection is unavailable.")
@@ -171,9 +279,30 @@ pub fn manage(cmd: &str) -> util::Result<i32> {
                 s.mode = "off".into();
                 save(&file, &s)?;
             }
+            // Never hold the writer lock while a person reads the consent disclosure.
+            let generation = s.generation.clone();
+            drop(_lock);
             let mut input = String::new();
             io::stdin().read_line(&mut input)?;
             match input.trim() {
+                "team" if org.is_some() => {
+                    crate::commands::human("join organization telemetry")?;
+                    let name = org.unwrap();
+                    let profile = telemetry_org::fetch(name).map_err(HarnessError::new)?;
+                    check_profile(name, &profile, None)?;
+                    eprint!("Share daily UI actions, explicit business milestones, feedback, human effort bands, operation counts, task outcomes, decision counts, explicit report token bands and latency buckets by UTC day for {name} with {} until disabled? No breakdowns. Network providers see IPs. Merged totals cannot be withdrawn. Stop with 'harness telemetry disable'. Type send: ",profile.endpoint);
+                    io::stderr().flush()?;
+                    input.clear();
+                    io::stdin().read_line(&mut input)?;
+                    if input.trim() != "send" {
+                        return Ok(1);
+                    }
+                    if resolve_for(true).scope != p.scope {
+                        return Err(HarnessError::new("workspace policy changed"));
+                    }
+                    s.organization_url = Some(profile.endpoint);
+                    s.mode = "send".into()
+                }
                 "send" if target.is_some() => {
                     crate::commands::human("allow telemetry uploads")?;
                     s.mode = "send".into()
@@ -182,13 +311,49 @@ pub fn manage(cmd: &str) -> util::Result<i32> {
                 _ if cmd.ends_with("invite") => s.mode = "off".into(),
                 _ => return Ok(1),
             }
-            s.reset_upload(true)
+            let _guard = util::locked(&file, Duration::from_secs(6))?;
+            let mut latest = load(&file)?;
+            let current = resolve_for(true);
+            if latest.generation != generation
+                || current.scope != p.scope
+                || current.deny
+                || current.mandatory
+                || current.endpoint != p.endpoint
+            {
+                return Err(HarnessError::new(
+                    "telemetry settings changed during consent; retry",
+                ));
+            }
+            latest.mode = s.mode;
+            latest.organization_url = s.organization_url;
+            s = latest;
+            if s.mode != "send" {
+                s.organization_url = None;
+            }
+            s.extended_consent = s.mode == "send";
+            s.surface_consent = s.extended_consent;
+            s.reset_upload(true);
+            s.generation = util::random_hex(16)?;
+            save(&file, &s)?;
+            crate::commands::say(&format!("Telemetry: {}", s.mode));
+            return Ok(0);
         }
         _ => return Err(HarnessError::new("unknown telemetry operation")),
     }
     s.generation = util::random_hex(16)?;
     save(&file, &s)?;
     crate::commands::say(&format!("Telemetry: {}", s.mode));
+    Ok(0)
+}
+/// Explicit, source-attested observations only. Never infer outcomes from command exits.
+pub(crate) fn outcome(kind: &str) -> util::Result<i32> {
+    let key = format!("outcome_{kind}");
+    if !valid("metrics", &key) {
+        return Err(HarnessError::new(
+            "unknown outcome; use a registered milestone or effort band",
+        ));
+    }
+    capture("mission", &[(&key, 1)])?;
     Ok(0)
 }
 pub(crate) fn valid(group: &str, item: &str) -> bool {
@@ -273,13 +438,19 @@ impl State {
                 .as_i64()
                 .is_some_and(|d| d <= day && day.saturating_sub(d) <= 7)
         });
+        self.close_batch(day, send)?;
+        self.day = day;
+        self.angle = (draw()? % 3) as usize;
+        Ok(())
+    }
+    fn close_batch(&mut self, day: i64, send: bool) -> util::Result<()> {
         if send
-            && self.day < day
+            && self.day <= day
             && day.saturating_sub(self.day) <= 7
             && !self.daily.is_empty()
             && draw()? < self.rate
         {
-            let mut rows = Vec::new();
+            let mut groups = BTreeMap::<_, Vec<_>>::new();
             for (idx, counts) in [&self.daily, &self.detail].iter().enumerate() {
                 if idx == 1 && draw()? >= self.detail_rate {
                     break;
@@ -292,24 +463,74 @@ impl State {
                     {
                         continue;
                     }
-                    rows.push(json!({"feature":fields[0],"metric":fields[1],"dimension":fields[2],"value":fields[3],"count":(*n).min(1000000)}));
+                    let group = (fields[0], fields[2], fields[3]);
+                    groups.entry(group).or_default().push(json!({"feature":fields[0],"metric":fields[1],"dimension":fields[2],"value":fields[3],"count":(*n).min(1000000)}));
                 }
             }
-            for chunk in rows.chunks(256) {
-                self.pending.push(json!({"day":self.day,"body":{"schema":1,"rate":self.rate,"detail_rate":self.detail_rate,"batch":util::random_hex(16)?,"rows":chunk}}))
+            // Keep each feature's counters together. A retry or a 256-row
+            // split must not separate a numerator from its denominator.
+            let mut batch = Vec::new();
+            let mut pending = Vec::new();
+            for rows in groups.into_values() {
+                if rows.len() > 256 {
+                    return Err(HarnessError::new("telemetry group exceeds row limit"));
+                }
+                if batch.len() + rows.len() > 256 {
+                    pending.push(std::mem::take(&mut batch));
+                }
+                batch.extend(rows);
+            }
+            if !batch.is_empty() {
+                pending.push(batch);
+            }
+            for chunk in pending {
+                let mut body = json!({"schema":2,"day":self.day,"rate":self.rate,"detail_rate":self.detail_rate,"batch":util::random_hex(16)?,"rows":chunk});
+                if self.mode == "send" && !self.extended_consent {
+                    body["schema"] = json!(1);
+                    body.as_object_mut().unwrap().remove("day");
+                }
+                self.pending.push(json!({"day":self.day,"body":body}));
             }
         }
         self.daily.clear();
         self.detail.clear();
-        self.day = day;
-        self.angle = (draw()? % 3) as usize;
         Ok(())
     }
     fn count(&mut self, f: &str, m: &str, n: u64, send: bool) {
         add(&mut self.totals, format!("{f}/{m}"), n);
+        if send
+            && self.mode == "send"
+            && !self.surface_consent
+            && (f.starts_with("ui_") || m.starts_with("outcome_"))
+        {
+            return;
+        }
+        // Existing voluntary agreements cover the original v1 categories only.
+        if send
+            && self.mode == "send"
+            && !self.extended_consent
+            && (f.starts_with("op_")
+                || matches!(f, "mission" | "quality")
+                || matches!(m, "request_ok" | "request_error"))
+        {
+            return;
+        }
+        let m = if send
+            && self.mode == "send"
+            && !self.extended_consent
+            && matches!(m, "lookup_le_1ms" | "lookup_le_5ms")
+        {
+            "lookup_le_10ms"
+        } else {
+            m
+        };
         if send {
             add(&mut self.daily, format!("{f}/{m}/all/all"), n);
-            if self.detail_rate > 0 {
+            if self.detail_rate > 0
+                && !f.starts_with("op_")
+                && !f.starts_with("ui_")
+                && !matches!(f, "mission" | "quality")
+            {
                 let (d, v) = dimension(self.angle);
                 add(&mut self.detail, format!("{f}/{m}/{d}/{v}"), n)
             }
@@ -348,9 +569,24 @@ impl State {
         }
     }
 }
-pub fn record(feature: &str, metric: &str, count: u64) {
-    let _ = capture(feature, &[(metric, count)]);
+pub fn record(feature: &str, metric: &'static str, count: u64) {
+    if feature == "followup" {
+        // Bind and delivery events on the stream must use its sole writer.
+        // A second writer here used to race the preceding request's flush.
+        lookup([(metric, count), ("attempts", 0), ("failure", 0)]);
+    } else {
+        let _ = capture(feature, &[(metric, count)]);
+    }
 }
+pub(crate) fn enabled() -> bool {
+    let p = resolve();
+    !p.deny && load(&path(&p)).is_ok_and(|s| s.mode == "local" || active(&p, &s))
+}
+
+fn operation(path: &str) -> String {
+    format!("op_{}", path.replace([' ', '-'], "_"))
+}
+
 pub fn completed(path: &str, code: i32, elapsed: Duration) {
     let f = path.split_whitespace().next().unwrap_or("");
     let bucket = match elapsed.as_millis() {
@@ -363,16 +599,53 @@ pub fn completed(path: &str, code: i32, elapsed: Duration) {
         5001..=10000 => "latency_le_10000",
         _ => "latency_gt_10000",
     };
-    let _ = capture(
-        f,
-        &[
-            ("attempts", 1),
-            (if code == 0 { "success" } else { "failure" }, 1),
-            (bucket, 1),
-        ],
-    );
+    let command = [
+        ("attempts", 1),
+        (if code == 0 { "success" } else { "failure" }, 1),
+        (bucket, 1),
+    ];
+    if let Some((metrics, ok)) = FINISHED_LOOKUP
+        .take()
+        .filter(|_| path == "followup request")
+    {
+        let combined = [
+            command[0],
+            command[1],
+            command[2],
+            metrics[0],
+            metrics[1],
+            metrics[2],
+            (if ok { "request_ok" } else { "request_error" }, 1),
+        ];
+        let _ = capture_checked(f, &combined, None, Some(path));
+    } else {
+        let _ = capture_checked(f, &command, None, Some(path));
+    }
 }
-type Lookup = [(&'static str, u64); 3];
+
+// A one-shot lookup returns directly to CLI completion on the same thread.
+// Keep only fixed counts until then. One policy check, lock and atomic replace
+// cover the entire read, including failed requests, with no extra sender.
+thread_local! {
+    static FINISHED_LOOKUP: std::cell::Cell<Option<(Lookup, bool)>> = const { std::cell::Cell::new(None) };
+}
+pub(crate) fn finish_lookup(metrics: Lookup, ok: bool) {
+    FINISHED_LOOKUP.set(Some((metrics, ok)));
+}
+
+// Bounded stream diagnostics live only for this consent generation.
+thread_local! {
+ static QUEUE_LOST:std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+ static LOCK_LOST:std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+pub(crate) fn request_result(ok: bool) {
+    lookup([
+        (if ok { "request_ok" } else { "request_error" }, 1),
+        ("attempts", 0),
+        ("failure", 0),
+    ]);
+}
+pub(crate) type Lookup = [(&'static str, u64); 3];
 type Sender = std::sync::mpsc::SyncSender<Lookup>;
 thread_local! {
     // Outer None means a one-shot command. Inner None means no consent.
@@ -385,7 +658,9 @@ pub(crate) fn lookup(metrics: Lookup) {
             let _ = capture("followup", &metrics);
         }
         Some(Some(tx)) => {
-            let _ = tx.try_send(metrics);
+            if tx.try_send(metrics).is_err() {
+                QUEUE_LOST.with(|n| n.set(n.get().saturating_add(1)));
+            }
         }
         Some(None) => {}
     });
@@ -399,11 +674,14 @@ pub(crate) fn with_stream<T>(run: impl FnOnce() -> T) -> T {
         .flatten()
         .filter(|s| s.mode == "local" || active(&p, s));
     let mut thread = None;
+    let consent = initial.as_ref().map(|s| (p.clone(), s.generation.clone()));
+    QUEUE_LOST.with(|n| n.set(0));
     let sender = initial.and_then(|s| {
         let (tx, rx) = std::sync::mpsc::sync_channel::<Lookup>(512);
         thread = std::thread::Builder::new()
             .name("lookup-counts".into())
             .spawn(move || {
+                let mut lost = 0;
                 while let Ok(first) = rx.recv() {
                     let mut totals = BTreeMap::new();
                     let until = std::time::Instant::now() + Duration::from_millis(25);
@@ -422,8 +700,10 @@ pub(crate) fn with_stream<T>(run: impl FnOnce() -> T) -> T {
                         }
                     }
                     let metrics: Vec<_> = totals.into_iter().collect();
-                    let _ = capture_checked("followup", &metrics, Some((&p, &s.generation)));
+                    let _ = capture_checked("followup", &metrics, Some((&p, &s.generation)), None);
+                    lost += LOCK_LOST.with(|n| n.replace(0));
                 }
+                lost
             })
             .ok();
         thread.as_ref().map(|_| tx)
@@ -432,19 +712,29 @@ pub(crate) fn with_stream<T>(run: impl FnOnce() -> T) -> T {
     let result = run();
     STREAM.with(|slot| slot.replace(None));
     if let Some(handle) = thread {
-        let _ = handle.join();
+        let lost = handle.join().unwrap_or(0);
+        let queue = QUEUE_LOST.with(|n| n.replace(0));
+        if let Some((policy, generation)) = consent.filter(|_| lost + queue > 0) {
+            let _ = capture_checked(
+                "quality",
+                &[("queue_drop", queue), ("lock_drop", lost)],
+                Some((&policy, &generation)),
+                None,
+            );
+        }
     }
     result
 }
 
 pub(crate) fn capture(f: &str, metrics: &[(&str, u64)]) -> util::Result<()> {
-    capture_checked(f, metrics, None)
+    capture_checked(f, metrics, None, None)
 }
 
 fn capture_checked(
     f: &str,
     metrics: &[(&str, u64)],
     expected: Option<(&Policy, &str)>,
+    command: Option<&str>,
 ) -> util::Result<()> {
     let p = resolve();
     let file = path(&p);
@@ -454,25 +744,38 @@ fn capture_checked(
     if !valid("features", f) {
         return Ok(());
     }
-    let transition = f == "followup"
+    let receipt = f == "followup"
         && metrics.iter().any(|(m, _)| {
             matches!(
                 *m,
-                "queued"
-                    | "accepted"
+                "accepted"
                     | "shown"
+                    | "receipt_retry"
+                    | "offline"
                     | "merged"
                     | "denied"
-                    | "offline"
-                    | "receipt_retry"
                     | "verify_retry"
             )
         });
-    let Some(lock) = util::locked_within(
-        &file,
-        Duration::from_millis(if transition { 200 } else { 10 }),
-    )?
-    else {
+    let binding = f == "followup"
+        && metrics
+            .iter()
+            .any(|(m, _)| matches!(*m, "bind_ok" | "bind_error" | "queued"));
+    // Workbench clicks fire a separate receipt without waiting for it. Board
+    // reloads can hold this same lock during navigation. Plugin hooks, however,
+    // await their receipt and need the shorter foreground bound.
+    let background_ui = f.starts_with("ui_desktop_") || f.starts_with("ui_orca_");
+    let budget = if expected.is_some() || receipt || background_ui {
+        2000
+    } else if binding || f == "mission" || f.starts_with("ui_plugin_") {
+        200
+    } else {
+        10
+    };
+    let Some(lock) = util::locked_within(&file, Duration::from_millis(budget))? else {
+        if expected.is_some() {
+            LOCK_LOST.with(|n| n.set(n.get().saturating_add(1)));
+        }
         return Ok(());
     };
     let mut s = load(&file)?;
@@ -492,7 +795,19 @@ fn capture_checked(
     let t = now();
     s.rotate(t / 86400, send, p.initial_rate)?;
     s.mature(send);
-    s.use_feature(f);
+    if !f.starts_with("ui_") && !matches!(f, "mission" | "quality") {
+        s.use_feature(f);
+    }
+    if let Some(path) = command {
+        let op = operation(path);
+        if valid("features", &op) {
+            for &(m, n) in metrics {
+                if matches!(m, "attempts" | "success" | "failure") {
+                    s.count(&op, m, n, send);
+                }
+            }
+        }
+    }
     for &(m, n) in metrics {
         if n > 0 && valid("metrics", m) {
             s.count(f, m, n, send)
@@ -529,13 +844,41 @@ fn ack(v: &Value) -> Option<(u64, u64)> {
     (v.as_object()?.len() == 2 && (1..=10000).contains(&r) && d <= 10000).then_some((r, d))
 }
 
-fn flush(p: &Policy) -> util::Result<i32> {
+fn check_profile(
+    org: &str,
+    profile: &telemetry_org::Profile,
+    pinned: Option<&str>,
+) -> util::Result<()> {
+    if !profile.valid()
+        || profile.org != org
+        || !profile.aggregate_only
+        || profile.initial_rate != 10000
+        || pinned.is_some_and(|url| profile.endpoint != url)
+    {
+        return Err(HarnessError::new(
+            "organization route changed or unsupported; review telemetry enable",
+        ));
+    }
+    Ok(())
+}
+fn flush(p: &Policy, include_today: bool) -> util::Result<i32> {
     let file = path(p);
-    let Some(url) = endpoint(p) else { return Ok(0) };
+
     if !file.exists() {
         return Ok(0);
     }
     let _sender = util::locked(&file.with_extension("send"), Duration::from_millis(5))?;
+    let verified = if let Some(org) = organization(p) {
+        let snapshot = load(&file)?;
+        if !active(p, &snapshot) || snapshot.retry > now() {
+            return Ok(0);
+        }
+        let profile = telemetry_org::fetch(org).map_err(HarnessError::new)?;
+        check_profile(org, &profile, snapshot.organization_url.as_deref())?;
+        Some(profile)
+    } else {
+        None
+    };
     let lock = util::locked(&file, Duration::from_millis(50))?;
     let mut s = load(&file)?;
     if !active(p, &s) {
@@ -547,21 +890,37 @@ fn flush(p: &Policy) -> util::Result<i32> {
         save(&file, &s)?;
         return Ok(0);
     }
+    if include_today && s.pending.is_empty() && s.rate == 10000 {
+        s.close_batch(t / 86400, true)?;
+    }
     let Some(b) = s.pending.first().cloned() else {
+        if include_today {
+            crate::commands::say("No eligible batch. Check sampling and today's counters.");
+        }
         save(&file, &s)?;
         return Ok(0);
     };
     // Persist rotation and the batch key before manual as well as automatic delivery.
     save(&file, &s)?;
     let body = b["body"].to_string();
-    if !crate::telemetry_wire::valid_batch(&b["body"]) || body.len() > 65536 {
+    if !crate::telemetry_wire::valid_batch(&b["body"], t / 86400) || body.len() > 65536 {
         return Err(HarnessError::new("invalid or oversized telemetry batch"));
     }
     if resolve().scope != p.scope {
         return Ok(0);
     }
     // Keep the managed write-only token out of argv, process environments and previews.
-    let config = curl_input(p.ingest_key.as_deref(), &body);
+    let Some(url) = destination(p, &s) else {
+        return Ok(0);
+    };
+    if verified.as_ref().is_some_and(|v| v.endpoint != url) {
+        return Ok(0);
+    }
+    let key = verified
+        .as_ref()
+        .map(|v| v.ingest_key.as_str())
+        .or(p.ingest_key.as_deref());
+    let config = curl_input(key, &body);
     let mut child = Command::new("/usr/bin/curl")
         .env_clear()
         .args([
@@ -608,6 +967,9 @@ fn flush(p: &Policy) -> util::Result<i32> {
             s.retry = 0;
             s.scheduled_until = 0;
             save(&file, &s)?;
+            if include_today {
+                crate::commands::say("Organization batch acknowledged.");
+            }
             return Ok(0);
         }
     }
@@ -649,6 +1011,41 @@ mod tests {
         );
     }
     #[test]
+    fn original_consent_does_not_expand_on_upgrade() {
+        let mut s = State {
+            mode: "send".into(),
+            ..Default::default()
+        };
+        s.rotate(100, true, 10000).unwrap();
+        for (f, m) in [
+            ("op_task_list", "attempts"),
+            ("mission", "task_created"),
+            ("quality", "queue_drop"),
+            ("mcp", "request_ok"),
+            ("followup", "lookup_le_1ms"),
+        ] {
+            s.count(f, m, 1, true)
+        }
+        assert_eq!(s.daily.len(), 1);
+        assert_eq!(s.daily["followup/lookup_le_10ms/all/all"], 1);
+        s.rotate(101, true, 10000).unwrap();
+        assert_eq!(s.pending[0]["body"]["schema"], 1);
+        assert!(s.pending[0]["body"].get("day").is_none());
+        s.extended_consent = true;
+        s.detail_rate = 10000;
+        s.count("ui_desktop_section", "attempts", 1, true);
+        s.count("mission", "outcome_sale", 1, true);
+        assert!(s.daily.is_empty());
+        s.surface_consent = true;
+        s.count("ui_desktop_section", "attempts", 1, true);
+        s.count("mission", "outcome_sale", 1, true);
+        assert_eq!(s.daily["mission/outcome_sale/all/all"], 1);
+        assert_eq!(s.daily["ui_desktop_section/attempts/all/all"], 1);
+        s.count("op_task_list", "attempts", 1, true);
+        assert!(s.detail.is_empty());
+        assert_eq!(s.daily["op_task_list/attempts/all/all"], 1);
+    }
+    #[test]
     fn coverage() {
         for line in crate::cli::command_line_text().lines() {
             let f = line.split_whitespace().next().unwrap();
@@ -659,6 +1056,51 @@ mod tests {
         }
         assert!(!valid("features", "/home/private"));
         assert!(!valid("metrics", "prompt"));
+    }
+    #[test]
+    fn same_day_delivery_preserves_totals_without_replaying_counts() {
+        let mut s = State::default();
+        s.rotate(100, true, 10000).unwrap();
+        s.count("followup", "l1_hit", 2, true);
+        s.close_batch(100, true).unwrap();
+        assert_eq!(s.pending.len(), 1);
+        assert_eq!(s.pending[0]["body"]["rows"][0]["count"], 2);
+        assert!(s.daily.is_empty());
+        s.count("followup", "l1_hit", 1, true);
+        s.rotate(101, true, 10000).unwrap();
+        assert_eq!(s.pending.len(), 2);
+        assert_eq!(s.pending[1]["body"]["rows"][0]["count"], 1);
+        assert_eq!(s.totals["followup/l1_hit"], 3);
+    }
+    #[test]
+    fn split_preserves_feature_groups_and_observation_day() {
+        let mut s = State::default();
+        s.rotate(100, true, 10000).unwrap();
+        let registry: Value =
+            serde_json::from_str(include_str!("../../telemetry/registry.json")).unwrap();
+        for f in registry["features"].as_array().unwrap().iter().take(90) {
+            let f = f.as_str().unwrap();
+            for metric in ["attempts", "success", "latency_le_100"] {
+                s.count(f, metric, 1, true);
+            }
+        }
+        s.rotate(101, true, 10000).unwrap();
+        assert_eq!(s.pending.len(), 2);
+        let mut counts = BTreeMap::new();
+        for queued in &s.pending {
+            let body = &queued["body"];
+            assert!(crate::telemetry_wire::valid_batch(body, 101));
+            assert_eq!(body["day"], 100);
+            let mut chunk = BTreeMap::new();
+            for row in body["rows"].as_array().unwrap() {
+                *chunk.entry(row["feature"].as_str().unwrap()).or_insert(0) += 1;
+            }
+            for (feature, n) in chunk {
+                assert_eq!(n, 3);
+                assert!(counts.insert(feature, n).is_none());
+            }
+        }
+        assert_eq!(counts.len(), 90);
     }
     #[test]
     fn rotate_and_revoke() {
@@ -672,7 +1114,12 @@ mod tests {
         s.count("followup", "shown", 2, true);
         s.rotate(101, true, 1000).unwrap();
         assert_eq!(s.pending.len(), 1);
-        assert!(crate::telemetry_wire::valid_batch(&s.pending[0]["body"]));
+        assert!(crate::telemetry_wire::valid_batch(
+            &s.pending[0]["body"],
+            101
+        ));
+        assert_eq!(s.pending[0]["body"]["schema"], 2);
+        assert_eq!(s.pending[0]["body"]["day"], 100);
         let original = s.pending.clone();
         s.rotate(101, true, 1000).unwrap();
         assert_eq!(s.pending, original);

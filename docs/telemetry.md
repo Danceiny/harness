@@ -23,3 +23,37 @@ The network recipient may see IP addresses. Aggregation alone does not guarantee
 ## Streaming lookups
 
 The stream checks consent at startup. Restart it after changing telemetry settings to resume counting. Lookups enqueue only fixed counters without waiting for disk. A background writer combines up to 128 samples or 25 ms of work, checks policy and consent again and drains on EOF. Preview may briefly lag. A full queue (512 samples), lock contention or abrupt termination can lose counts. A change of consent invalidates queued samples.
+
+## Organization telemetry
+
+In a GitHub organization checkout, run `harness telemetry enable` from your own terminal. Type `team` to check membership with GitHub CLI. Review the displayed destination and type `send` to join. The first interactive overview also offers this choice. Enter declines. No device administrator or Cloudflare client is required. Your login must have active membership and read access to the private configuration.
+
+In that checkout use `harness telemetry status` to check the organization, destination and last acknowledged batch. `harness telemetry disable` drops queued uploads for this organization and keeps local statistics. `harness telemetry off` also clears that scope's counters. Restart running streams after changes. Organization consent lasts until withdrawn. The first and rolling 30-day reports do not set an end date. Existing data retention still applies.
+
+Only a single plain github.com origin is recognized. The owner is a hint, not proof of membership. Ambiguous remotes and unsupported checkout layouts do not activate organization uploads. Other organizations need separate consent. Managed rules take precedence. A sender checks active membership and private repository access again before each upload. A changed endpoint requires renewed consent. GitHub can observe the configuration requests. No GitHub identity goes in the aggregate payload.
+
+Use the organization’s existing private .github-private repository. Only members allowed to read all its content should receive access. Restrict write access to trusted maintainers because they can replace release assets. Clients through v0.2.25 require the legacy private harness-organization repository. New clients also check that legacy location if GitHub CLI cannot retrieve the primary repository metadata. An invalid response, a public repository or a missing release in a visible primary repository stops enrollment and upload. Keep both destinations identical during migration. Revoke access in both locations when offboarding. Publish a private release tagged harness-telemetry with an asset named telemetry.json. Set org to the lowercase organization login, endpoint to the private receiver HTTPS URL ending in /v1/aggregates, ingest_key to the 64 hexadecimal character write-only key, initial_rate to 10000 and aggregate_only to true. Never include an administrator credential. Members can read and copy the shared write key. Rotate it when membership changes. A submission does not prove who sent it. See [receiver configuration](../telemetry/README.md).
+
+Before joining, run `harness telemetry check` in your own terminal to check GitHub access and review the destination without submitting statistics. Use `harness telemetry organizations` to list saved organization settings offline, or `harness telemetry disconnect` from any directory to stop all voluntary team uploads and discard their queued reports. Local counts remain. Mandatory device policies are unchanged.
+
+Enrolled organizations can send eligible aggregates immediately with `harness telemetry send-now`. Pending batches take priority. Early delivery of today’s counters requires full core sampling, preserves local totals and respects retry delays.
+
+## Extended counters and review
+
+Voluntary upgrades retain their sharing scope. Upgrade the collector first, then use `harness telemetry enable` in the workspace to opt in again. Check extended_sharing in `harness telemetry status`. Local mode shows the expanded counters. Managed deployments must update internal notice before rollout. Withdrawal clears outgoing batches. Historical local counts are never backfilled. Small team aggregates may reveal work patterns.
+
+Operations use fixed names without arguments. Extended counts include UTC observation day, request outcomes, approvals, handoff checks, joint task scores, decision counts and coarse token bands for explicit task usage reports. No extra transcript reads are required. Decision and nudge counts cannot measure actual hours. Token bands count reports and cannot reconstruct a bill. Legacy batches use receipt dates. New batches allow seven days of late delivery.
+
+Check missing data, delays and sampling before comparing completed weeks and months. Process exits, request results, visible answers and qualified deliveries have separate meanings. Queue loss counts messages and lock loss counts batches. Abrupt exits and failed final writes can hide loss. Never rank individuals. Operation and feature views overlap.
+
+### Surface actions and declared outcomes
+
+Desktop, Orca and plugin actions count separately from their underlying CLI operations. A successful action describes its handler, not completed development work. The private operations view excludes low samples. After an upgrade, existing voluntary destinations do not receive new UI or declared outcome counts until renewed consent. Inspect `surface_sharing` with `harness telemetry status`. Managed policy and device prohibitions apply.
+
+A person or authorized local integration may record one observed event with `harness telemetry outcome --kind trial`. Use only the fixed values below. No customer IDs, transaction amounts, project labels, durations or free text are accepted as values. As with other counters, recording is best effort and inactive when telemetry is off. The source must check evidence and deduplicate before reporting. Do not retry an ambiguous submission.
+
+- Record each observed milestone once with `idea`, `delivered`, `trial`, `sale` or `feedback_applied`. They are independent event counts and cannot establish customer conversion.
+- Record explicit reactions with `helpful` or `unhelpful`. Seven days after delivery report exactly one of `stable_7d` or `rework_7d` if the full period is known. Missing feedback and unobserved days are unknown.
+- Record measured human effort per delivery in whole minutes using `human_0m`, `human_1_15m`, `human_16_60m` or `human_gt_60m`. Missing effort is never zero.
+
+Autonomy indicators use scored closures from clients that support the indicator. The numerator requires all four delivery checks and either no nudges or no decisions, measured separately. Necessary approvals remain part of proper delivery.

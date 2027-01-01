@@ -5,6 +5,71 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- **清理测试留下的文件时，不会再删到还在跑的那一次，也不用任何人等。** <!-- test gate-leaves-nothing-behind -->
+  `scripts/rust-test.sh` 会删除被强制杀掉的运行留下的目录，并用 `ps` 判断那次运行是否已经结束。但在 Mac 的沙箱里 `ps` 启动不了，换了时区或语言，
+  `ps` 给出的启动时间又不一样：这时还在跑的那一次会被当成已经结束，目录连同测试文件一起被删。现在 `ps` 必须同时查得到发问的这次运行；
+  同一进程号上跑的还是这个脚本，就算那次运行还在。说不准的时候，或者测试启动的东西还在命令行里写着这个目录，就等两天没有新内容再删。
+  删除改在后台进行，先删大文件。以前下一次运行要等它删完，占着槽位，也算进自己的时限；被中断的运行只有几秒可以删，而安全软件逐个检查文件的
+  Mac 忙起来时，一秒有时只删得了八个。别的用户的运行留下的不删，没写明是谁的也不删。
+- **别的会话派的活，不再算成你说的话。** <!-- cli fix given-is-not-said -->
+  在 Claude 桌面应用里由一个会话开另一个会话，或由 Orca 派活时，任务说明就写在人打字的位置。`harness session distill` 把它当成你的话发给模型，提议就可能引用它来说明你想要什么；`harness govern` 也把它算进你提的要求。现在两者都看这一轮由谁发起，以及这类说明固定的开头。这些会话仍在 `harness session list` 里，标题不变；只有程序说过话的会话不再送给模型读。工具没有标明是谁写的，仍算你的（[发出去什么](docs/sessions.zh-CN.md#提炼出值得记住的)）。以前留下的提议标注不变：保留之前先看引文是谁说的。在 `harness govern` 里，含有这类任务说明的会话会再待审一次：你决定过的不会再问，还没决定的等这次审完再列出来。
+- **Qoder 干活时你打的字，算你说的。** <!-- cli fix typed-while-qoder-works -->
+  以前它们没有进摘录，整理历史要求时也看不到。有这种话的会话会再待审一次。
+
+## [0.2.26] - 2027-01-01
+- 单列桌面工作台动作结果，区分界面与命令执行。 <!-- cli feature desktop-observations -->
+- 统计 Orca 面板与工作台操作，不携带工作内容。 <!-- cli feature orca-observations -->
+- 区分插件面板打开、刷新和草稿操作。 <!-- cli feature plugin-panel-observations -->
+- 按固定动作区分集成工具调用结果。 <!-- cli feature plugin-mcp-observations -->
+- 按同一批评分统计无需催促、无需决策的合格交付。 <!-- cli feature autonomous-closure -->
+- 按枚举填报想法、交付、试用、成交和反馈落实，不接收客户数据。 <!-- cli feature reported-milestones -->
+- 人工用时可按四档填报，独立于决策次数。 <!-- cli feature measured-attention -->
+- 区分七日返工、明确稳定和缺少回访。 <!-- cli feature seven-day-observations -->
+- 以主动反馈为分母统计帮助度。 <!-- cli feature feedback-observations -->
+- 授权等待期间释放写锁，并保留并发撤回。 <!-- cli fix consent-writer-lock -->
+- 将单次缓存查询、请求结果和命令计数合为一次写入。 <!-- cli fix lookup-write-coalescing -->
+- 优先从组织私有 GitHub 配置仓库读取设置，兼容旧版。 <!-- cli feature private-org-settings -->
+
+## [0.2.25] - 2027-01-01
+- 按选中项目提交整理批次，重复请求只执行一次，也可显式选择所有已授权项目。
+- 优先执行用户任务，剩余容量用于空闲整理，也可改用定时或手动模式。
+- 将模型授权绑定到指定助手，允许项目覆盖，本地扫描不授予模型访问权。
+- 派发前预留每日用量，验证另设上限。
+- 异常恢复时保留进度，结果未知的调用不自动重发。
+- 单独记录实际引用，区分召回与展示。
+- 对有引用和可比价格的样本扣除治理成本，估算净收益。
+- 按项目、成果类型和脱敏原文长度独立抽样。
+- 对照原文和摘要中的要求，不执行原任务。
+- 明确遗漏时停用问题成果，疑似问题追加验证。
+- 重新整理已停用的成果，修订版通过验证后才允许复用。
+- 提交后显示批次进度和完成数，单列跳过及待核对条目。
+- 逐条对照压缩结果和对应版本原文。
+- 暂停、恢复、取消或强停指定批次，不影响其他项目。
+- 查看模型消耗、复用和预计节省的长期趋势。
+- 发起专项验证并查看质量判定。
+- 在工作台配置调度策略继承和项目预算覆盖。
+
+## [0.2.24] - 2027-01-01
+- 区分各项命令操作、自更新动作和钩子事件，不记录参数。 <!-- cli feature operation-counters -->
+- 单独统计每条追问请求和 MCP 工具调用的结果，避免用进程退出码代替请求结果。 <!-- cli fix stream-request-outcomes -->
+- 区分缓存不存在与读取出错，增加 1 毫秒和 5 毫秒耗时桶。 <!-- cli fix lookup-read-errors -->
+- 在任务关闭时统计四项经济学检查联合通过情况，单列评分缺失。 <!-- cli feature closure-outcomes -->
+- 按区间汇总主动查询的任务 Token 用量，缺失用量单列。 <!-- cli feature usage-bands -->
+- 补投保留原始 UTC 日期，分批时保持同组分子分母完整。自托管请先升级接收端。 <!-- cli fix observed-day -->
+- 追问流正常退出时统计队列丢弃和写锁超时。 <!-- cli feature stream-loss -->
+- 保留升级前的自愿上报范围。用户可重新授权分享扩展汇总。 <!-- cli feature scoped-outcomes -->
+- 识别大型 Git 配置中的组织来源，仍拒绝不明确的来源。 <!-- cli fix large-organization-config -->
+- 已授权的组织可用 `harness telemetry send-now` 立即发送符合条件的汇总。 <!-- cli feature organization-send-now -->
+- 手动运行 `harness self update` 时，安装器复制的源码构建可升级到经校验的新版正式包。后台检查不会替换源码构建，回滚会恢复来源标记。 <!-- cli fix source-explicit-update -->
+- 使用 `harness gc --tasks` 审核目录失联的任务，确认分组并按原 ID 查询验收依据。 <!-- cli feature task-gc-archive -->
+
+## [0.2.23] - 2026-12-31
+- 离线查看本机保存的各组织设置。 <!-- cli feature organization-list -->
+- 删除项目目录后仍可一次停止所有自愿团队上报。 <!-- cli feature organization-disconnect -->
+- 加入前可验证私有团队配置，不发送统计。 <!-- cli feature organization-check -->
+- 成员可在终端自愿加入组织统计，无需设备管理。 <!-- cli feature organization-consent -->
+- 不同 GitHub 组织分别保存授权、队列和计数。 <!-- cli feature organization-isolation -->
+- 每批团队数据发送前复核成员资格和已确认的接收地址。 <!-- cli feature organization-revalidation -->
 - **被杀掉的 Rust 测试不会再把临时目录一直留到下次没人管。** <!-- cli fix rust-test-orphan-dirs -->
   `scripts/rust-test.sh` 在临时目录里记下这次运行的 pid、启动时间和检出路径。下一次运行只删除所有者已经不在、并且没有进程再点名的目录。没有这份记录的目录不动。`kill -9` 仍然跳过退出陷阱；留下的目录由下一次运行收回，不再一直留到有人手动删除。
 - **门禁随它的那次运行一起停下。** <!-- cli fix gate-stops-with-its-run -->
@@ -2042,7 +2107,10 @@
 - **集成。** Claude Code（hook、skill、插件）、Codex CLI、ZCode、Qoder、MiniMax Code、dsh 及任何读取 `AGENTS.md` 的工具；通往 LoopX 和 OpenViking 的桥；与 Orca 和 CC Switch 共存；Key 渠道。
 - **一条命令安装与卸载**（`install.sh`），以及 `harness doctor`。
 
-[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.22...HEAD
+[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.25...HEAD
+[0.2.25]: https://github.com/Danceiny/harness/compare/v0.2.24...v0.2.25
+[0.2.24]: https://github.com/Danceiny/harness/compare/v0.2.23...v0.2.24
+[0.2.23]: https://github.com/Danceiny/harness/compare/v0.2.22...v0.2.23
 [0.2.22]: https://github.com/Danceiny/harness/compare/v0.2.21...v0.2.22
 [0.2.21]: https://github.com/Danceiny/harness/compare/v0.2.20...v0.2.21
 [0.2.20]: https://github.com/Danceiny/harness/compare/v0.2.19...v0.2.20

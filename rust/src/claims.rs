@@ -366,16 +366,20 @@ pub(crate) fn correction_gaps(message: &str, task: &Task) -> Vec<String> {
         return Vec::new();
     }
     let project = Project::new(Path::new(&task.root));
-    let messages = crate::inbox::messages(&project);
+    let messages = crate::inbox::logged(&project);
     let required: Vec<_> = task
         .dod
         .iter()
         .filter(|item| {
             crate::correction::origin(item)
-                .is_some_and(|id| !crate::correction::withdrawn(&messages, &task.id, id))
+                .is_some_and(|id| crate::correction::holds(&messages, &task.id, id))
         })
         .collect();
-    if required.is_empty() && crate::correction::reminder(&messages, &task.id).is_none() {
+    let said: Vec<_> = messages
+        .into_iter()
+        .filter_map(crate::inbox::of_human)
+        .collect();
+    if required.is_empty() && crate::correction::reminder(&said, &task.id).is_none() {
         return Vec::new();
     }
     let mut gaps = Vec::new();
@@ -2254,6 +2258,60 @@ mod tests {
                 .unwrap();
         crate::inbox::triage(&w.project, &withdrawal.id, "decision", &w.task.id, "").unwrap();
         assert!(tasks::dod_remove(&mut w.task, &item.id, "withdrawn").is_ok());
+    }
+
+    /// A correction taken from a report, when a report was still filed as the human's. On its own it asks for nothing.
+    /// A check that was bound to it stands until the human withdraws it, or until the report is put aside.
+    #[test]
+    fn a_correction_taken_from_a_report_holds_until_it_is_put_aside() {
+        let mut w = world("correction-report-");
+        for withdraw in [true, false] {
+            let report = "<agent-message from=\"a0c3\">\nIt overwrote the rows.\n</agent-message>";
+            let id = crate::inbox::file_as_before(&w.project, report, "s");
+            crate::inbox::triage_as_before(&id, "feedback", &w.task.id, "task", "Preserve rows");
+            assert!(correction_gaps("Tests pass.", &w.task).is_empty());
+
+            let item =
+                tasks::dod_add_on(&mut w.task, "Rows stay", "test -d .", &[], &[], "").unwrap();
+            let bound = w.task.dod.iter_mut().find(|one| one.id == item.id).unwrap();
+            bound
+                .rest
+                .insert("correction_from".into(), id.clone().into());
+            tasks::save(&mut w.task).unwrap();
+            assert!(!correction_gaps("Tests pass.", &w.task).is_empty());
+            assert!(tasks::dod_remove(&mut w.task, &item.id, "not theirs").is_err());
+
+            if withdraw {
+                let word = crate::inbox::add(&w.project, &format!("withdraw {id}"), "s", "claude")
+                    .unwrap()
+                    .unwrap();
+                crate::inbox::triage(&w.project, &word.id, "decision", &w.task.id, "").unwrap();
+            } else {
+                crate::inbox::triage(&w.project, &id, "other", "", "a subagent's report").unwrap();
+            }
+            assert!(correction_gaps("Tests pass.", &w.task).is_empty());
+            assert!(tasks::dod_remove(&mut w.task, &item.id, "nobody's").is_ok());
+        }
+    }
+
+    /// An old record can hold the human's words beside a report. Only theirs can be quoted from it.
+    #[test]
+    fn a_quote_from_a_report_is_not_the_humans_word() {
+        let world = world("attestation-report-");
+        let id = crate::inbox::file_as_before(
+            &world.project,
+            "<agent-message from=\"a0c3\">\nEvery request was under it.\n</agent-message>\n\n\
+The limit looks right to me.",
+            "S1",
+        );
+        let rests = |quote: &str| {
+            attestation(&id, quote, "the limit holds", &world.task, &world.project)
+                .map_err(|error| error.message)
+        };
+        let refused = rests("Every request was under it").unwrap_err();
+        assert!(refused.contains("is in none of what is cited"), "{refused}");
+        let kept = rests("The limit looks right to me").unwrap();
+        assert!(!kept.contains("Every request"), "{kept}");
     }
 
     #[test]

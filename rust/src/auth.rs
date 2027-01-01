@@ -12530,11 +12530,23 @@ mod tests {
             "\n<system-reminder>\n".to_string(),
             "\n</system-reminder>\n".to_string(),
         ];
-        // The same texts, quoted in a file and in a notice of the agent tool.
-        for tag in ["open_file", "system-reminder", "task-notification"] {
+        // The same texts, quoted in a file, in a notice of the agent tool and in another agent's report.
+        for (tag, attributes) in [
+            ("open_file", ""),
+            ("system-reminder", ""),
+            ("task-notification", ""),
+            ("agent-message", " from=\"x\""),
+            ("cross-session-message", " from=\"x\""),
+        ] {
+            let open = format!("<{tag}{attributes}");
             let quoted: Vec<String> = forged
                 .iter()
-                .map(|text| format!("<{tag}>{}</{tag}>\n", text.replace("open_file", tag)))
+                .map(|text| {
+                    let text = text
+                        .replace("</open_file", &format!("</{tag}"))
+                        .replace("<open_file", &open);
+                    format!("{open}>{text}</{tag}>\n")
+                })
                 .chain([String::new()])
                 .collect();
             let count = |raw: &str| {

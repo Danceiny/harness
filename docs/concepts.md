@@ -738,6 +738,18 @@ harness inbox triage M-7 --kind change --task T-20260301-add-retry --note "also 
 
 A message that is only an approval (`approve R-…`) is triaged by itself.
 
+Only what a person wrote is a message. A notice of the agent tool, the report of a subagent and the message of
+another session are not logged. When one arrives in the same prompt as the human's words, only the words are. A
+report that the human quotes inside a line, indented, or in a paste that the tool marks stays part of their
+message. One copied exactly as the tool delivers it, without that mark, looks no different from a delivered one and
+is left out. A report does not start a new turn either: refused stops are counted until the human writes again
+([`max_blocks_per_turn`](configuration.md)).
+
+Earlier versions logged such a report as the human's message. It stays in the log, and
+`harness inbox list --all` marks it `not the human's`. It no longer holds a stop, and every command that takes
+the human's word (`--from M-7`, `harness dod attest`) refuses it and says why. What a task already took on from it
+still applies until you put it aside: `harness inbox triage M-7 --kind other --note "<why>"`.
+
 Triage is what the stop gate reads: a message with no kind holds the stop. `harness inbox triage M-7
 --kind task` without `--task` is refused (exit 1) rather than recorded as triaged with no task behind it,
 and a `task` record written before that rule, with no task linked, stays in `harness inbox list` and holds

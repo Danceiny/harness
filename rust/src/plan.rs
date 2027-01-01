@@ -211,10 +211,7 @@ fn requirements(task: &Task) -> String {
         .iter()
         .map(|d| json!([d.id, d.text, d.check, d.when]))
         .collect();
-    let (changes, _) = decisions(
-        &crate::inbox::for_task_in(&crate::paths::home(), &task.id),
-        &task.id,
-    );
+    let (changes, _) = decisions(&crate::inbox::taken_on(&task.id), &task.id);
     let mut input = json!({"task":task.id,"title":task.title,"goal":task.goal,"criteria":conditions,"decisions":changes});
     if let Some(cases) = task.rest.get("plan_cases") {
         input["cases"] = cases.clone();
@@ -542,10 +539,7 @@ fn review_plan(task: Task, rev: &str) -> Result<i32> {
         view.report(true, false)?;
         return Ok(if view.state == "reviewed" { 0 } else { 2 });
     }
-    let (_, missing) = decisions(
-        &crate::inbox::for_task_in(&crate::paths::home(), &view.task.id),
-        &view.task.id,
-    );
+    let (_, missing) = decisions(&crate::inbox::taken_on(&view.task.id), &view.task.id);
     if !missing.is_empty() {
         say(&format!(
             "Record a non-sensitive decision summary with --note before review: {}",

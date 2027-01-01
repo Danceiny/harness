@@ -392,6 +392,10 @@ harness inbox triage M-7 --kind change --task T-20260301-add-retry --note "also 
 
 仅仅是一条批准（`approve R-…`）的消息会自行归类。
 
+只有人自己写的才算消息。Agent 工具的通知、子 Agent 的报告、其他会话发来的消息都不记录；它们和人的话同在一条提示词里时，只记人的话。人引用报告时写在句子里、缩进写，或放在工具标明的粘贴内容里，它都仍是这条消息的一部分；照工具送来的原样复制、又没有粘贴标记的，和送来的报告看不出区别，不会记下。收到报告也不算新的一轮：停止被拒绝的次数会一直累计，直到人再次发话（[`max_blocks_per_turn`](configuration.zh-CN.md)）。
+
+较早的版本会把这类报告记成人的消息。它们留在记录里，在 `harness inbox list --all` 中标为 `not the human's`。它们不再卡住停止；凡是以人的话为准的命令（`--from M-7`、`harness dod attest`）都会拒绝引用，并说明原因。任务已经据此接下的要求仍然有效，直到你把它放下：`harness inbox triage M-7 --kind other --note "<原因>"`。
+
 归类是停止闸门读取的内容：没有类别的消息会卡住停止。`harness inbox triage M-7 --kind task` 没有 `--task` 会被拒绝（退出 1），而不是记成已归类却没有任务；在该规则之前写入、没有关联任务的 `task` 记录会留在 `harness inbox list` 里，像未归类的消息一样卡住停止。
 
 ### 记录共享规则

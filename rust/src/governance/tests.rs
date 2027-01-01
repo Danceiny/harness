@@ -167,6 +167,44 @@ fn compact_is_bounded_and_revocable_and_methods_require_independent_sources() {
     assert_eq!(overview().unwrap()["knowledge"], json!([]));
 }
 
+/// What another agent reported, filed as the human's before harness knew a report, binds no task and is no event of its own.
+#[test]
+fn a_report_is_neither_a_constraint_nor_an_original_event() {
+    let _home = setup();
+    let (a, c) = (task("T-a", "alpha"), task("T-c", "beta"));
+    let says = |task: &Task, text: &str| {
+        let project = crate::paths::Project::new(std::path::Path::new(&task.root));
+        let id = crate::inbox::file_as_before(&project, text, "");
+        crate::inbox::triage_as_before(&id, "feedback", &task.id, "", "");
+    };
+    let constraints = || {
+        let seen = scheduler::scan(&json!({"tasks":["T-a"]})).unwrap();
+        seen["tasks"][0]["constraints"].clone()
+    };
+    let general = || {
+        let mut p = proposal("learn", &["T-a", "T-c"]);
+        p["scope"] = json!("general");
+        p["method"] = json!("replay");
+        p["text"] = json!("text");
+        review(&p)
+    };
+    says(
+        &a,
+        "<agent-message from=\"a0c3\">\nKeep the old column.\n</agent-message>",
+    );
+    says(
+        &c,
+        "<agent-message from=\"b1\">\nRename nothing.\n</agent-message>",
+    );
+    assert_eq!(constraints(), json!([]));
+    assert!(general().is_err());
+    says(&a, "Keep the old column.");
+    says(&c, "Rename nothing.");
+    assert_eq!(constraints().as_array().unwrap().len(), 1);
+    assert_eq!(constraints()[0]["text"], "Keep the old column.");
+    general().unwrap();
+}
+
 #[test]
 fn small_batches_resume_without_resubmitting_unchanged_work() {
     let mut home = setup();

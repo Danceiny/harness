@@ -3907,6 +3907,7 @@ pub fn dod_add_from(
             bail!("--from requires an executable regression --check without --when");
         }
         let project = Project::new(Path::new(&task.root));
+        inbox::get(&project, from)?;
         let messages = inbox::messages(&project);
         if !messages
             .iter()
@@ -8091,7 +8092,7 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
     }
 
     // Unlike pending messages, accepted obligations follow their task across sessions.
-    for message in inbox::for_task_in(&paths::home(), &task.id)
+    for message in inbox::taken_on(&task.id)
         .iter()
         .filter(|m| m.scope == "project")
     {

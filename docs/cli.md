@@ -108,7 +108,7 @@ run in belongs to an agent tool. They are marked *human* below. → [authorizati
 | `harness checkpoint` | Note progress in the task's handoff. `--next "<line>"` also writes that line first under "## Next steps" — what whoever picks the task up does next — above whatever already stands there (`--sync` is kept for compatibility; nothing is committed) |
 | `harness handoff` | Print the handoff; `--check` tests that it is portable |
 | `harness sync` | No-op: task records and handoffs live only in the engineer home and are never committed. Use `harness task export` / `harness task import` to move one |
-| `harness inbox list` | The human's messages that are not triaged yet |
+| `harness inbox list` | The human's messages that are not triaged yet. `--all` lists every record and marks what the human did not write |
 | `harness inbox show` | A message in full |
 | `harness inbox add --summary "<summary>"` | Capture a sanitized local summary without hooks. It cannot authorize a stop or decision. |
 | `harness inbox triage` | Say what a message is: task, change, question, decision, feedback, stop, other. `--kind task` needs `--task <id>` (or `harness task new --from M-n`); without one it exits 1 and the message stays open. New feedback requires `--scope personal`, `--scope task` or `--scope project`. Use repeatable `--rule` for [shared rules](concepts.md#shared-rules) |

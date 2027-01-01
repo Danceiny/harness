@@ -27,6 +27,55 @@ All notable changes to this project are recorded here. The format follows
   project. Without `--task` nothing changes. The evidence of a task that is no longer here is still listed under its
   whole id, and the list says so. What was recorded earlier under a part of an id keeps that name;
   `harness evidence list` shows it.
+- **Work that another session hands out no longer counts as something you said.** <!-- cli fix given-is-not-said -->
+  Where one session starts another in Claude's desktop app, and where Orca dispatches work, the instructions stand where a person types. `harness session distill` sent them to the model as your words, so a proposal could quote them as what you want, and `harness govern` counted them among your requests. Both now go by who began the turn and by how such instructions open. The sessions stay in `harness session list` under the same titles; one in which nobody but a program spoke is not read. Where a tool does not say who wrote a message, it still counts as yours ([what is sent](docs/sessions.md#what-they-are-worth-remembering)). Proposals from before keep their mark: read the quote before you keep one. In `harness govern`, sessions with such work come up for review once more: what you decided stays decided, and what was open waits for that review.
+- **What you type while Qoder is at work counts as yours.** <!-- cli fix typed-while-qoder-works -->
+  It was left out of digests and of the review of past requests. Sessions that hold such words come up for review once more.
+
+## [0.2.26] - 2027-01-01
+- Record desktop workbench action outcomes separately from CLI exits. <!-- cli feature desktop-observations -->
+- Track Orca panel and workbench interactions without passing work content. <!-- cli feature orca-observations -->
+- Distinguish plugin panel opens, refreshes and drafts. <!-- cli feature plugin-panel-observations -->
+- Count integration tool results separately by fixed action. <!-- cli feature plugin-mcp-observations -->
+- Measure qualified delivery without nudges and without decisions using matched denominators. <!-- cli feature autonomous-closure -->
+- Accept declared idea, delivery, trial, sale and feedback milestones without customer data. <!-- cli feature reported-milestones -->
+- Record measured human effort in four bands independently from decision counts. <!-- cli feature measured-attention -->
+- Separate observed seven-day rework and explicitly stable deliveries from missing follow-up. <!-- cli feature seven-day-observations -->
+- Report explicit helpfulness with an observed feedback denominator. <!-- cli feature feedback-observations -->
+- Keep statistics available during interactive consent and respect concurrent withdrawal. <!-- cli fix consent-writer-lock -->
+- Combine one-shot cache read, request outcome and command counters into one update. <!-- cli fix lookup-write-coalescing -->
+- Read organization settings from the private GitHub profile with legacy compatibility. <!-- cli feature private-org-settings -->
+
+## [0.2.25] - 2027-01-01
+- Submit one idempotent batch for the selected project or explicitly include all authorized projects. <!-- cli feature batch-project-scope -->
+- Run background governance when capacity remains after user work, or use scheduled and manual modes. <!-- cli feature spare-capacity -->
+- Bind permission to a named scribe and allow project overrides without granting model access on local scans. <!-- cli feature scribe-consent -->
+- Reserve daily usage before dispatch and enforce a separate ceiling for verification. <!-- cli feature governance-budget -->
+- Recover interrupted work without blindly resending calls whose outcome is unknown. <!-- cli feature governance-recovery -->
+- Record explicit reuse of a governance result separately from recall and display. <!-- cli feature governance-citation -->
+- Estimate net savings from cited, price-matched comparisons after governance costs. <!-- cli feature governance-estimates -->
+- Sample independently by project, output type and redacted source length. <!-- cli feature governance-strata -->
+- Compare requirements extracted from the original and the summary without executing the task. <!-- cli feature governance-replay -->
+- Exclude confirmed omissions from future recall and recheck ambiguous cases. <!-- cli feature governance-withdrawal -->
+- Generate a replacement for a withdrawn result and require verification before reuse. <!-- cli feature governance-repair -->
+- Show batch progress and completion counts after submission, including skipped and uncertain items. <!-- desktop feature batch-report -->
+- Compare an individual compact result with the matching source version. <!-- desktop feature batch-diff -->
+- Pause, resume, cancel or force-stop a selected batch without stopping other projects. <!-- desktop feature batch-control -->
+- Inspect usage, reuse and estimated savings over time. <!-- desktop feature governance-trends -->
+- Request a targeted quality check and inspect its verdict. <!-- desktop feature governance-recheck -->
+- Configure inherited scheduling policies and budget overrides in the workbench. <!-- desktop feature governance-settings -->
+
+## [0.2.24] - 2027-01-01
+- Inspect individual registered operations, including update actions and hook events, without recording arguments. <!-- cli feature operation-counters -->
+- Count individual follow-up frames and MCP tool outcomes independently of process exit. <!-- cli fix stream-request-outcomes -->
+- Distinguish missing cache files from unreadable files, and measure reads down to a millisecond. <!-- cli fix lookup-read-errors -->
+- Measure task closure against the four existing economic checks jointly, with unknown scores kept separate. <!-- cli feature closure-outcomes -->
+- Report coarse token bands for explicit task usage reports and keep unknown usage distinct. <!-- cli feature usage-bands -->
+- Keep the original UTC day of delayed reports and preserve ratios across batch splits. Update self-hosted receivers first. <!-- cli fix observed-day -->
+- Surface queue and writer-lock loss on graceful stream shutdown. <!-- cli feature stream-loss -->
+- Preserve the original sharing scope on upgrade. Voluntary users can explicitly opt into expanded aggregate reporting. <!-- cli feature scoped-outcomes -->
+- Recognize organization origins in large Git configs while rejecting ambiguous origins. <!-- cli fix large-organization-config -->
+- Enrolled organizations can send eligible aggregates immediately with `harness telemetry send-now`. <!-- cli feature organization-send-now -->
 - An explicit `harness self update` can now move a copied source installation to a newer verified release. Background checks leave it alone and rollback restores the build origin. <!-- cli fix source-explicit-update -->
 - Review missing project tasks with `harness gc --tasks`, confirm groups and look up preserved verdicts by original ID. <!-- cli feature task-gc-archive -->
 
@@ -3432,7 +3481,9 @@ The first release: the engineer kernel.
   `AGENTS.md` reader; bridges to LoopX and OpenViking; coexistence with Orca and CC Switch; a Key channel.
 - **One-command install** and uninstall (`install.sh`), and `harness doctor`.
 
-[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.23...HEAD
+[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.25...HEAD
+[0.2.25]: https://github.com/Danceiny/harness/compare/v0.2.24...v0.2.25
+[0.2.24]: https://github.com/Danceiny/harness/compare/v0.2.23...v0.2.24
 [0.2.23]: https://github.com/Danceiny/harness/compare/v0.2.22...v0.2.23
 [0.2.22]: https://github.com/Danceiny/harness/compare/v0.2.21...v0.2.22
 [0.2.21]: https://github.com/Danceiny/harness/compare/v0.2.20...v0.2.21

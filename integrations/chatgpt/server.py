@@ -55,6 +55,24 @@ def call(name, args):
         raise ValueError("Unknown tool")
     if name in READS and args:
         raise ValueError("Read tools accept no arguments")
+    # Only a recognized tool in the already selected checkout gets one receipt.
+    # The CLI applies the same local/organization policy as the underlying action.
+    result = "failure"
+    try:
+        response = execute(run, root, name, args)
+        result = "success"
+        return response
+    finally:
+        try:
+            subprocess.run([str(CLI), "telemetry", "surface", "--action",
+                            "plugin_" + name[len("harness_"):], "--result", result],
+                           cwd=root, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                           stderr=subprocess.DEVNULL, timeout=2)
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+
+
+def execute(run, root, name, args):
     current = json.loads(run(READS["harness_resume"][1]))
     if Path(current["root"]).resolve() != root.resolve():
         raise ValueError("The active task belongs to a different checkout.")

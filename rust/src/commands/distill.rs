@@ -104,7 +104,7 @@ fn chosen(args: &Args, project: Option<&Project>) -> Result<(Vec<Source>, usize)
                 digest,
             }),
             Err(why) if !named.is_empty() => return Err(why),
-            // A program opened it, nobody said anything in it, or its file broke since it was listed.
+            // A program opened it, no person said anything in it, or its file broke since it was listed.
             Err(_) => {}
         }
     }

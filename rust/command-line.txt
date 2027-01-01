@@ -29,6 +29,7 @@ auth list	--all --everywhere --json -a
 auth packs	
 auth plan	--evidence --impact --no-rehearsal --no-rollback --rehearsal --rollback
 auth policy	--edit
+auth replay	--everywhere
 auth request	--command --scope --task --wait --what -t
 auth revoke	
 auth show	--json
@@ -367,9 +368,12 @@ telemetry flush
 telemetry local	
 telemetry off	
 telemetry organizations	
+telemetry outcome	--kind
 telemetry preview	
 telemetry purge	
+telemetry send-now	
 telemetry status	
+telemetry surface	--action --result
 template	
 testbed	
 testbed act	--param --task -t

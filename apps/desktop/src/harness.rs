@@ -113,6 +113,50 @@ pub fn team(binary: &Path, input: &Value) -> Result<Value, Problem> {
     serde_json::from_str(&reply.stdout).map_err(|_| failed("Invalid desktop response"))
 }
 
+// Only the selected scope, accounting limits and revision-bound controls may
+// cross the desktop channel. The CLI resolves all projects and task material.
+fn batch_request(request: &Value) -> bool {
+    let exact = |n| request.as_object().is_some_and(|obj| obj.len() == n);
+    let token = |key: &str| {
+        request[key].as_str().is_some_and(|s| {
+            !s.is_empty()
+                && s.len() <= 160
+                && s.bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"-_.:".contains(&b))
+        })
+    };
+    let project = request["project"].as_str().is_some_and(|s| {
+        !s.trim().is_empty()
+            && s.len() <= 255
+            && !matches!(s, "." | "..")
+            && !s.contains(['/', '\\'])
+            && !s.chars().any(char::is_control)
+    });
+    match request["command"].as_str().unwrap_or_default() {
+        "start" => exact(3) && project && token("request_id"),
+        "validate" => {
+            exact(2) && token("id") && request["id"].as_str().unwrap_or_default().starts_with("G-")
+        }
+        "pause" | "resume" | "cancel" | "stop" | "retry" => {
+            exact(3) && token("id") && request["revision"].is_u64()
+        }
+        "policy" => {
+            let p = &request["policy"];
+            exact(3)
+                && project
+                && request.get("policy").is_some()
+                && ((p.is_null() && request["project"] != "*")
+                    || (p.as_object().is_some_and(|obj| obj.len() == 5)
+                        && p["enabled"].is_boolean()
+                        && matches!(p["mode"].as_str(), Some("manual" | "idle" | "scheduled"))
+                        && ["interval_minutes", "daily_tokens", "validation_tokens"]
+                            .iter()
+                            .all(|k| p[*k].is_u64())))
+        }
+        _ => false,
+    }
+}
+
 /// A desk can select one record. Free text, paths and deletion requests never
 /// cross this bridge. The CLI owns the revision check and human authorization.
 pub fn govern(binary: &Path, input: &Value) -> Result<Value, Problem> {
@@ -133,6 +177,11 @@ pub fn govern(binary: &Path, input: &Value) -> Result<Value, Problem> {
     let mut request = None;
     let count = match action {
         "overview" => 1,
+        "batch" if batch_request(&input["request"]) => {
+            request = Some(input["request"].to_string());
+            args.extend(["--request", "-"]);
+            3
+        }
         "enable" | "pause" | "tick" | "retention-preview" => 2,
         "undo" | "history-promote" | "history-undo" => {
             let id = token("id")?;
@@ -421,6 +470,43 @@ pub fn accept(binary: &Path, root: &str, step: &Step) -> Result<Value, Problem> 
     Ok(serde_json::json!({"ok": true, "text": said.stdout.trim()}))
 }
 
+pub fn surface(binary: &Path, root: &str, action: &str, result: &str) {
+    if !matches!(
+        action,
+        "section"
+            | "select"
+            | "checks"
+            | "notes"
+            | "decide"
+            | "setup_approvals"
+            | "accept"
+            | "continue_task"
+            | "orca_send"
+            | "govern"
+            | "team"
+    ) || !matches!(result, "success" | "failure")
+        || (!root.is_empty() && !Path::new(root).is_absolute())
+    {
+        return;
+    }
+    let cwd = if root.is_empty() { ANYWHERE } else { root };
+    let _ = run(
+        binary,
+        cwd,
+        &[
+            "telemetry",
+            "surface",
+            "--action",
+            &format!("desktop_{action}"),
+            "--result",
+            result,
+        ],
+        None,
+        None,
+        None,
+    );
+}
+
 fn run(
     binary: &Path,
     cwd: &str,
@@ -650,6 +736,21 @@ pub fn waiting(board: &Value) -> Vec<(String, String)> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn surface_emits_only_fixed_arguments_at_the_verified_root() {
+        let file = cli("receipt", r#"printf '%s\n' "$*" >> "$PWD/events""#);
+        let root = file.parent().unwrap().join("receipt-test");
+        std::fs::create_dir_all(&root).unwrap();
+        let cwd = root.to_str().unwrap();
+        surface(&file, cwd, "select", "success");
+        surface(&file, cwd, "private text", "success");
+        surface(&file, cwd, "select", "private text");
+        assert_eq!(
+            std::fs::read_to_string(root.join("events")).unwrap(),
+            "telemetry surface --action desktop_select --result success\n"
+        );
+    }
+
     /// A stand-in for the CLI that runs `body`.
     fn cli(name: &str, body: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("harness-desktop-{}", std::process::id()));
@@ -684,6 +785,40 @@ mod tests {
             &serde_json::json!({"action":"join","invitation":"x".repeat(65536)})
         )
         .is_err());
+    }
+
+    #[test]
+    fn batch_controls_have_a_closed_shape_and_require_confirmation() {
+        use serde_json::json;
+        let bin = cli(
+            "batch",
+            r#"test "$*" = "govern batch --request - --json" && test "$HARNESS_HUMAN_CHANNEL" = desktop && cat"#,
+        );
+        let policy = json!({"enabled":true, "mode":"idle", "interval_minutes":60, "daily_tokens":200000,"validation_tokens":65536});
+        for request in [
+            json!({"command":"start","project":"应用","request_id":"UI-42"}),
+            json!({"command":"pause","id":"B-1","revision":1}),
+            json!({"command":"validate","id":"G-1"}),
+            json!({"command":"policy","project":"*","policy":policy}),
+            json!({"command":"policy","project":"atlas","policy":null}),
+        ] {
+            let mut input = json!({"action":"batch","request":request});
+            assert!(govern(&bin, &input).is_err());
+            input["confirmed"] = json!(true);
+            assert_eq!(govern(&bin, &input).unwrap(), request);
+            input["request"]["text"] = json!("extra");
+            assert!(govern(&bin, &input).is_err());
+        }
+        for request in [
+            json!({"command":"start","project":"../other","request_id":"x"}),
+            json!({"command":"review","id":"G-1"}),
+            json!({"command":"validate","id":"T-1"}),
+            json!({"command":"stop","id":"B-1"}),
+            json!({"command":"policy","project":"*","policy":null}),
+            json!({"command":"policy","project":"one","text":"no"}),
+        ] {
+            assert!(!batch_request(&request));
+        }
     }
 
     #[test]

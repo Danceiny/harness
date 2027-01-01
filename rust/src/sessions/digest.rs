@@ -62,7 +62,7 @@ pub fn of(session: &Session, name: &str) -> Result<Digest> {
     }
     let turns = turns_of(session)?;
     if turns.iter().all(|turn| turn.person.is_empty()) {
-        bail!("session {name} cannot be digested: nobody said anything in it");
+        bail!("session {name} cannot be digested: no person said anything in it");
     }
     let day = session.seen().map(util::iso).unwrap_or_default();
     // One line, whatever a project calls itself: the lines under it say who said what.
@@ -87,17 +87,22 @@ fn turns_of(session: &Session) -> Result<Vec<Turn>> {
         return Ok(Vec::new());
     };
     let mut turns: Vec<Turn> = Vec::new();
+    // How the turn stood when other work came in, each time. What the agent says to that goes behind it.
+    let mut stood = String::new();
     sources::each_line(&path, File::open(&path)?, usize::MAX, |line, _| {
         for said in sources::said(tool.shape, &line) {
             match (said, turns.last_mut()) {
                 // A session taken up again may repeat the request it stopped at.
                 (Said::Person(words), Some(last))
                     if last.agent.is_empty() && last.person == words => {}
-                (Said::Person(person), _) => turns.push(Turn {
-                    person,
-                    agent: String::new(),
-                }),
-                (Said::Agent(words), Some(last)) => last.agent = words,
+                (Said::Person(person), _) => {
+                    stood.clear();
+                    turns.push(Turn {
+                        person,
+                        agent: String::new(),
+                    });
+                }
+                (Said::Agent(words), Some(last)) => last.agent = format!("{stood}{words}"),
                 // A question goes with what was said before it, which is why it was asked.
                 (Said::Asked(question), Some(last)) => {
                     last.agent = format!("{} {question}", last.agent);
@@ -106,6 +111,11 @@ fn turns_of(session: &Session) -> Result<Vec<Turn>> {
                     person: String::new(),
                     agent,
                 }),
+                // What it was given to do says nothing about the person, and may say that it does.
+                (Said::Given(_), Some(last)) if !last.agent.is_empty() => {
+                    stood = format!("{}{CUT}", last.agent);
+                }
+                (Said::Given(_), _) => {}
             }
         }
         false

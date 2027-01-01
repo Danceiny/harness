@@ -266,7 +266,7 @@ impl Session {
         }
     }
 
-    /// The person's first request, whole; empty where there is no transcript to read it from.
+    /// What was asked first, whole; empty where there is no transcript to read it from.
     pub fn first_request(&self) -> String {
         self.transcript()
             .and_then(|path| sources::first_request(self.text("agent"), &path))

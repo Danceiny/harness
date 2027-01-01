@@ -12,8 +12,8 @@ with tempfile.TemporaryDirectory(dir=Path.home(), prefix=".org-telemetry-test-")
 echo call >> "$HOME/requests"
 case "$*" in
 *user/memberships*) echo '{"state":"active","organization":{"login":"example"}}' ;;
-*repos/example*) echo '{"private":true,"visibility":"private","full_name":"example/harness-organization"}' ;;
-*release*) echo '{"org":"example","endpoint":"https://metrics.example.org/v1/aggregates","initial_rate":10000,"aggregate_only":true,"ingest_key":"KEY"}' ;;
+*repos/example/.github-private) echo '{"private":true,"visibility":"private","full_name":"example/.github-private"}' ;;
+*release*github.com/example/.github-private*) echo '{"org":"example","endpoint":"https://metrics.example.org/v1/aggregates","initial_rate":10000,"aggregate_only":true,"ingest_key":"KEY"}' ;;
 *) exit 1 ;;
 esac
 """.replace("KEY", "a" * 64))

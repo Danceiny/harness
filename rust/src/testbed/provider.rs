@@ -24,10 +24,10 @@
 //! (or `observe`) with no `keys` asks for every fact the provider reads: the conformance kit relies on
 //! it to learn the keys it then asks for by name.
 use std::collections::BTreeMap;
-use std::io::Read as _;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
-use std::time::{Duration, Instant};
+use std::time::Duration;
+#[cfg(test)]
+use std::time::Instant;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -54,6 +54,9 @@ pub struct Manifest {
     /// Where the manifest was read from; not in the file.
     #[serde(skip)]
     pub path: PathBuf,
+    /// Selected checkout, including when the manifest comes from the user or organization.
+    #[serde(skip)]
+    pub checkout: PathBuf,
     /// Whose it is: `project`, `engineer` or `organization`; not in the file.
     #[serde(skip)]
     pub source: String,
@@ -197,6 +200,7 @@ pub fn catalogue(root: &Path) -> (Vec<Manifest>, Vec<String>) {
             match Manifest::load(&path) {
                 Ok(mut manifest) => {
                     manifest.source = source.to_string();
+                    manifest.checkout = root.to_owned();
                     found.push(manifest);
                 }
                 // `load` names the file in what it says.
@@ -270,13 +274,36 @@ pub fn call(manifest: &Manifest, op: Op, request: Request) -> Result<Response> {
             .unwrap_or_default();
     }
     let line = serde_json::to_value(&request).expect("a request is always JSON");
-    let response = exchange(manifest, what, &line)?;
+    let shared = if op == Op::Identify {
+        super::shared::try_read(manifest, &request)?
+    } else {
+        None
+    };
+    let scope = (op == Op::Identify && shared.is_none())
+        .then(|| super::reuse::scope(manifest, &line))
+        .flatten();
+    if let Some(key) = &scope {
+        if let Some(hit) = super::reuse::lookup(key, &line, |probe| {
+            exchange_json(manifest, what, probe).ok()
+        }) {
+            return Ok(hit);
+        }
+    }
+    let response = match shared {
+        None => exchange(manifest, what, &line)?,
+        Some(value) => serde_json::from_value(value).map_err(|error| {
+            HarnessError::new(format!("provider {name}: invalid shared reply: {error}"))
+        })?,
+    };
     let broken = response.violations(op);
     if !broken.is_empty() {
         crate::bail!(
             "provider {name}, {what}: breaks protocol v{VERSION}: {}",
             broken.join("; ")
         );
+    }
+    if let Some(key) = scope {
+        super::reuse::remember(&key, &line, &response);
     }
     Ok(response)
 }
@@ -285,50 +312,38 @@ pub fn call(manifest: &Manifest, op: Op, request: Request) -> Result<Response> {
 /// conformance kit sends what [`call`] never would (an unknown operation, another version).
 fn exchange(manifest: &Manifest, what: &str, request: &Value) -> Result<Response> {
     let name = &manifest.name;
+    serde_json::from_value(exchange_json(manifest, what, request)?).map_err(|error| {
+        HarnessError::new(format!(
+            "provider {name}, {what}: not a protocol v{VERSION} response: {error}"
+        ))
+    })
+}
+
+fn exchange_json(manifest: &Manifest, what: &str, request: &Value) -> Result<Value> {
+    let name = &manifest.name;
     let timeout = manifest.timeout();
     let mut line = request.to_string();
     line.push('\n');
 
     let (program, words) = program_of(manifest);
-    let mut child = spawn(&program, &words).map_err(|error| {
+    let mut child = super::pipes::spawn(&program, &words).map_err(|error| {
         HarnessError::new(format!(
             "provider {name}, {what}: cannot run `{}`: {error}",
             program.display()
         ))
     })?;
-    let mut stdin = child.stdin.take().expect("stdin is piped");
-    let writer = std::thread::spawn(move || {
-        // A provider that does not read its request is not an error here; what it prints decides.
-        let _ = crate::util::feed(&mut stdin, line.as_bytes());
-    });
-    let mut stdout = child.stdout.take().expect("stdout is piped");
-    let out = std::thread::spawn(move || {
-        let mut text = String::new();
-        let _ = stdout.read_to_string(&mut text);
-        text
-    });
-    let mut stderr = child.stderr.take().expect("stderr is piped");
-    let err = std::thread::spawn(move || {
-        let mut text = String::new();
-        let _ = stderr.read_to_string(&mut text);
-        text
-    });
-    let deadline = Instant::now() + Duration::from_secs(timeout);
-    let status = loop {
-        match child.try_wait()? {
-            Some(status) => break status,
-            None if Instant::now() >= deadline => {
+    let (status, text, errors) =
+        match super::pipes::transfer(&mut child, line.as_bytes(), Duration::from_secs(timeout)) {
+            Ok(result) => result,
+            Err(error) => {
                 let _ = child.kill();
                 let _ = child.wait();
-                // The readers are left to finish on their own: a grandchild may still hold the pipes.
-                crate::bail!("provider {name}, {what}: no answer within {timeout}s");
+                if error.kind() == std::io::ErrorKind::TimedOut {
+                    crate::bail!("provider {name}, {what}: no answer within {timeout}s");
+                }
+                return Err(error.into());
             }
-            None => std::thread::sleep(Duration::from_millis(20)),
-        }
-    };
-    let _ = writer.join();
-    let text = out.join().unwrap_or_default();
-    let errors = err.join().unwrap_or_default();
+        };
     let last = errors
         .lines()
         .map(str::trim)
@@ -346,11 +361,7 @@ fn exchange(manifest: &Manifest, what: &str, request: &Value) -> Result<Response
         Ok(value @ Value::Object(_)) => value,
         _ => crate::bail!("provider {name}, {what}: printed no JSON object{said}"),
     };
-    serde_json::from_value(value).map_err(|error| {
-        HarnessError::new(format!(
-            "provider {name}, {what}: not a protocol v{VERSION} response: {error}"
-        ))
-    })
+    Ok(value)
 }
 
 fn listed(manifest: &Manifest) -> String {
@@ -384,31 +395,6 @@ fn program_of(manifest: &Manifest) -> (PathBuf, Vec<String>) {
         _ => PathBuf::from(&first),
     };
     (program, rest)
-}
-
-/// Start the provider. A file just written may be "text file busy" for a moment (another thread of
-/// this process forked while it was open); it is tried again for a little while.
-fn spawn(program: &Path, args: &[String]) -> std::io::Result<std::process::Child> {
-    let mut attempts = 0;
-    loop {
-        let started = Command::new(program)
-            .args(args)
-            .env_remove("HARNESS_HUMAN_CHANNEL")
-            .env_remove(crate::snapshot::accept::SHOWN)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn();
-        match started {
-            Err(error)
-                if attempts < 20 && error.kind() == std::io::ErrorKind::ExecutableFileBusy =>
-            {
-                attempts += 1;
-                std::thread::sleep(Duration::from_millis(50));
-            }
-            other => return other,
-        }
-    }
 }
 
 /// The built-in provider `local`: identify by running a shell command per key in `root`, taking its

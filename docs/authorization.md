@@ -862,3 +862,97 @@ A form-capable client displays the stored action and one required field: the dec
 target to type. Accept with that field filled grants once; an accept without it decides nothing, because a client set to
 ask nobody may send one by itself. Decline and cancellation leave the request pending. Submit Deny in the form to refuse. To reverse a fresh denial once, review it with `harness auth show <id>` and run `harness auth approve <id> <target> --reconsider` in your own terminal. The original denial stays in the record. Re-read the receipt before retrying. Ordinary question
 replies cannot be imported. CI uses simulated client events and isolated accounts.
+
+## Learning from answers
+
+Run `harness auth replay` for a read-only JSON report on the retained project ledger.
+`--everywhere` aggregates results across projects but never pools their training examples.
+Pausing local distillation disables replay and agent hints. No request text leaves the ledger.
+
+Each prediction sees only decisions earlier than the opening of the question. One answer covering
+multiple copies of a contract counts once. An unused approval that expired is still an answer.
+Withdrawals, unanswered expiry and unconfirmed actions are unknown. A one-time answer can inform
+advice but cannot earn a grant. The report compares exact scope, scope without the fingerprint,
+scenario majority, a conservative combination and an always-yes baseline. Scores include
+abstentions. The last fifth by opening time also gets a frozen evaluation. All-positive history
+cannot demonstrate the ability to recognize a refusal. Saved interruptions remain unknown without
+observation of human attention.
+
+The separate `shadow` section asks whether the requester will withdraw an ordinary shared
+change in under 30 seconds. This is not a vote. The score cannot grant permission, change
+a prompt or delay a request. A withdrawal may follow a human response.
+
+The personal distillation worker or `harness distill --tick` refreshes an encrypted local
+snapshot for this checkout. No resident process, download or network call is required.
+A seven-weight logistic model learns from at most 256 recent filings from this project
+in the last seven days, shortened by local retention. It uses the filing route, task
+presence and operation class. Each label has to age past the full observation window.
+It needs four examples and both outcomes. A missing, invalid or stale snapshot gives
+an unknown result. Snapshots expire within an hour or when the oldest input ages out.
+Pausing distillation and managed profiles disable this personal prediction.
+
+- `rolling` and `frozen` compare seven-day training windows with a smoothed project rate
+  on the same scored examples. The last fifth uses weights fixed at the split. These
+  estimates use retained rows for older filings, which retries may have changed. They
+  do not simulate refresh times or shorter retention. Lower Brier error is better.
+- `observed` counts predictions and abstentions actually logged at filing. The existing
+  local request journal adds a binding, a feature code, model version, suggested action
+  and score in basis points when available. `settled` excludes unfinished or unresolvable
+  outcomes. A score above half counts as a suggested recheck. No score is backfilled.
+
+An agent checking a command sees related refusals and repeat patterns. At system level and above,
+or when the project requires interrogation, challenge the precedent against the new target.
+When the configured notification command accepted a pending request and the latest response and a majority of the last three outcomes in seven days
+used the same registered channel without an intervening refusal, the agent may see a short receipt check before a second prompt. This is bounded by
+the existing wait budget and fifteen minutes. Delivery never authorizes an action.
+
+The first recorded denial remains a counterexample even after reconsideration. A tie in
+timestamps cannot teach a prediction. The exact model requires a unanimous prior answer.
+The adaptive model checks for family refusals first, then exact agreement, two related
+approvals, or three unanimous answers in the same scenario. An unseen scenario abstains.
+Read `holdout_perfect_with_both_classes` for the frozen test and `full_history_perfect` for
+the harder all-history measure, which includes cold starts. With no prior data the first
+question necessarily abstains. `routing_estimate` counts channel opportunities only, before
+applying live task budgets and review requirements. Neither a predicted approval nor a
+successful notification command proves the human saw a prompt.
+
+The `observed_routing` section joins recorded deferrals to retained requests. Each request
+counts once, against the earliest wait window. A reply in the same second has ambiguous
+order. A late, missing or ambiguous reply does not count as an answer inside the window.
+These are agent instructions, not measurements of human attention. For an expired approval,
+check the actual result before asking again. The old approval cannot authorize another attempt.
+
+### Before contacting the human
+
+An agent that declares a single, literal `gh pr merge` with a numeric PR, a merge method and
+a full `--match-head-commit` can prepare the tool's own request. The repository scope must
+match what the tripwire reads. This applies with local distillation on, counting off and
+ordinary shared-change policy. Older declarations keep their original meaning. The prepared
+answer is for one exact command in the original checkout. The tool gate consumes it.
+A fresh refusal holds for that request's lifetime. Changing the head needs a new decision.
+
+If another checkout or an earlier filing may already cover the work, check the actual result
+first. The same check applies when two distinct commands among the last three outcomes for
+the same merge or protected push target in seven days were withdrawn, including the latest.
+Outcomes in the same second count as one batch. A batch counts only if all its outcomes
+were withdrawals. The latest batch must include a command absent from an earlier qualifying batch.
+A refusal in that window prevents learning a withdrawal pattern. A check runs no command,
+creates no request and notifies nobody. The CLI returns 3. If still needed after verification,
+repeat the exact request within 15 minutes for normal authorization. Explicit waits, high-bar
+tasks, red lines, freezes and remote changes skip this early stop.
+
+During an interactive retry the agent can get a receipt check instead of another form
+instruction for up to 90 seconds, bounded by the task budget. A Codex form answer does
+not establish that an external notification works. Both retry clocks use bounded private
+caches of digests and timestamps. They cannot give permission.
+
+`preflight_estimate` replays historical opportunities before live policy, task, budget and
+client checks. It shows subsequent withdrawals and answers separately. `observed_preflight`
+counts distinct checks and requests with repeated form instructions held over seven days.
+Its `follow_up` section tracks the first 15-minute window for each distinct check.
+`filed` counts checks followed by a matching retained request, split into `answered`,
+`withdrawn` and `unresolved` based on the first filing. `seconds_to_filing_total` sums the
+intervals to those filings. The command, fingerprint, task, checkout, project and risk scope
+must match. A filing in the same second has ambiguous ordering (`same_second`). A check
+without a match is counted in `window_open` or `no_link_in_window` after the window closes.
+Missing records, delayed requests and fewer form instructions cannot establish human time saved.

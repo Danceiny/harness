@@ -1,0 +1,537 @@
+//! Predict a verifiable outcome, never a person's consent. The journal is
+//! the only consumer at filing time. Nothing here can grant, defer or retry.
+use super::{family, field};
+use crate::{auth, distillation::local, paths::Project, util};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::collections::BTreeMap;
+
+const VERSION: u8 = 1;
+const WINDOW: i64 = 30;
+const WEEK: i64 = 7 * 86_400;
+const LIMIT: usize = 256;
+
+#[derive(Clone, Copy)]
+struct Features {
+    hook: bool,
+    task: bool,
+    operation: usize,
+}
+
+impl Features {
+    // Only opening attributes. Do not use reasons, answers or free text.
+    fn read(r: &Value) -> Option<Self> {
+        let scope = family(field(r, "scope"));
+        if r["scenario"] != "shared-change"
+            || r["level"] != "scenario"
+            || !matches!(field(r, "origin"), "declared" | "tripwire")
+            || matches!(field(r, "project"), "" | "-")
+            || scope.is_empty()
+            || r.get("freeze").is_some()
+            || r.get("assistance").is_some()
+            || !auth::remote_of(r).is_empty()
+        {
+            return None;
+        }
+        let operation = if scope.starts_with("pull-request-merge:") {
+            usize::from(
+                !field(r, "command")
+                    .split_whitespace()
+                    .any(|s| s == "--match-head-commit"),
+            )
+        } else if scope.starts_with("protected-push:") {
+            2
+        } else {
+            3
+        };
+        Some(Self {
+            hook: r["origin"] == "tripwire",
+            task: !field(r, "task").is_empty(),
+            operation,
+        })
+    }
+
+    fn code(self) -> usize {
+        (usize::from(self.hook) << 3) | (self.operation << 1) | usize::from(self.task)
+    }
+
+    fn vector(self) -> [f32; 7] {
+        let mut x = [0.; 7];
+        x[0] = 1.;
+        x[1] = u8::from(self.hook) as f32;
+        x[2] = u8::from(self.task) as f32;
+        x[3 + self.operation] = 1.;
+        x
+    }
+}
+
+struct Example<'a> {
+    id: &'a str,
+    opened: i64,
+    features: Features,
+    withdrawn: bool,
+}
+
+fn time(r: &Value, key: &str) -> Option<i64> {
+    Some(util::parse_iso(field(r, key)).ok()?.timestamp())
+}
+
+fn example(row: &Value, features: Features, now: i64) -> Option<Example<'_>> {
+    let opened = time(row, "created")?;
+    let id = field(row, "id");
+    if id.is_empty() || opened + WINDOW >= now {
+        return None;
+    }
+    let withdrawn = match field(row, "state") {
+        "pending" if field(row, "decided").is_empty() => false,
+        "withdrawn" | "expired" | "used" | "approved" | "denied" => {
+            let end = time(row, "decided")?;
+            if end < opened || end > now {
+                return None;
+            }
+            row["state"] == "withdrawn"
+                && row["via"] == "asker"
+                && row.get("prior_denial").is_none()
+                && end < opened + WINDOW
+        }
+        _ => return None,
+    };
+    Some(Example {
+        id,
+        opened,
+        features,
+        withdrawn,
+    })
+}
+
+#[derive(Default, Serialize, Deserialize)]
+struct Model {
+    weights: [f32; 7],
+    counts: [u32; 2],
+}
+
+impl Model {
+    fn score(&self, x: [f32; 7]) -> f32 {
+        let z: f32 = self.weights.iter().zip(x).map(|(w, x)| w * x).sum();
+        1. / (1. + (-z).exp())
+    }
+
+    fn update(&mut self, row: &Example) {
+        let x = row.features.vector();
+        let delta = 0.25 * (u8::from(row.withdrawn) as f32 - self.score(x));
+        for (w, value) in self.weights.iter_mut().zip(x) {
+            *w += delta * value;
+        }
+        self.counts[usize::from(row.withdrawn)] += 1;
+    }
+
+    fn supported(&self) -> bool {
+        let Some(n) = self.counts[0].checked_add(self.counts[1]) else {
+            return false;
+        };
+        !self.counts.contains(&0)
+            && (4..=LIMIT as u32).contains(&n)
+            && self.weights.iter().all(|w| w.abs() <= 64.)
+    }
+
+    fn predict(&self, x: Features) -> Option<u16> {
+        self.supported()
+            .then(|| (self.score(x.vector()) * 10_000.).round() as u16)
+    }
+}
+
+// Rebuild the bounded window, so an expired or removed example cannot
+// persist in the weights after a refresh. Equal timestamps never split.
+fn fit(rows: &[Example], at: i64, age: i64) -> (Model, i64) {
+    let end = rows.partition_point(|r| r.opened + WINDOW < at);
+    let mut start = rows[..end].partition_point(|r| r.opened + age <= at);
+    if end - start > LIMIT {
+        let boundary = rows[end - LIMIT - 1].opened;
+        start = rows[..end].partition_point(|r| r.opened <= boundary);
+    }
+    let mut model = Model::default();
+    let mut expires = at + 3600;
+    for r in &rows[start..end] {
+        model.update(r);
+        expires = expires.min(r.opened + age);
+    }
+    (model, expires)
+}
+
+#[derive(Serialize, Deserialize)]
+pub(in crate::distillation) struct Snapshot {
+    version: u8,
+    place: String,
+    built: i64,
+    expires: i64,
+    model: Model,
+}
+
+pub(in crate::distillation) fn train(
+    project: &Project,
+    rows: &[Value],
+    now: util::Moment,
+    keep_days: u32,
+) -> Option<Snapshot> {
+    let key = auth::project_key(Some(project));
+    let built = now.timestamp();
+    let age = match keep_days {
+        0 => WEEK,
+        days => WEEK.min(i64::from(days) * 86_400),
+    };
+    let mut data: Vec<_> = rows
+        .iter()
+        .filter(|r| r["project"] == key)
+        .filter_map(|r| example(r, Features::read(r)?, built))
+        .filter(|r| r.opened + age > built)
+        .collect();
+    data.sort_unstable_by_key(|r| (r.opened, r.id));
+    let (model, expires) = fit(&data, built, age);
+    if !model.supported() {
+        return None;
+    }
+    Some(Snapshot {
+        version: VERSION,
+        place: util::digest(&key, 32),
+        built,
+        expires,
+        model,
+    })
+}
+
+fn action(score: u16) -> &'static str {
+    if score > 5000 {
+        "check_first"
+    } else {
+        "ordinary"
+    }
+}
+
+impl Snapshot {
+    fn predict(&self, row: &Value, features: Features) -> Option<u16> {
+        let at = time(row, "created")?;
+        if self.version != VERSION
+            || self.place != util::digest(field(row, "project"), 32)
+            || self.built > at
+            || self.expires <= at
+            || self.expires > self.built.saturating_add(3600)
+        {
+            return None;
+        }
+        self.model.predict(features)
+    }
+}
+
+// A retry can change origin, freeze or level. Bind the original features to
+// this exact filing, without copying the command, target or checkout.
+fn binding(row: &Value) -> String {
+    util::digest(
+        &json!([row["project"], row["id"], row["created"]]).to_string(),
+        32,
+    )
+}
+
+pub(crate) fn prediction(project: &Project, request: &Value) -> Option<Value> {
+    let features = Features::read(request)?;
+    if !crate::distillation::permits_local_recall(project) {
+        return None;
+    }
+    let score =
+        local::approval_snapshot(project).and_then(|model| model.predict(request, features));
+    Some(
+        json!({"version":VERSION, "key":binding(request), "input":features.code(),
+        "score_bp":score,"action":score.map(action).unwrap_or("unknown")}),
+    )
+}
+
+#[derive(Default)]
+struct Metrics {
+    total: usize,
+    positives: usize,
+    scored: usize,
+    picked: usize,
+    hit: usize,
+    error: f64,
+    baseline: Option<f64>,
+}
+
+impl Metrics {
+    fn count(&mut self, row: &Example, prediction: Option<u16>, reference: Option<f64>) {
+        self.total += 1;
+        self.positives += usize::from(row.withdrawn);
+        let Some(score) = prediction else { return };
+        self.scored += 1;
+        self.picked += usize::from(score > 5000);
+        self.hit += usize::from(score > 5000 && row.withdrawn);
+        let y = f64::from(u8::from(row.withdrawn));
+        self.error += (f64::from(score) / 10_000. - y).powi(2);
+        if let Some(p) = reference {
+            *self.baseline.get_or_insert(0.) += (p - y).powi(2);
+        }
+    }
+
+    fn replay(&mut self, row: &Example, model: &Model) {
+        let [no, yes] = model.counts;
+        let prior = f64::from(yes + 1) / f64::from(no + yes + 2);
+        self.count(row, model.predict(row.features), Some(prior));
+    }
+
+    fn report(&self) -> Value {
+        let mean = |v| (self.scored > 0).then(|| v / self.scored as f64);
+        json!({"total":self.total,"positives":self.positives,"scored":self.scored,
+            "abstained":self.total-self.scored,"picked":self.picked,"hit":self.hit,
+            "false_positive":self.picked-self.hit,"missed":self.positives-self.hit,
+            "brier":mean(self.error),"prior_brier":self.baseline.and_then(mean)})
+    }
+}
+
+// An observed score must have been recorded at filing. Never backfill a
+// missing prediction from a later snapshot or count a conflicting pair.
+#[derive(PartialEq, Eq, Clone, Copy)]
+struct Opening {
+    input: u8,
+    score: Option<u16>,
+}
+
+impl Opening {
+    fn read(s: &Value) -> Option<Self> {
+        let input = s["input"].as_u64().filter(|i| *i < 16)? as u8;
+        let score = match s.get("score_bp")? {
+            Value::Null if s["action"] == "unknown" => None,
+            v => {
+                let bp = v.as_u64().filter(|v| *v <= 10_000)? as u16;
+                if s["action"] != action(bp) {
+                    return None;
+                }
+                Some(bp)
+            }
+        };
+        Some(Self { input, score })
+    }
+
+    fn features(self) -> Features {
+        Features {
+            hook: self.input >= 8,
+            task: self.input & 1 == 1,
+            operation: usize::from((self.input >> 1) & 3),
+        }
+    }
+}
+
+pub(super) fn report(rows: &[Value], events: &[Value], now: util::Moment) -> Value {
+    let now = now.timestamp();
+    let mut logged = BTreeMap::new();
+    for e in events {
+        let s = &e["approval_shadow"];
+        if e["kind"] != "auth.request" || s["version"] != VERSION {
+            continue;
+        }
+        let (Some(at), Some(op)) = (time(e, "ts"), Opening::read(s)) else {
+            continue;
+        };
+        if at > now {
+            continue;
+        }
+        let key = (field(e, "request"), field(s, "key"));
+        logged
+            .entry(key)
+            .and_modify(|old: &mut Option<(i64, Opening)>| {
+                if old.is_some_and(|(_, prior)| prior != op) {
+                    *old = None;
+                }
+            })
+            .or_insert(Some((at, op)));
+    }
+    let (mut total, mut scored, mut settled) = (0, 0, Metrics::default());
+    let mut projects = BTreeMap::new();
+    let mut times = Vec::new();
+    for r in rows {
+        let live = if logged.is_empty() {
+            None
+        } else {
+            logged
+                .get(&(field(r, "id"), &binding(r)))
+                .copied()
+                .flatten()
+                .and_then(|(at, op)| {
+                    let opened = time(r, "created")?;
+                    (at >= opened && at < opened + WINDOW).then_some(op)
+                })
+        };
+        if let Some(op) = live {
+            total += 1;
+            scored += usize::from(op.score.is_some());
+        }
+        let Some(x) = live.map(Opening::features).or_else(|| Features::read(r)) else {
+            continue;
+        };
+        if let Some(row) = example(r, x, now) {
+            if let Some(op) = live {
+                settled.count(&row, op.score, None);
+            }
+            times.push(row.opened);
+            projects
+                .entry(field(r, "project"))
+                .or_insert_with(Vec::new)
+                .push(row);
+        }
+    }
+    times.sort_unstable();
+    let cutoff = times.get(times.len() * 4 / 5).copied();
+    let mut rolling = Metrics::default();
+    let mut frozen = Metrics::default();
+    if let Some(cut) = cutoff {
+        for data in projects.values_mut() {
+            data.sort_unstable_by_key(|r| (r.opened, r.id));
+            let (fixed, _) = fit(data, cut, WEEK);
+            for r in data.iter() {
+                rolling.replay(r, &fit(data, r.opened, WEEK).0);
+                if r.opened >= cut {
+                    frozen.replay(r, &fixed);
+                }
+            }
+        }
+    }
+    json!({"version": VERSION, "question":"asker_withdrawal", "window_seconds":WINDOW,
+        "cutoff":cutoff, "rolling":rolling.report(), "frozen":frozen.report(),
+        "observed":{"total":total,"scored":scored,"abstained":total-scored,
+        "unresolved":total-settled.total,"settled":settled.report()}})
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn at(s: i64) -> util::Moment {
+        util::parse_iso("2027-01-01T00:00:00Z").unwrap() + chrono::Duration::seconds(s)
+    }
+
+    fn row(i: i64, delay: i64) -> Value {
+        json!({"id":format!("R-20270101-{i:06}"),"project":"demo@one",
+            "level":"scenario","scenario":"shared-change","origin":"tripwire",
+            "scope":"pull-request-merge:a/b#test","command":"gh pr merge 1 --match-head-commit abc",
+            "created":util::iso(at(i)), "decided":util::iso(at(i+delay)),
+            "state":"withdrawn","via":"asker"})
+    }
+
+    #[test]
+    fn approval_shadow_observes_the_entire_window_and_only_the_same_project() {
+        let mut r = vec![
+            row(0, 10),
+            row(60, 10),
+            row(120, 30),
+            row(180, 5),
+            row(210, 5),
+        ];
+        let run = |rows: &[Value]| report(rows, &[], at(400));
+        // At 210, the fourth label is not usable until the next second.
+        assert_eq!(run(&r)["rolling"]["scored"], 0);
+        assert_eq!(run(&r)["rolling"]["positives"], 4);
+        r.push(row(211, 10));
+        assert_eq!(run(&r)["rolling"]["scored"], 1);
+        assert_eq!(run(&r)["frozen"]["scored"], 0);
+        let before = run(&r);
+        r.reverse();
+        assert_eq!(before, run(&r));
+        r[0]["project"] = json!("demo@two");
+        assert_eq!(run(&r)["rolling"]["scored"], 0);
+        assert_eq!(run(&r)["observed"]["total"], 0);
+        assert_eq!(run(&r)["rolling"]["brier"], Value::Null);
+        r[0] = row(211, 10);
+        r[1] = row(211, 5);
+        r[1]["id"] = json!("R-20270101-abcdef");
+        assert_eq!(run(&r)["frozen"]["total"], 2);
+        assert_eq!(run(&r)["frozen"]["scored"], 2);
+        // Changing an outcome that arrives after the cutoff may change the
+        // grade, but never which predictions the frozen model would make.
+        let first = run(&r);
+        r[1]["decided"] = json!(util::iso(at(266)));
+        let revised = run(&r);
+        assert_ne!(revised["frozen"]["positives"], first["frozen"]["positives"]);
+        assert_eq!(revised["frozen"]["picked"], first["frozen"]["picked"]);
+    }
+
+    #[test]
+    fn approval_shadow_abstains_on_expiry_one_class_and_invalid_parameters() {
+        let rows = [row(0, 1), row(60, 30), row(120, 1), row(180, 1)];
+        let data: Vec<_> = rows
+            .iter()
+            .map(|r| example(r, Features::read(r).unwrap(), at(300).timestamp()).unwrap())
+            .collect();
+        let (model, expires) = fit(&data, at(300).timestamp(), WEEK);
+        let mut snapshot = Snapshot {
+            version: VERSION,
+            place: util::digest("demo@one", 32),
+            built: at(300).timestamp(),
+            expires,
+            model,
+        };
+        let x = data[0].features;
+        assert_eq!(std::mem::size_of::<Model>(), 36);
+        assert!(snapshot.predict(&row(300, 1), x).is_some());
+        assert!(snapshot.predict(&row(299, 1), x).is_none());
+        assert!(snapshot.predict(&row(3900, 1), x).is_none());
+        assert!(!fit(&data, at(WEEK).timestamp(), WEEK).0.supported());
+        assert_eq!(
+            fit(&data, at(WEEK - 1).timestamp(), WEEK).1,
+            at(WEEK).timestamp()
+        );
+        snapshot.version += 1;
+        assert!(snapshot.predict(&row(300, 1), x).is_none());
+        snapshot.version = VERSION;
+        snapshot.model.counts = [0, 8];
+        assert!(snapshot.predict(&row(300, 1), x).is_none());
+        snapshot.model.counts = [u32::MAX, 1];
+        assert!(snapshot.predict(&row(300, 1), x).is_none());
+        snapshot.model.counts = [4, 4];
+        snapshot.model.weights[0] = f32::NAN;
+        assert!(snapshot.predict(&row(300, 1), x).is_none());
+    }
+
+    #[test]
+    fn approval_shadow_joins_the_original_filing_and_never_backfills_a_prediction() {
+        let mut r = row(0, 10);
+        let mut e = json!({"kind":"auth.request","request":r["id"],"ts":r["created"],
+            "approval_shadow":{"version":VERSION,"key":binding(&r),"input":8,"score_bp":6750,"action":"check_first"}});
+        let live = |row: &Value, events: &[Value], n| {
+            report(std::slice::from_ref(row), events, at(n))["observed"].clone()
+        };
+        assert_eq!(live(&r, &[e.clone()], 30)["unresolved"], 1);
+        r["origin"] = json!("native");
+        r["level"] = json!("red");
+        r["freeze"] = json!(true);
+        assert!(Features::read(&r).is_none());
+        let observed = live(&r, &[e.clone(), e.clone()], 31);
+        assert_eq!(observed["total"], 1);
+        assert_eq!(observed["settled"]["hit"], 1);
+        let mut conflict = e.clone();
+        conflict["approval_shadow"]["score_bp"] = json!(9900);
+        assert_eq!(live(&r, &[e.clone(), conflict], 31)["total"], 0);
+        e["approval_shadow"]["score_bp"] = Value::Null;
+        e["approval_shadow"]["action"] = json!("unknown");
+        assert_eq!(live(&r, &[e.clone()], 31)["abstained"], 1);
+        r["project"] = json!("demo@two");
+        assert_eq!(live(&r, &[e], 31)["total"], 0);
+    }
+
+    #[test]
+    fn approval_shadow_keeps_excluded_origins_and_malformed_times_out() {
+        for (name, v) in [
+            ("level", "red"),
+            ("project", "-"),
+            ("scenario", "money"),
+            ("scope", ""),
+            ("remote", "server"),
+            ("origin", "native"),
+            ("freeze", "yes"),
+            ("assistance", "team"),
+        ] {
+            let mut r = row(0, 1);
+            r[name] = json!(v);
+            assert!(Features::read(&r).is_none(), "{name}");
+        }
+        for r in [row(0, -1), row(0, 61), row(30, 0)] {
+            assert_eq!(report(&[r], &[], at(60))["rolling"]["total"], 0);
+        }
+    }
+}

@@ -1,8 +1,11 @@
 //! Engineer-local execution overlay. Never rewrite acceptance, provenance or dependencies.
 mod dispatch;
 pub mod history;
+mod jobs;
+pub(crate) mod metrics;
 mod queue;
 pub mod retention;
+mod worker;
 pub(crate) use queue::Queue;
 mod scheduler;
 mod sources;
@@ -34,10 +37,14 @@ struct Ledger {
     pending: Versions,
     last_import: i64,
     batch: Value,
+    #[serde(default)]
+    jobs: jobs::Book,
 }
 
 #[derive(Serialize, Deserialize, Clone)]
 struct Operation {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    source_chars: Option<usize>,
     id: String,
     kind: String,
     title: String,
@@ -91,6 +98,7 @@ fn read() -> Result<Ledger> {
     if ledger.schema != 1 {
         bail!("unrecognized governance ledger version")
     }
+    ledger.jobs.check()?;
     Ok(ledger)
 }
 // One atomic commit stores both the relationship and its inverse. Lock order: ledger, sorted tasks.
@@ -173,6 +181,9 @@ fn locks(names: &[String]) -> Result<Vec<util::LockGuard>> {
 }
 
 fn review(request: &Value) -> Result<Value> {
+    edit(false, |l| apply_review(l, request))
+}
+fn apply_review(l: &mut Ledger, request: &Value) -> Result<Value> {
     let names = ids(request)?;
     let kind = field(request, "kind")?;
     let reason = clean(field(request, "reason")?);
@@ -189,83 +200,82 @@ fn review(request: &Value) -> Result<Value> {
             &request["method"]
         }
     ]));
-    edit(false, |l| {
-        if let Some(op) = l.operations.iter().find(|op| op.revision == key) {
-            return Ok(json!(op));
+    if let Some(op) = l.operations.iter().find(|op| op.revision == key) {
+        return Ok(json!(op));
+    }
+    let _guards = locks(&names)?;
+    let tasks = members(&names)?;
+    let inputs = Inputs::new()?;
+    let records = inputs.inspect(&tasks)?;
+    if versions != records.versions {
+        bail!("stale review: scan the current tasks, handoffs and evidence again")
+    }
+    let first = &tasks[0];
+    let mut op = Operation {
+        source_chars: None,
+        id: format!("G-{}", util::random_hex(8)?),
+        kind: kind.into(),
+        tasks: names.clone(),
+        title: clean(&first.title),
+        project: sources::project(first),
+        reason,
+        at: util::iso(util::now()),
+        revision: key,
+        versions,
+        boundaries: records.boundaries,
+        active: true,
+        reversible: true,
+        text: String::new(),
+        scope: String::new(),
+        depends: vec![],
+        undone_at: None,
+        resolved: None,
+    };
+    match kind {
+        "merge" if tasks.len() >= 2 => dispatch::check_merge(l, &mut op, &tasks, &inputs)?,
+        "related" if tasks.len() >= 2 => {}
+        "queue" if tasks.len() == 1 => queue::decide(l, first, &mut op, request)?,
+        "separate" => {}
+        "compact"
+            if tasks.iter().all(|t| {
+                sources::project(t) == op.project
+                    && paths::place(Path::new(&t.root)) == paths::place(Path::new(&first.root))
+            }) =>
+        {
+            op.text = clean(field(request, "text")?);
+            op.scope = "task".into();
         }
-        let _guards = locks(&names)?;
-        let tasks = members(&names)?;
-        let inputs = Inputs::new()?;
-        let records = inputs.inspect(&tasks)?;
-        if versions != records.versions {
-            bail!("stale review: scan the current tasks, handoffs and evidence again")
-        }
-        let first = &tasks[0];
-        let mut op = Operation {
-            id: format!("G-{}", util::random_hex(8)?),
-            kind: kind.into(),
-            tasks: names.clone(),
-            title: clean(&first.title),
-            project: sources::project(first),
-            reason,
-            at: util::iso(util::now()),
-            revision: key,
-            versions,
-            boundaries: records.boundaries,
-            active: true,
-            reversible: true,
-            text: String::new(),
-            scope: String::new(),
-            depends: vec![],
-            undone_at: None,
-            resolved: None,
-        };
-        match kind {
-            "merge" if tasks.len() >= 2 => dispatch::check_merge(l, &mut op, &tasks, &inputs)?,
-            "related" if tasks.len() >= 2 => {}
-            "queue" if tasks.len() == 1 => queue::decide(l, first, &mut op, request)?,
-            "separate" => {}
-            "compact"
-                if tasks.iter().all(|t| {
-                    sources::project(t) == op.project
-                        && paths::place(Path::new(&t.root)) == paths::place(Path::new(&first.root))
-                }) =>
-            {
-                op.text = clean(field(request, "text")?);
-                op.scope = "task".into();
-            }
-            "learn" => sources::learn(&mut op, request, &tasks, &inputs)?,
-            _ => bail!("invalid kind or number of tasks for {kind}"),
-        }
-        if matches!(kind, "compact" | "learn") {
-            op.depends = l
-                .operations
-                .iter()
-                .filter(|old| {
-                    old.active
-                        && matches!(old.kind.as_str(), "merge" | "related")
-                        && old.tasks.iter().any(|id| names.contains(id))
-                })
-                .map(|old| old.id.clone())
-                .collect();
-            for old in l.operations.iter_mut().filter(|old| {
+        "learn" => sources::learn(&mut op, request, &tasks, &inputs)?,
+        _ => bail!("invalid kind or number of tasks for {kind}"),
+    }
+    if matches!(kind, "compact" | "learn") {
+        op.depends = l
+            .operations
+            .iter()
+            .filter(|old| {
                 old.active
-                    && old.kind == kind
-                    && old.tasks == names
-                    && (kind == "compact" || old.text == op.text)
-            }) {
-                old.active = false;
-                old.resolved = Some(op.id.clone());
-            }
+                    && matches!(old.kind.as_str(), "merge" | "related")
+                    && old.tasks.iter().any(|id| names.contains(id))
+            })
+            .map(|old| old.id.clone())
+            .collect();
+        for old in l.operations.iter_mut().filter(|old| {
+            old.active
+                && old.kind == kind
+                && old.tasks == names
+                && (kind == "compact" || old.text == op.text)
+        }) {
+            old.active = false;
+            old.resolved = Some(op.id.clone());
         }
-        for id in &names {
-            l.reviewed.insert(id.clone(), op.versions[id].clone());
-            l.pending.remove(id);
-        }
-        let out = json!(op);
-        l.operations.push(op);
-        Ok(out)
-    })
+    }
+    for id in &names {
+        l.reviewed.insert(id.clone(), op.versions[id].clone());
+        l.pending.remove(id);
+    }
+    let out = json!(op);
+    l.operations.push(op);
+    Ok(out)
 }
 
 fn undo(r: &Value) -> Result<Value> {
@@ -357,7 +367,7 @@ fn overview() -> Result<Value> {
         "history":history::overview(),"retention":retention::overview(),"knowledge":knowledge,
         "stats":{"tasks":tasks.len(),"projects":projects.len(),"pending":l.pending.len(),
         "queue":queue.counts(&tasks)},
-        "gaps":gaps,"notices":notices,"batch":l.batch}),
+        "jobs":jobs::overview(&l,&projects)?,"gaps":gaps,"notices":notices,"batch":l.batch}),
     )
 }
 
@@ -369,7 +379,8 @@ fn guide() -> Value {
         "queue":"Use review with kind queue for one task after checking its original request and subsequent evidence. scope review (verify remaining acceptance), plan, confirm, or wait with until in ISO 8601. Undo the decision to release it. Never infer permission or closure from a PR.",
         "history":"history-list with pending:true; locally inspect every history-read page (session, version, page). Check later corrections and existing tasks. history-review needs session, version, receipts and items with turn, quote, title, reason. Report gaps. Do not forward raw history or promote on your own.",
         "undo":{"id":"G-…","revision":"from overview"},
-        "periodic":"watch runs until paused or stopped. tick accepts limit, budget_ms and import. No model or network traffic is started by the scheduler."
+        "batch":"Human channel only. command: policy, start, pause, resume, cancel, stop, retry or validate. See overview.jobs. cite takes id and task.",
+        "periodic":"watch runs until paused or stopped. tick accepts limit, budget_ms and import. tick never calls a model. Separately authorized batch workers may use the pinned provider."
     })
 }
 
@@ -397,12 +408,19 @@ pub fn command(action: &str, argument: &str) -> Result<Value> {
             if action == "pause" && !enabled() {
                 bail!("governance is off")
             }
-            edit(true, |l| {
+            let result = edit(true, |l| {
                 l.paused = action == "pause";
                 Ok(json!({"enabled":true,"paused":l.paused}))
-            })
+            })?;
+            if action == "enable" {
+                jobs::restart(&read()?)?;
+            }
+            Ok(result)
         }
         _ if !enabled() => bail!("enable local governance first"),
+        "batch" => jobs::command(&r),
+        "batch-runner" => jobs::serve(),
+        "cite" => metrics::cite(&r),
         "undo" => undo(&r),
         "review" => review(&r),
         "scan" => scheduler::scan(&r),

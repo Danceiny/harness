@@ -893,7 +893,7 @@ pub fn cmd_auth_show(args: &Args) -> Result<i32> {
         say(&format!("Note: {}", note));
     }
     if text_of(&request, "state") == "expired" {
-        say("Nobody answered in time. Still needed? Ask again; otherwise take the route that can be undone.");
+        say(expiry_guidance(&request));
     }
     Ok(auth::exit_code(&text_of(&request, "state")))
 }
@@ -945,6 +945,31 @@ pub(crate) fn approval_help(request: &Value) {
         return plan_help(request);
     }
     say(&format!("Waiting for the human: {}", request_line(request)));
+    if request["origin"] == "contract" {
+        if let Some(through) = maybe_project().and_then(|p| auth::shared_notice(&p, request)) {
+            say(&crate::contract::shared_wait(
+                &text_of(request, "id"),
+                through,
+            ));
+            return;
+        }
+    }
+    if approval_agent() {
+        if let Some(project) = maybe_project() {
+            if let Some(hint) = crate::distillation::approval::quiet_wait(&project, request) {
+                say(&hint);
+                return;
+            }
+            if request["state"] == auth::PENDING && request["origin"] == "declared" {
+                approval_advice(
+                    &project,
+                    &text_of(request, "scenario"),
+                    &text_of(request, "scope"),
+                    &text_of(request, "task"),
+                );
+            }
+        }
+    }
     if !field_is_true(request, "notified") && text_of(request, "origin") != "native" {
         say("  nobody was notified (no notification channel is set up): say in your reply that it is waiting");
     }
@@ -961,6 +986,13 @@ pub(crate) fn approval_help(request: &Value) {
     say(&format!(
         "  `harness auth wait {id} --timeout 15m` blocks until they answer"
     ));
+}
+
+fn expiry_guidance(request: &Value) -> &'static str {
+    match text_of(request,"via").as_str(){
+        "" | "asker" => "Nobody answered in time. Still needed? Ask again; otherwise take the route that can be undone.",
+        _ => "The approval expired. Check the result before asking again. This receipt grants no further action.",
+    }
 }
 
 fn report_wait(request: &Value) -> i32 {
@@ -981,12 +1013,34 @@ fn report_wait(request: &Value) -> i32 {
             "Still waiting: {}. Continue with other work or take the route that can be undone.",
             id
         )),
+        "used" => say(&format!(
+            "Already used: {id}. Check the execution result. This receipt cannot be reused."
+        )),
+        "expired" => say(&format!("{id}. {}", expiry_guidance(request))),
         other => say(&format!(
             "{} is {}: there is no approval to act on. Ask again if it is still needed.",
             id, other
         )),
     }
     auth::exit_code(&state)
+}
+
+// Advice is scoped to the agent's plain text output. Never append it to a
+// request record, notification, decision card or machine-readable answer.
+fn approval_agent() -> bool {
+    crate::commands::is_agent() || !auth::agent_origin().is_empty()
+}
+
+fn approval_advice(project: &Project, scenario: &str, scope: &str, task_id: &str) {
+    if let Some(hint) = crate::distillation::approval::advice(project, scenario, scope, task_id) {
+        say(&hint);
+    }
+}
+
+fn cmd_auth_replay(args: &Args) -> Result<i32> {
+    let report = crate::distillation::approval::report(&project()?, args.flag("everywhere"))?;
+    say(&util::json_text(&report)?);
+    Ok(EXIT_OK)
 }
 
 pub fn cmd_auth_request(args: &Args) -> Result<i32> {
@@ -1019,17 +1073,54 @@ pub fn cmd_auth_request(args: &Args) -> Result<i32> {
             .replace_all(&label, "-")
             .into_owned()
     };
-    let (request, status) = file_request(
-        project.as_ref(),
-        &scenario,
-        &scope,
-        &util::one_line(args.opt("what"), 300),
-        args.opt("command"),
-        "",
-        "declared",
-        &task,
-        &session(),
-    )?;
+    let what = util::one_line(args.opt("what"), 300);
+    let mut prepared = None;
+    if scenario == "shared-change" && !args.opt("command").is_empty() && approval_agent() {
+        if let Some(project) = project.as_ref() {
+            prepared = auth::prepare_merge(
+                project,
+                &scope,
+                args.opt("command"),
+                &what,
+                &task,
+                &session(),
+                !args.opt("wait").is_empty(),
+            )?;
+        }
+    }
+    let (request, status) = match prepared {
+        Some((request, status)) if status == auth::DENY => {
+            say(&text_of(&request, "reason"));
+            return Ok(auth::EXIT_DENY);
+        }
+        Some((request, status)) if status == "preflight" => {
+            say(&text_of(&request, "hint"));
+            return Ok(auth::EXIT_ASK);
+        }
+        Some((request, status)) if status == "approved" => {
+            if !args.opt("wait").is_empty() {
+                return wait_for(&text_of(&request, "id"), args.opt("wait"));
+            }
+            say(&format!(
+                "The existing receipt ({}) is reserved for the tool gate. Do not ask again. {}",
+                text_of(&request, "id"),
+                auth::retry_guidance(&request)
+            ));
+            return Ok(auth::EXIT_ASK);
+        }
+        Some(pair) => pair,
+        None => file_request(
+            project.as_ref(),
+            &scenario,
+            &scope,
+            &what,
+            args.opt("command"),
+            "",
+            "declared",
+            &task,
+            &session(),
+        )?,
+    };
     if status == "granted" {
         say(&format!(
             "Go: a standing grant ({}) covers {}/{}.",
@@ -1138,7 +1229,7 @@ fn wait_for(id: &str, asked: &str) -> Result<i32> {
     if capped && text_of(&request, "state") == auth::PENDING {
         say(&format!(
             "The time to wait is over. {}",
-            crate::waits::way_out(id)
+            crate::waits::way_out(&request)
         ));
     }
     Ok(code)
@@ -1903,6 +1994,11 @@ pub fn cmd_auth_check(args: &Args) -> Result<i32> {
             "ask — {} (scenario {}, scope {}, rule {})",
             decision.reason, decision.scenario, decision.scope, decision.rule
         ));
+        if approval_agent() {
+            if let Some(project) = project.as_ref() {
+                approval_advice(project, &decision.scenario, &decision.scope, "");
+            }
+        }
     } else {
         say(&format!("deny — {}", decision.reason));
     }
@@ -3656,6 +3752,14 @@ pub fn cmd_rsi_adopt(args: &Args) -> Result<i32> {
         require_independent: args.flag("require_independent_store"),
     };
     let report = rsi::adopt_checked(&project, &checked, baseline, reverify, &gate)?;
+    crate::mission::event(
+        &project.root,
+        if report.needs_owner {
+            "rsi_needs_owner"
+        } else {
+            "rsi_prepared"
+        },
+    );
     if args.flag("json") {
         say(&auth::python_json(
             &adopt_json(&report),
@@ -4122,6 +4226,9 @@ pub fn cmd_economics_usage(args: &Args) -> Result<i32> {
         }
     };
     let report = crate::usage::report(&project, days, &only, prices.as_ref())?;
+    if !only.is_empty() {
+        crate::mission::usage_observed(&project.root, &report.rows);
+    }
     if args.flag("json") {
         let value =
             serde_json::to_value(&report).map_err(|error| HarnessError::new(error.to_string()))?;
@@ -5739,6 +5846,7 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
         "auth deny" => cmd_auth_deny,
         "auth plan" => cmd_auth_plan,
         "auth withdraw" => cmd_auth_withdraw,
+        "auth replay" => cmd_auth_replay,
         "auth grants" => cmd_auth_grants,
         "auth grant" => cmd_auth_grant,
         "auth revoke" => cmd_auth_revoke,
@@ -6497,6 +6605,393 @@ mod command_tests {
         sandbox
             .run("auth show", &[&id], &[])
             .ends_with("auth show after deny", auth::EXIT_DENY);
+    }
+
+    #[test]
+    fn expired_answer_is_not_an_unanswered_question() {
+        let mut sandbox = Sandbox::new("expired-answer-");
+        let id = "R-20261218-000001";
+        let state = json!({"grants":[],"streaks":{},"agents":[],"requests":{(id):{
+            "id":id,"project":auth::project_key(Some(&sandbox.project())),
+            "scenario":"shared-change","scope":"docs","origin":"declared",
+            "state":"expired","via":"channel:test","once":true,
+            "created":"2026-12-18T09:00:00Z","decided":"2026-12-18T09:00:01Z"
+        }}});
+        fs::write(paths::auth_state(), serde_json::to_vec(&state).unwrap()).unwrap();
+        let answer = sandbox
+            .run("auth show", &[id], &[])
+            .ends_with("expired", auth::EXIT_DENY);
+        assert!(
+            answer.out.contains("The approval expired"),
+            "{}",
+            answer.out
+        );
+        assert!(!answer.out.contains("Nobody answered"));
+        sandbox
+            .run("auth wait", &[id], &[])
+            .ends_with("expired", auth::EXIT_DENY)
+            .says("The approval expired");
+        let mut used = state;
+        used["requests"][id]["state"] = json!("used");
+        fs::write(paths::auth_state(), serde_json::to_vec(&used).unwrap()).unwrap();
+        let spent = sandbox.ok("auth wait", &[id]);
+        assert!(spent.out.contains("cannot be reused"), "{}", spent.out);
+        assert!(!spent.out.contains("Ask again"));
+    }
+
+    const PINNED_MERGE: &str =
+        "gh pr merge 13 --repo acme/shop --squash --match-head-commit 1111111111111111111111111111111111111111";
+
+    fn agent_merge(sandbox: &mut Sandbox, command: &str) -> Outcome {
+        sandbox.run(
+            "auth request",
+            &[
+                "shared-change",
+                "--what",
+                "land reviewed changes",
+                "--scope",
+                "pull-request-merge:acme/shop",
+                "--command",
+                command,
+            ],
+            &[("HARNESS_DRIVEN", "1")],
+        )
+    }
+
+    #[test]
+    fn approval_preflight_prepares_one_question_spent_only_by_the_real_gate() {
+        let mut sandbox = Sandbox::new("merge-preparation-");
+        sandbox.home.set_more("HARNESS_DISTILL", "on");
+        sandbox.policy("[defaults]\nauto_after = 0\n");
+        agent_merge(&mut sandbox, PINNED_MERGE).ends_with("pending", auth::EXIT_ASK);
+        let project = sandbox.project();
+        let gate = |command: &str| {
+            auth::gate(
+                Some(&project),
+                "Bash",
+                command,
+                "",
+                "test",
+                "",
+                "tool",
+                false,
+                None,
+                "",
+                None,
+                None,
+            )
+            .unwrap()
+        };
+        let id = auth::pending(Some(&project)).unwrap()[0]["id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let waiting = gate(PINNED_MERGE);
+        assert_eq!(waiting.action, auth::ASK);
+        assert_eq!(waiting.request["id"], id);
+        assert_eq!(
+            auth::request_reach(&waiting.request),
+            "only this exact command once in the original checkout"
+        );
+        assert_eq!(auth::pending(Some(&project)).unwrap().len(), 1);
+        assert_ne!(
+            sandbox.human("auth approve", &[&id, "--always"]).code,
+            EXIT_OK
+        );
+        sandbox
+            .human("auth approve", &[&id, "--once"])
+            .ends_with("yes", EXIT_OK);
+        agent_merge(&mut sandbox, PINNED_MERGE)
+            .ends_with("still reserved", auth::EXIT_ASK)
+            .says("reserved for the tool gate");
+        assert_eq!(
+            gate(&PINNED_MERGE.replace("pr merge", "pr  merge")).action,
+            auth::ASK
+        );
+        let changed = PINNED_MERGE.replace("11111", "22222");
+        assert_eq!(gate(&changed).action, auth::ASK);
+        assert_eq!(auth::get_request(&id).unwrap()["state"], "approved");
+        assert_eq!(gate(PINNED_MERGE).action, auth::ALLOW);
+        assert_eq!(auth::get_request(&id).unwrap()["state"], "used");
+        assert_ne!(gate(PINNED_MERGE).action, auth::ALLOW);
+    }
+
+    #[test]
+    fn approval_preflight_respects_an_exact_refusal_on_both_paths() {
+        let mut sandbox = Sandbox::new("merge-refusal-");
+        sandbox.home.set_more("HARNESS_DISTILL", "on");
+        sandbox.policy("[defaults]\nauto_after = 0\n");
+        let project = sandbox.project();
+        agent_merge(&mut sandbox, PINNED_MERGE).ends_with("pending", auth::EXIT_ASK);
+        let row = auth::pending(Some(&project)).unwrap().remove(0);
+        sandbox
+            .human("auth deny", &[row["id"].as_str().unwrap()])
+            .ends_with("no", EXIT_OK);
+        agent_merge(&mut sandbox, PINNED_MERGE).ends_with("still no", auth::EXIT_DENY);
+        let d = auth::gate(
+            Some(&project),
+            "Bash",
+            PINNED_MERGE,
+            "",
+            "test",
+            "",
+            "tool",
+            false,
+            None,
+            "",
+            None,
+            None,
+        )
+        .unwrap();
+        assert_eq!(d.action, auth::DENY);
+        assert!(auth::pending(Some(&project)).unwrap().is_empty());
+        agent_merge(&mut sandbox, &PINNED_MERGE.replace("11111", "22222"))
+            .ends_with("new head", auth::EXIT_ASK);
+    }
+
+    #[test]
+    fn approval_preflight_never_spends_a_pre_freeze_receipt_in_a_freeze() {
+        for cli_first in [false, true] {
+            check_short_freeze(cli_first);
+        }
+    }
+
+    fn check_short_freeze(cli_first: bool) {
+        let mut sandbox = Sandbox::new("merge-freeze-");
+        sandbox.home.set_more("HARNESS_DISTILL", "on");
+        sandbox.policy("[defaults]\nauto_after = 0\n");
+        let project = sandbox.project();
+        let config = project.config_path();
+        let mut text = fs::read_to_string(&config).unwrap();
+        text.push_str(
+            r#"
+[[freeze]]
+from = "2026-12-24T00:00:00Z"
+until = "2026-12-24T00:01:00Z"
+reason = "Year-end freeze"
+scenarios = ["shared-change"]
+targets = ["pull-request-merge:*"]
+"#,
+        );
+        fs::write(&config, text).unwrap();
+        sandbox.at("2026-12-23T23:59:30Z");
+        agent_merge(&mut sandbox, PINNED_MERGE).ends_with("pending", auth::EXIT_ASK);
+        let row = auth::pending(Some(&project)).unwrap().remove(0);
+        let id = row["id"].as_str().unwrap();
+        assert_eq!(row["prepared"], true);
+        sandbox
+            .human("auth approve", &[id])
+            .ends_with("yes", EXIT_OK);
+        assert_eq!(auth::get_request(id).unwrap()["once"], true);
+        sandbox.at("2026-12-24T00:00:01Z");
+        if cli_first {
+            agent_merge(&mut sandbox, PINNED_MERGE).ends_with("emergency", auth::EXIT_ASK);
+            assert_eq!(auth::get_request(id).unwrap()["state"], "expired");
+        }
+        let project = sandbox.project();
+        let d = auth::gate(
+            Some(&project),
+            "Bash",
+            PINNED_MERGE,
+            "",
+            "test",
+            "",
+            "tool",
+            false,
+            None,
+            "",
+            None,
+            None,
+        )
+        .unwrap();
+        assert_eq!(d.action, auth::ASK);
+        assert_ne!(d.request["id"], id);
+        assert!(d.request.get("freeze").is_some());
+        assert_eq!(auth::get_request(id).unwrap()["state"], "expired");
+        sandbox
+            .human("auth deny", &[d.request["id"].as_str().unwrap()])
+            .ends_with("freeze refusal", EXIT_OK);
+        sandbox.at("2026-12-24T00:01:01Z");
+        agent_merge(&mut sandbox, PINNED_MERGE).ends_with("no revival", auth::EXIT_DENY);
+        assert!(auth::pending(Some(&project)).unwrap().is_empty());
+    }
+
+    #[test]
+    fn approval_preflight_stops_before_notifying_after_repeated_withdrawals() {
+        let mut sandbox = Sandbox::new("merge-avoid-");
+        sandbox.home.set_more("HARNESS_DISTILL", "on");
+        sandbox.policy("[defaults]\nauto_after = 0\n");
+        let log = sandbox.repo.join("delivered");
+        config::set_value(
+            &paths::engineer_config(),
+            "notify",
+            "command",
+            &json!(format!("cat >> {}", shell::quote(&log.to_string_lossy()))),
+        )
+        .unwrap();
+        let project = sandbox.project();
+        for minute in [1, 2] {
+            sandbox.at(&format!("2026-12-18T09:0{minute}:00Z"));
+            agent_merge(
+                &mut sandbox,
+                &PINNED_MERGE.replace("13", &minute.to_string()),
+            )
+            .ends_with("pending", auth::EXIT_ASK);
+            let row = auth::pending(Some(&project)).unwrap().remove(0);
+            sandbox.at(&format!("2026-12-18T09:0{minute}:20Z"));
+            sandbox.ok(
+                "auth withdraw",
+                &[row["id"].as_str().unwrap(), "--why", "already merged"],
+            );
+        }
+        assert!(fs::metadata(&log).unwrap().len() > 0);
+        fs::write(&log, "").unwrap();
+        sandbox.at("2026-12-18T09:03:00Z");
+        agent_merge(&mut sandbox, PINNED_MERGE)
+            .ends_with("check first", auth::EXIT_ASK)
+            .says("No approval requested");
+        assert_eq!(fs::metadata(&log).unwrap().len(), 0);
+        assert!(auth::pending(Some(&project)).unwrap().is_empty());
+        let observed = || {
+            let report = crate::distillation::approval::report(&project, false).unwrap();
+            assert!(report["interruptions_saved"].is_null());
+            report["observed_preflight"]["follow_up"].clone()
+        };
+        assert_eq!(observed()["window_open"], 1);
+        sandbox.at("2026-12-18T09:03:15Z");
+        agent_merge(&mut sandbox, PINNED_MERGE).ends_with("still needed", auth::EXIT_ASK);
+        assert_eq!(auth::pending(Some(&project)).unwrap().len(), 1);
+        assert!(fs::metadata(&log).unwrap().len() > 0);
+        let after = observed();
+        assert_eq!(after["filed"], 1);
+        assert_eq!(after["unresolved"], 1);
+        assert_eq!(after["seconds_to_filing_total"], 15);
+    }
+
+    #[test]
+    fn approval_replay_avoids_a_second_prompt_but_never_approves() {
+        let mut sandbox = Sandbox::new("learned-notification-");
+        sandbox.home.set_more("HARNESS_DISTILL", "on");
+        config::set_value(
+            &paths::engineer_config(),
+            "notify",
+            "command",
+            &json!("cat >/dev/null"),
+        )
+        .unwrap();
+        let project_key = auth::project_key(Some(&sandbox.project()));
+        let mut state = json!({"requests": {}, "agents": [], "streaks": {}, "grants": []});
+        for minute in [1, 2] {
+            let id = format!("R-20261218-{minute:06}");
+            state["requests"][&id] = json!({
+              "id":id,"project":project_key,"scenario":"shared-change","scope":"docs","origin":"declared",
+              "state":"used","via":"channel:test","once":true,"notified":true,
+              "created":format!("2026-12-18T09:0{minute}:00Z"),
+              "decided":format!("2026-12-18T09:0{minute}:20Z")
+            });
+        }
+        fs::write(paths::auth_state(), serde_json::to_vec(&state).unwrap()).unwrap();
+        let args = ["shared-change", "--what", "publish an example"];
+        let run = |s: &mut Sandbox, now: &str| {
+            s.run(
+                "auth request",
+                &args,
+                &[("HARNESS_DRIVEN", "1"), ("HARNESS_NOW", now)],
+            )
+            .ends_with("still waiting", auth::EXIT_ASK)
+        };
+        let first = run(&mut sandbox, "2026-12-18T09:03:00Z");
+        assert!(first.out.contains("Avoid a second prompt"), "{}", first.out);
+        assert!(!first.out.contains("approve R-"));
+        let measured = sandbox
+            .run(
+                "auth replay",
+                &[],
+                &[("HARNESS_NOW", "2026-12-18T09:03:01Z")],
+            )
+            .ends_with("recorded deferral", EXIT_OK);
+        let report: Value = serde_json::from_str(&measured.out).unwrap();
+        assert_eq!(report["observed_routing"]["deferred_requests"], 1);
+        assert_eq!(report["observed_routing"]["unresolved"], 1);
+        assert!(report["interruptions_saved"].is_null());
+        let later = run(&mut sandbox, "2026-12-18T09:03:31Z");
+        assert!(
+            !later.out.contains("Avoid a second prompt"),
+            "{}",
+            later.out
+        );
+        assert!(later.out.contains("approve R-"), "{}", later.out);
+    }
+
+    #[test]
+    fn approval_replay_leaves_authority_and_machine_answers_intact() {
+        let mut sandbox = Sandbox::new("gates-approval-replay-");
+        sandbox.home.set_more("HARNESS_DISTILL", "on");
+        let agent = &[("HARNESS_DRIVEN", "1")];
+        let argv = ["--json", "--", "git", "push", "--force", "origin", "main"];
+        let check = sandbox
+            .run("auth check", &argv, agent)
+            .ends_with("agent check", auth::EXIT_ASK);
+        let decision: Value = serde_json::from_str(&check.out).unwrap();
+        assert_eq!(decision["action"], auth::ASK);
+        let project_key = auth::project_key(Some(&project().unwrap()));
+        let mut state = json!({"requests": {}, "agents": [], "streaks": {}, "grants": []});
+        for minute in [1, 2] {
+            let id = format!("R-20261218-{minute:06}");
+            state["requests"][&id] = json!({
+                "id": id, "project": project_key, "what": "private example",
+                "scenario": decision["scenario"], "scope": decision["scope"],
+                "origin": "hook", "once": true, "via": "tty", "state": "used",
+                "created": format!("2026-12-18T09:0{minute}:00Z"),
+                "decided": format!("2026-12-18T09:0{minute}:01Z")
+            });
+        }
+        let before = serde_json::to_vec(&state).unwrap();
+        fs::write(paths::auth_state(), &before).unwrap();
+        for options in [&[][..], &["--everywhere"][..]] {
+            let out = sandbox.ok("auth replay", options).out;
+            assert_eq!(serde_json::from_str::<Value>(&out).unwrap()["labeled"], 2);
+            assert!(!out.contains("private example"));
+        }
+        let plain = &argv[1..];
+        sandbox
+            .run("auth check", plain, agent)
+            .ends_with("history is advisory", auth::EXIT_ASK)
+            .says("Repeated question");
+        let human = sandbox
+            .run("auth check", plain, &[])
+            .ends_with("human check", auth::EXIT_ASK);
+        assert!(!human.out.contains("Repeated question"));
+        let paused = sandbox
+            .run(
+                "auth check",
+                plain,
+                &[("HARNESS_DRIVEN", "1"), ("HARNESS_DISTILL", "off")],
+            )
+            .ends_with("paused", auth::EXIT_ASK);
+        assert_eq!(paused.out, human.out);
+        assert_eq!(sandbox.run("auth check", &argv, agent).out, check.out);
+        sandbox.ok(
+            "task new",
+            &[
+                "Review delivery",
+                "--layer",
+                "system",
+                "--dod",
+                "check target",
+            ],
+        );
+        let high = tasks::focused().unwrap();
+        tasks::clear_focus_for(&high).unwrap();
+        let hint = crate::distillation::approval::advice(
+            &sandbox.project(),
+            &text_of(&decision, "scenario"),
+            &text_of(&decision, "scope"),
+            &high.id,
+        )
+        .unwrap();
+        assert!(hint.contains("High-bar review"), "{hint}");
+        assert_eq!(fs::read(paths::auth_state()).unwrap(), before);
     }
 
     #[test]

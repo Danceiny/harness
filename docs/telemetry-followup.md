@@ -19,7 +19,7 @@ Requests and stream frames use the same measurement points. A single stream can 
 
 For each level, divide hits by hits plus misses. A miss includes an unreadable file. Show an empty denominator as unavailable. A historical hit can be superseded and never verifies current status.
 
-Each lookup contributes to one duration bucket. The inclusive upper bounds for `lookup_le_10ms`, `lookup_le_100ms`, `lookup_le_1s`, `lookup_le_2s`, `lookup_le_3s` and `lookup_le_5s` are 10 ms, 100 ms, 1 s, 2 s, 3 s and 5 s. Longer reads use `lookup_gt_5s`. These are local read durations across all levels, including failed reads. A percentile is only known to its bucket. Model generation, host display and background refresh are outside this timer.
+Each lookup contributes to one duration bucket. New clients distinguish reads up to 1 ms and 5 ms. Original grants retain the combined 10 ms band. The inclusive upper bounds for `lookup_le_10ms`, `lookup_le_100ms`, `lookup_le_1s`, `lookup_le_2s`, `lookup_le_3s` and `lookup_le_5s` are 10 ms, 100 ms, 1 s, 2 s, 3 s and 5 s. Longer reads use `lookup_gt_5s`. These are local read durations across all levels, including failed reads. A percentile is only known to its bucket. Model generation, host display and background refresh are outside this timer.
 
 ## Background work
 

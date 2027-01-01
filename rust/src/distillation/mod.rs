@@ -1,5 +1,6 @@
 //! Question distillation. The host only writes to the authorized local
 //! outbox. All mutations of the organization archive are serialized.
+pub(crate) mod approval;
 mod archive;
 mod capture;
 mod evaluation;

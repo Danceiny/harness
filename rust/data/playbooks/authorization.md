@@ -27,6 +27,20 @@ One test: can this step be undone? If yes, act without asking and say why it is 
 9. **Execute exactly the grant**: stay inside its scope, capture the result with `harness prove -- <command>`, and report what was done and where. A wider scope needs a new request. Produces: evidence id and a report line.
 10. **Use standing grants**: three consecutive approvals of the same thing (the same command from the same directory; for a message, the same recipient; for a `shared-change`, the same target) become a standing grant, except on the red lines of step 6, which ask every time; check `harness auth grants` before asking again. Run exactly the approved command: a reworded one is a new question. A standing grant never widens, and the human can tune the scenarios (`harness auth policy`). Produces: fewer, narrower asks.
 
+## Before repeating a question
+
+Name the effect the task requires and the one fact the human must supply. Check the live target first.
+For a merge, compare the requested head with the actual result. An already merged head needs verification.
+A new head needs a fresh assessment. Neither observation grants permission for another write.
+
+If the only need is a pending decision, use the block command from `harness dod check` with its exact
+`--need`. When the command omits `--ask`, the original channel accepted this question. Do not send it
+again. Keep a different need separate. If the decision changed, check its scope before taking any action.
+
+When a question recurs, try to disprove the proposed shortcut in a scratch home. Start without history.
+Vary one fact at a time, such as the target, the plan or channel delivery. Record the smallest failure as a
+regression test. Count notifications and decisions separately. A prediction cannot replace a receipt.
+
 ## Checks
 - For a reversible step, did I act and say why it is?
 - For the rest, did I look for the branch that avoids it first?

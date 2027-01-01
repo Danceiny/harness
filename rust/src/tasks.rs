@@ -8154,7 +8154,7 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
                             &format!(
                                 "waiting for the human: {} — took a route that does not need it? `harness auth withdraw <id> \
                                  --why \"<what you did instead>\"`; cannot finish without it? `harness task block --reason \
-                                 \"<fact>\" --need {} --ask <ask-id>`",
+                                 \"<fact>\" --need {}`",
                                 pending
                                     .iter()
                                     .take(8)
@@ -8162,9 +8162,9 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
                                     .collect::<Vec<_>>()
                                     .join(", "),
                                 if pending.len() == 1 {
-                                    crate::waits::block_need(pending[0])
+                                    crate::waits::block_args(pending[0], Some(task))
                                 } else {
-                                    "'review each pending request in harness auth list'".to_string()
+                                    "'review each pending request in harness auth list' --ask <ask-id>".to_string()
                                 }
                             ),
                             "",

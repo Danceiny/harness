@@ -4824,11 +4824,52 @@ fn tell_human(policy: &Policy, request: &mut Value, project: Option<&Project>) -
     Ok(())
 }
 
+/// A request can keep its id while moving to a red line. Bind the receipt
+/// to what actually went to the channel, including the plan and target.
+fn notice_terms(r: &Value) -> String {
+    util::digest(
+        &json!([
+            r["id"],
+            r["created"],
+            r["project"],
+            r["checkout"],
+            r["task"],
+            r["origin"],
+            r["level"],
+            r["scenario"],
+            r["scope"],
+            r["what"],
+            r["command"],
+            r["facts"],
+            r["rule"],
+            r["fingerprint"],
+            r["freeze"],
+            r["remote"],
+            r["plan"],
+            r["asked"]
+        ])
+        .to_string(),
+        32,
+    )
+}
+
+pub(crate) fn current_notice(r: &Value) -> bool {
+    r["notified"] == true && r["notice_terms"] == notice_terms(r)
+}
+
 /// Write down how the human was told of a request: by a message of its own, or `through` another one.
 fn record_told(request: &mut Value, notified: bool, through: &str) -> Result<()> {
     let ident = text_field(request, "id").to_string();
+    // Compute before reloading the ledger. It may have changed during delivery.
+    let terms =
+        (notified && !text_field(request, "task").is_empty()).then(|| notice_terms(request));
     let record = |request: &mut Value| {
         request["notified"] = Value::Bool(notified);
+        if let Some(terms) = &terms {
+            request["notice_terms"] = json!(terms);
+        } else if let Some(fields) = request.as_object_mut() {
+            fields.remove("notice_terms");
+        }
         if !through.is_empty() {
             request[TOLD_WITH] = Value::String(through.to_string());
         } else if let Some(fields) = request.as_object_mut() {

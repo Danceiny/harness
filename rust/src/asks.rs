@@ -350,11 +350,19 @@ fn block_ask_problem(blocked: &tasks::Blocked, asks: &[Ask]) -> Option<String> {
     }
 }
 
-fn problems_for(asks: &[Ask], task: &Task, moment: util::Moment) -> Vec<String> {
+fn problems_for(asks: &[Ask], task: &Task, moment: util::Moment, local: bool) -> Vec<String> {
     let mut problems = Vec::new();
     if let Some(blocked) = &task.blocked {
-        if let Some(problem) = block_ask_problem(blocked, asks) {
-            problems.push(problem);
+        // Only the owner can verify a wait against this engineer's approval ledger.
+        match local.then(|| crate::waits::block_notice(task)).flatten() {
+            Some(crate::waits::Notice::Pending) => (),
+            Some(crate::waits::Notice::Ended) => problems.push(
+                "This approval is no longer pending. Check its status and resume with `harness task unblock`. Do not ask again.".into(),
+            ),
+            Some(crate::waits::Notice::Missing) => problems.push(
+                "Cannot verify the approval record. Check `harness auth list --all` before reporting a wait. Do not repeat a request.".into(),
+            ),
+            None => problems.extend(block_ask_problem(blocked, asks)),
         }
     }
     for ask in asks.iter().filter(|ask| ask.status == DRAFT) {
@@ -387,7 +395,7 @@ pub fn gate_problems_in(
     let Ok(asks) = load_in(dir) else {
         return Vec::new();
     };
-    problems_for(&asks, task, moment)
+    problems_for(&asks, task, moment, dir == tasks::task_dir(&task.id))
 }
 
 /// Record what somebody else has to do. It is a draft until it is sent.
@@ -1265,7 +1273,7 @@ pub fn gate_problems(task: &Task, moment: Option<util::Moment>) -> Vec<String> {
     let Ok(asks) = load(&task.id) else {
         return Vec::new(); // an unreadable record is reported by the task's own gate, not twice
     };
-    problems_for(&asks, task, moment)
+    problems_for(&asks, task, moment, true)
 }
 
 /// Whether an ask can carry a block: it must exist on the task and have been sent. The error

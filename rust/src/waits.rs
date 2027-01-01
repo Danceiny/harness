@@ -73,12 +73,11 @@ pub fn left(project: Option<&Project>, request: &Value) -> Result<TimeDelta> {
     Ok((limit - age(request)).max(TimeDelta::zero()))
 }
 
-/// Only describe a pending choice. The answer is one shell argument, even
-/// when a target includes punctuation. Never infer a target from the title.
-pub(crate) fn block_need(record: &Value) -> String {
+/// The only decision a wait may name. Never infer a target from the title.
+fn once(record: &Value) -> Option<String> {
     let id = field(record, "id");
-    if record["state"] != auth::PENDING || record.get("freeze").is_some() {
-        return crate::shell::quote(&format!("review request {id}"));
+    if record.get("freeze").is_some() {
+        return None;
     }
     let answer = format!("{} once", auth::answer_for(record));
     let (parsed, alone) = auth::chat_decisions(&answer);
@@ -88,23 +87,119 @@ pub(crate) fn block_need(record: &Value) -> String {
         String::new()
     };
     if answer.contains(['`', '\n', '\r'])
+        || util::one_line(&answer, 300) != answer
         || (auth::red(record) && target.is_empty())
         || !alone
         || !matches!(parsed.as_slice(), [one] if one.id==id && one.yes && one.named==target && one.mode=="once" && one.note.is_empty())
     {
-        return crate::shell::quote(&format!("review request {id}"));
+        return None;
     }
-    crate::shell::quote(&answer)
+    Some(answer)
+}
+
+/// A channel receipt can carry one wait. It says nothing about whether
+/// someone read the message or what their answer will be.
+#[derive(Debug, PartialEq)]
+pub(crate) enum Notice {
+    Pending,
+    Ended,
+    Missing,
+}
+
+fn notice(task: &Task, record: &Value) -> Option<Notice> {
+    if task.id.is_empty() || task.root.is_empty() || field(record, "task") != task.id {
+        return None;
+    }
+    let project = Project::new(&task.root);
+    if !tasks::in_checkout(task, &project.root)
+        || field(record, "project") != auth::project_key(Some(&project))
+        || field(record, "checkout") != paths::checkout(&project.root)
+    {
+        return None;
+    }
+    match field(record, "state") {
+        "denied" | "approved" | "used" | "expired" | "withdrawn" => return Some(Notice::Ended),
+        auth::PENDING => (),
+        _ => return None,
+    }
+    if !auth::current_notice(record)
+        || !matches!(field(record, "level"), auth::ORDINARY | auth::RED)
+        || (auth::red(record) && !record["plan"].is_object())
+        || !auth::remote_of(record).is_empty()
+        || record.get("assistance").is_some()
+        || record.get("prior_denial").is_some()
+        || util::parse_iso(field(record, "created")).ok()? > util::now()
+    {
+        return None;
+    }
+    match field(record, "origin") {
+        "declared" | "tripwire" => (),
+        "contract" => {
+            crate::contract::decision_changes(&project.root, record)?;
+        }
+        _ => return None,
+    }
+    Some(Notice::Pending)
+}
+
+/// Re-read the live, expiry-normalised ledger at the block and again at
+/// Stop. No cached score, extracted substring or other task's receipt counts.
+pub(crate) fn block_notice(task: &Task) -> Option<Notice> {
+    let block = task.blocked.as_ref()?;
+    if !block.ask.is_empty() || task.state != "blocked" {
+        return None;
+    }
+    notice_for_need(task, &block.need)
+}
+
+pub(crate) fn notice_for_need(task: &Task, need: &str) -> Option<Notice> {
+    let id = need.strip_prefix("approve ")?.split_once(' ')?.0;
+    if !id.starts_with("R-") {
+        return None;
+    }
+    let Ok(record) = auth::get_request(id) else {
+        // An old decision may have aged out. Absence is neither proof of
+        // delivery nor a reason to solicit the same decision again.
+        let (answers, alone) = auth::chat_decisions(need);
+        return (alone && matches!(answers.as_slice(), [one] if one.id == id && one.yes && one.mode == "once" && one.note.is_empty()))
+            .then_some(Notice::Missing);
+    };
+    if field(&record, "id") != id || once(&record)? != need {
+        return None;
+    }
+    notice(task, &record)
+}
+
+/// Keep the need one shell argument, even when a target contains punctuation.
+fn block_need(record: &Value) -> String {
+    if record["state"] == auth::PENDING {
+        if let Some(answer) = once(record) {
+            return crate::shell::quote(&answer);
+        }
+    }
+    crate::shell::quote(&format!("review request {}", field(record, "id")))
+}
+
+pub(crate) fn block_args(record: &Value, task: Option<&Task>) -> String {
+    let need = block_need(record);
+    if task.and_then(|t| notice(t, record)) == Some(Notice::Pending) && once(record).is_some() {
+        return need;
+    }
+    format!("{need} --ask <ask-id>")
 }
 
 /// What there is to do once a wait is over.
 pub fn way_out(record: &Value) -> String {
     let request = field(record, "id");
-    let need = block_need(record);
+    let task = field(record, "task");
+    let task = (task.starts_with("T-") && !task.contains(['/', '\\']))
+        .then(|| tasks::load(task).ok())
+        .flatten();
+    let need = block_args(record, task.as_ref());
     format!(
         "No answer is not a yes. If a route that can be undone gets the task done, take it: `harness auth withdraw {request} \
          --why \"<what you did instead>\"` tells the human. If there is none: `harness task block --reason \"<fact>\" --need \
-         {need} --ask <ask-id>`, and the request stays open."
+         {need}`, and the request stays open."
     )
 }
 
@@ -202,6 +297,8 @@ mod tests {
         r["scope"] = json!("protected-push:main#123");
         assert_eq!(block_need(&r), "'approve R-20270101-123456 main once'");
         r["scope"] = json!("protected-push:--note#123");
+        assert!(!block_need(&r).contains("approve"));
+        r["scope"] = json!("x".repeat(300));
         assert!(!block_need(&r).contains("approve"));
         r["level"] = json!("scenario");
         assert_eq!(block_need(&r), "'approve R-20270101-123456 once'");

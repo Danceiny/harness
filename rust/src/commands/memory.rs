@@ -37,6 +37,7 @@ pub fn cmd_memory_add(args: &Args) -> Result<i32> {
             .into_iter()
             .find(|m| m.id == origin)
         else {
+            inbox::get(project, origin)?;
             bail!("{origin} is not in this checkout's inbox");
         };
         source = message.id.clone();

@@ -42,7 +42,7 @@ export function jobViews({el,button,tr,draw,line,note,time,join,count,list,openT
   function receipt(result,request) {
     if (request.command==='policy') return tr('调度设置已保存。','Schedule saved.')
     if (['start','validate'].includes(request.command) && result?.id) { selected=result.id; historyPage=0; filterState='' }
-    return join(result?.id || request.id,state(result?.state) || tr('已提交','Submitted'),result?.reason || result?.error)
+    return join(result?.id || request.id,tr('操作已提交','Request submitted'),result?.reason || result?.error)
   }
 
   function policy({project,report}) {
@@ -98,6 +98,20 @@ export function jobViews({el,button,tr,draw,line,note,time,join,count,list,openT
     return line(keys.map(k=>command('govern-'+k+'-'+row.id,choices[k][0],join(row.id,label(row.project),choices[k][1]),
       ()=>({command:k,id:row.id,revision:row.revision}),!Number.isSafeInteger(row.revision))))
   }
+  function original(source) {
+    const quote = text => el('div',{class:'govern-quote'},text)
+    let row
+    try { row=JSON.parse(source) } catch { return quote(source) }
+    if (!row || typeof row!=='object') return quote(source)
+    const group = (title,entries)=>entries.length>0 && el('div',{},el('strong',{},title),entries.map(quote))
+    const texts = entries=>list(entries).map(r=>r?.text).filter(t=>typeof t==='string' && t)
+    return [
+      group(tr('原始目标','Original goal'),[row.title,row.goal].filter(t=>typeof t==='string' && t)),
+      group(tr('原始约束','Original constraints'),texts(row.constraints)),
+      group(tr('验收条件','Acceptance criteria'),texts(row.dod)),
+      el('details',{},el('summary',{},tr('完整脱敏输入','Full redacted input')),quote(JSON.stringify(row,null,2)))]
+  }
+  const callsFor = item => list(item.attempts).length ? item.attempts : item.usage ? [item.usage] : []
   function batches({report,project,known,move}) {
     const jobs = report.jobs
     const all = list(jobs.batches).filter(b=>scope(project,b) || (b.project==='*' && list(b.items).some(i=>i.project===project)))
@@ -105,6 +119,8 @@ export function jobViews({el,button,tr,draw,line,note,time,join,count,list,openT
     const filtered = all.filter(b=>!filterState || b.state===filterState)
     const row = filtered.find(b=>b.id===selected) || filtered[0]
     const items = list(row?.items)
+    const usage = items.flatMap(callsFor)
+    const tokens = usage.every(u=>Number.isSafeInteger(u.tokens)) ? count(sum(usage,'tokens')) : '—'
     const total = k=>items.filter(i=>i.state===k).length
     const finished = items.filter(i=>!['pending','running'].includes(i.state)).length
     const ops = new Map(report.operations.map(op=>[op.id,op]))
@@ -121,7 +137,8 @@ export function jobViews({el,button,tr,draw,line,note,time,join,count,list,openT
       !project && note(tr('先选择项目。跨项目整理需显式选择全部已授权项目。','Choose a project. Select all authorized projects explicitly for a cross-project batch.')),
       row ? el('article',{class:'govern-batch'},
         line(el('h2',{},join(label(row.project),row.id)),el('strong',{role:'status'},state(row.state))),
-        note(join(time(row.at),state(row.trigger),Number.isFinite(row.elapsed_ms) && count(row.elapsed_ms)+' ms',row.reason)),
+        note(join(time(row.at),state(row.trigger),Number.isFinite(row.elapsed_ms) && (row.elapsed_ms===0 ? '< 1 s' : count(row.elapsed_ms)+' ms'),
+          usage.length>0 && join(tr('调用 ','Calls ')+count(usage.length),tokens+' Token'),row.reason)),
         el('progress',{'aria-label':tr('批次进度','Batch progress'),value:finished,max:items.length || 1}),
         line(el('strong',{},finished+' / '+items.length),join(tr('扫描 ','Scanned ')+count(row.checked),tr('未处理 ','Remaining ')+count(items.length-finished))),
         controls(row,items),
@@ -132,13 +149,13 @@ export function jobViews({el,button,tr,draw,line,note,time,join,count,list,openT
           metric(tr('新增知识','Distilled'),count(results.filter(o=>o.kind==='learn').length),tr('按知识条数','Knowledge entries'))),
         !items.length && note(tr('本批没有处理条目。','No items in this batch.')),
         items.map((item,i)=>{
-          const attempts = list(item.attempts).length ? item.attempts : item.usage ? [item.usage] : []
+          const attempts = callsFor(item)
           return el('details',{'data-key':'item-'+row.id+'-'+i},
             el('summary',{},join(state(item.state),item.project,item.task,item.reason)),
             known.has(item.task) && button('govern-open-'+i,tr('打开原任务','Open original task'),()=>openTask(item.task)),
             item.version && note(tr('来源版本 ','Source version '),item.version),
             item.verdict?.status && note(join(state(item.verdict.status),item.verdict.reason)),
-            item.source && el('div',{class:'govern-quote'},item.source),
+            item.source && original(item.source),
             list(item.operations).map(id=>{
               const op=ops.get(id)
               return [note(join(id,state(op?.kind),op?.reason)),

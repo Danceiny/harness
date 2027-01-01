@@ -251,3 +251,17 @@ test('net needs measured pairs and known costs, failed versions stop while suspe
   assert.match(text(),/Blocked/)
   assert.equal(find('validate-G-3'),undefined)
 })
+
+test('the receipt never freezes a queued state over finished work', async()=>{
+  const item={...active.items[0], attempts:[{tokens:111}], source:JSON.stringify({goal:'Keep tests',constraints:[{text:'No deploy'}]})}
+  const completed={...active,state:'completed',items:[item]}
+  const {desk,find,click,text}=fixture(r=>r.action==='overview' ? {...modern,jobs:{...jobs,batches:[completed]}} : {...active,state:'queued'})
+  await desk.reload()
+  find('govern-project').onchange({target:{value:'atlas'}})
+  click('govern-start')
+  await click('govern-start-confirm')
+  assert.doesNotMatch(text(),/Queued/)
+  assert.match(text(),/Completed/)
+  assert.match(text(),/111 Token/)
+  assert.match(text(),/Original constraints No deploy/)
+})

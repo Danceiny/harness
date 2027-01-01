@@ -29,6 +29,12 @@ pub(crate) fn proposals(
     gc_runtime::suggest(runtime, &Value::Array(rows))
 }
 
+pub(crate) type Receipts = BTreeMap<String, (String, util::Moment)>;
+
+fn in_window(t: &Task, at: util::Moment) -> bool {
+    util::parse_iso(&t.created).is_ok_and(|start| at >= start)
+}
+
 type Pool = BTreeMap<String, Task>;
 // A request to run a check, or one any reviewer can satisfy, is not a
 // personal decision. Ambiguous requests stay visible for verification.
@@ -57,6 +63,198 @@ fn choice(text: &str) -> bool {
     ]
     .iter()
     .any(|v| text.contains(v))
+}
+
+// These are alternatives the agent can try without exercising the owner's
+// authority. Keep the request open as a risk until a reviewer actually answers.
+fn independent_path(ask: &str, block: &str) -> bool {
+    let text = format!("{ask} {block}").to_lowercase();
+    [
+        "用户或另一个会话",
+        "用户或独立审阅",
+        "a quiet machine for the full gate, or maintainer decision",
+        "another session can confirm",
+    ]
+    .iter()
+    .any(|term| text.contains(term))
+}
+
+fn timeline(t: &Task) -> Vec<Value> {
+    t.history
+        .iter()
+        .filter_map(|h| {
+            let date = h.what.strip_prefix("deadline set to ")?;
+            util::parse_iso(date).ok()?;
+            Some(json!({"recorded":h.at,"deadline":date}))
+        })
+        .collect()
+}
+
+// A branch name alone is just a lead. Require every signed revision to
+// belong to the merged head and never infer that a deployment succeeded.
+fn overdue_review(t: &Task, flags: &Value, receipts: &Receipts, cwd: &std::path::Path) -> Value {
+    let open: Vec<_> = t
+        .dod
+        .iter()
+        .filter(|d| d.status == "open")
+        .map(|d| &d.id)
+        .collect();
+    let heads: BTreeSet<_> = t
+        .dod
+        .iter()
+        .filter(|d| d.status == "attested")
+        .map(|d| d.head.as_deref().unwrap_or(""))
+        .collect();
+    let mut leads = Vec::new();
+    let mut verified = Vec::new();
+    if !matches!(t.branch.as_str(), "" | "main" | "master" | "HEAD") {
+        let prefix = format!("{}#", project(t));
+        let suffix = format!("@{}", t.branch);
+        for (key, (sha, at)) in receipts
+            .iter()
+            .filter(|(k, _)| k.starts_with(&prefix) && k.ends_with(&suffix))
+        {
+            leads.push(key);
+            if in_window(t, *at)
+                && !heads.is_empty()
+                && heads.iter().all(|head| {
+                    matches!(head.len(), 12 | 40 | 64)
+                        && head.bytes().all(|c| c.is_ascii_hexdigit())
+                        && util::git_ask(
+                            cwd,
+                            &["merge-base", "--is-ancestor", head, &format!("{sha}^2")],
+                        )
+                        .0 == 0
+                })
+            {
+                verified.push(json!({"pr":key,"merge":sha}));
+            }
+        }
+    }
+    let next = if !flags["decision"].is_null() {
+        "owner"
+    } else if t.state == "blocked" || t.blocked.is_some() {
+        "verify_blocker"
+    } else if !open.is_empty() {
+        "finish_acceptance"
+    } else if verified.is_empty() {
+        "verify_delivery"
+    } else {
+        "review_closeout"
+    };
+    json!({"created":t.created,"deadline":t.deadline,"deadline_history":timeline(t),
+        "branch_candidates":leads,"verified_revisions":verified,"open_criteria":open,"next":next})
+}
+
+// Group only requests to publish the same branch when one attested commit
+// contains the other. Every source record and approval remains independent.
+fn publication(t: &Task) -> Option<&str> {
+    let b = t.blocked.as_ref()?;
+    let request = b.need.to_lowercase();
+    if matches!(t.branch.as_str(), "" | "HEAD" | "main" | "master")
+        || !(request.contains("pull request") || request.contains("开 pr"))
+    {
+        return None;
+    }
+    let head = t.dod.first()?.head.as_deref()?;
+    (matches!(head.len(), 12 | 40 | 64)
+        && head.bytes().all(|c| c.is_ascii_hexdigit())
+        && t.dod
+            .iter()
+            .all(|d| d.status == "attested" && d.head.as_deref() == Some(head)))
+    .then_some(head)
+}
+
+fn owner_actions(pool: &Pool, alerts: &Value) -> Vec<Vec<String>> {
+    let mut actions: Vec<Vec<String>> = vec![];
+    for t in pool
+        .values()
+        .filter(|t| !alerts[&t.id]["decision"].is_null())
+    {
+        if let Some(head) = publication(t) {
+            if let Some(group) = actions.iter_mut().find(|g| {
+                g.iter().all(|id| {
+                    let other = &pool[id];
+                    if other.branch != t.branch || project(other) != project(t) {
+                        return false;
+                    }
+                    let Some(rev) = publication(other) else {
+                        return false;
+                    };
+                    let Ok(cwd) = std::env::current_dir() else {
+                        return false;
+                    };
+                    util::git_ask(&cwd, &["merge-base", "--is-ancestor", head, rev]).0 == 0
+                        || util::git_ask(&cwd, &["merge-base", "--is-ancestor", rev, head]).0 == 0
+                })
+            }) {
+                group.push(t.id.clone());
+                continue;
+            }
+        }
+        actions.push(vec![t.id.clone()]);
+    }
+    actions
+}
+
+pub(crate) fn reconcile(pool: &Pool, view: &mut Value) -> util::Result<()> {
+    let cwd = std::env::current_dir()?;
+    let receipts = merges();
+    let mut overdue = json!({});
+    for (id, t) in pool {
+        let flags = &view["alerts"][id];
+        if flags["risk"]["reasons"]
+            .as_array()
+            .is_some_and(|r| r.iter().any(|k| k == "overdue"))
+        {
+            overdue[id] = overdue_review(t, flags, &receipts, &cwd);
+        }
+    }
+    view["overdue"] = overdue;
+    Ok(())
+}
+
+// The runtime only suggests a next check. A failed, partial or fabricated
+// answer never changes membership, the local findings or who must decide.
+pub(crate) fn advise(view: &mut Value, runtime: Option<&str>) {
+    let mut rows = Vec::new();
+    for (id, x) in view["overdue"].as_object().into_iter().flatten() {
+        let count = |key: &str| x[key].as_array().map_or(0, Vec::len);
+        let day = |key: &str| {
+            x[key]
+                .as_str()
+                .unwrap_or_default()
+                .chars()
+                .take(10)
+                .collect::<String>()
+        };
+        let title = format!(
+            "{} {} changes={} matched={} open={} next={} {}",
+            day("created"),
+            day("deadline"),
+            count("deadline_history"),
+            count("verified_revisions"),
+            count("open_criteria"),
+            x["next"].as_str().unwrap_or_default(),
+            util::one_line(view["titles"][id].as_str().unwrap_or_default(), 65)
+        );
+        rows.push(json!({"overdue":true,"id":id,"title":title}));
+    }
+    let total = rows.len();
+    let (mode, groups, notes) = gc_runtime::suggest(runtime, &Value::Array(rows));
+    let mut reviewed = 0;
+    for (ids, note) in groups.into_iter().zip(notes) {
+        if matches!(
+            note.as_str(),
+            "verify_delivery" | "finish_checks" | "clarify_owner" | "follow_up"
+        ) {
+            for id in ids {
+                view["overdue"][&id]["suggested_check"] = json!(note);
+                reviewed += 1;
+            }
+        }
+    }
+    view["overdue_review"] = json!({"runtime":mode,"reviewed":reviewed,"total":total});
 }
 
 fn decisions(pool: &Pool) -> util::Result<BTreeMap<String, Vec<String>>> {
@@ -108,7 +306,16 @@ fn decisions(pool: &Pool) -> util::Result<BTreeMap<String, Vec<String>>> {
                     .keys()
                     .any(|k| k.starts_with(&prefix))
             });
-            let tag = if stale || terminal(t) || ask.status != crate::asks::ASKED || delivered {
+            let alternative = independent_path(
+                &ask.what,
+                t.blocked.as_ref().map_or("", |b| b.reason.as_str()),
+            );
+            let tag = if alternative
+                || stale
+                || terminal(t)
+                || ask.status != crate::asks::ASKED
+                || delivered
+            {
                 "check"
             } else if human && (choice(&ask.what) || pr.is_match(&ask.what)) {
                 "decision"
@@ -143,7 +350,7 @@ pub(crate) fn protected(pool: &Pool) -> util::Result<BTreeSet<String>> {
 
 // Only count a local merge receipt for the current project and matching branch.
 // A closed issue, a missing checkout or a semantic match cannot settle open work.
-pub(crate) fn merges() -> BTreeMap<String, String> {
+pub(crate) fn merges() -> Receipts {
     let mut receipts = BTreeMap::new();
     let Ok(cwd) = std::env::current_dir() else {
         return receipts;
@@ -158,14 +365,20 @@ pub(crate) fn merges() -> BTreeMap<String, String> {
             "log",
             "--first-parent",
             "--merges",
-            "--format=%H %s",
+            "--format=%H %cI %s",
             "origin/main",
             "--",
         ],
     );
     if status == 0 {
         for line in lines.lines() {
-            let Some((sha, rest)) = line.split_once(" Merge pull request #") else {
+            let Some((meta, rest)) = line.split_once(" Merge pull request #") else {
+                continue;
+            };
+            let Some((sha, date)) = meta.split_once(' ') else {
+                continue;
+            };
+            let Ok(at) = util::parse_iso(date) else {
                 continue;
             };
             let Some((pr, source)) = rest.split_once(" from ") else {
@@ -174,14 +387,14 @@ pub(crate) fn merges() -> BTreeMap<String, String> {
             let Some((_, branch)) = source.split_once('/') else {
                 continue;
             };
-            receipts.insert(format!("{project}#{pr}@{branch}"), sha.to_string());
+            receipts.insert(format!("{project}#{pr}@{branch}"), (sha.to_string(), at));
         }
     }
     receipts
 }
 // Only a branch delivered into this project's mainline can supersede an
 // attested task. Reject abbreviated IDs that are not unambiguously commits.
-fn delivered(t: &Task, receipts: &BTreeMap<String, String>) -> Option<String> {
+fn delivered(t: &Task, receipts: &Receipts) -> Option<String> {
     if !matches!(t.state.as_str(), "queued" | "active" | "stalled")
         || t.branch.is_empty()
         || t.urgent == Some(true)
@@ -209,17 +422,19 @@ fn delivered(t: &Task, receipts: &BTreeMap<String, String>) -> Option<String> {
         return None;
     }
     let cwd = std::env::current_dir().ok()?;
-    for (key, sha) in receipts {
+    for (key, (sha, at)) in receipts {
         if !key.starts_with(&prefix) || !key.ends_with(&suffix) {
             continue;
         }
-        if heads.iter().all(|head| {
-            util::git_ask(
-                &cwd,
-                &["merge-base", "--is-ancestor", head, &format!("{sha}^2")],
-            )
-            .0 == 0
-        }) {
+        if in_window(t, *at)
+            && heads.iter().all(|head| {
+                util::git_ask(
+                    &cwd,
+                    &["merge-base", "--is-ancestor", head, &format!("{sha}^2")],
+                )
+                .0 == 0
+            })
+        {
             return Some(format!(
                 "attested work merged as {key} at {sha}; original verdict unchanged"
             ));
@@ -228,7 +443,7 @@ fn delivered(t: &Task, receipts: &BTreeMap<String, String>) -> Option<String> {
     None
 }
 
-pub(crate) fn reason(t: &Task, receipts: &BTreeMap<String, String>) -> Option<String> {
+pub(crate) fn reason(t: &Task, receipts: &Receipts) -> Option<String> {
     if t.state == "cancelled" {
         return Some("cancelled".into());
     }
@@ -276,7 +491,10 @@ pub(crate) fn reason(t: &Task, receipts: &BTreeMap<String, String>) -> Option<St
     let key = format!("{}#{number}@{}", project(t), t.branch);
     receipts
         .get(&key)
-        .map(|sha| format!("superseded by merged PR {key} at {sha}; original verdict unchanged"))
+        .filter(|(_, at)| in_window(t, *at))
+        .map(|(sha, _)| {
+            format!("superseded by merged PR {key} at {sha}; original verdict unchanged")
+        })
 }
 
 // The management view is built only after archive decisions. It cannot
@@ -590,6 +808,7 @@ pub(crate) fn watch(pool: &Pool, view: &mut Value) -> util::Result<()> {
         g["attention"] = json!(ids);
     }
     view["titles"] = titles;
+    view["owner_actions"] = json!(owner_actions(pool, &events));
     view["alerts"] = events;
     Ok(())
 }
@@ -602,11 +821,31 @@ pub(crate) fn board() -> util::Result<Value> {
         .collect();
     let mut view = refreshed(&pool, &saved);
     watch(&pool, &mut view)?;
+    reconcile(&pool, &mut view)?;
     Ok(view)
 }
 
 pub(crate) fn display(view: &Value, previous: Option<&Value>) -> String {
     let mut lines = vec![];
+    if previous.is_none() {
+        if let Some(actions) = view["owner_actions"].as_array() {
+            lines.push(format!(
+                "Owner decisions: {} · overdue records: {}",
+                actions.len(),
+                view["overdue"].as_object().map_or(0, serde_json::Map::len)
+            ));
+            for ids in actions.iter().filter_map(Value::as_array) {
+                let members = ids.iter().filter_map(Value::as_str).collect::<Vec<_>>();
+                if let Some(first) = members.first() {
+                    lines.push(format!(
+                        "  {} ({})",
+                        view["titles"][*first].as_str().unwrap_or(""),
+                        members.join(", ")
+                    ));
+                }
+            }
+        }
+    }
     for goal in view["goals"].as_array().into_iter().flatten() {
         let mut counts = [0; 3];
         let mut first = None;
@@ -649,7 +888,13 @@ pub(crate) fn display(view: &Value, previous: Option<&Value>) -> String {
 }
 
 fn changes() -> util::Result<Option<String>> {
-    let view = board()?;
+    let pool: Pool = tasks::all_tasks()?
+        .into_iter()
+        .map(|t| (t.id.clone(), t))
+        .collect();
+    let saved = util::read_json(&review_path())?.unwrap_or_default();
+    let mut view = refreshed(&pool, &saved);
+    watch(&pool, &mut view)?;
     let mut text = String::new();
     util::update_json(
         &paths::home().join("portfolio-alerts.json"),
@@ -771,7 +1016,16 @@ mod tests {
             title: "Watch CI on PR #7 (fix @abc) until checks conclude".into(),
             ..Default::default()
         };
-        let receipts = BTreeMap::from([("demo#7@fix".into(), "sha".into())]);
+        let receipts = BTreeMap::from([(
+            "demo#7@fix".into(),
+            (
+                "sha".into(),
+                util::parse_iso("2026-12-21T10:00:00Z").unwrap(),
+            ),
+        )]);
+        t.created = "2026-12-22T01:00:00Z".into();
+        assert!(reason(&t, &receipts).is_none());
+        t.created = "2026-12-21T08:00:00Z".into();
         assert!(reason(&t, &receipts).is_some());
         t.dod.push(tasks::Item {
             status: "open".into(),
@@ -868,5 +1122,23 @@ mod tests {
                 matches!(status, "asked" | "draft")
             );
         }
+    }
+
+    #[test]
+    fn evidence_and_independent_review_are_not_user_approvals() {
+        assert!(independent_path("确认验收", "只有用户或另一个会话能确认"));
+        assert!(!independent_path("确认验收", "只有用户能确认"));
+        let t = Task {
+            id: "T-demo-20260101-a".into(),
+            branch: "topic".into(),
+            state: "active".into(),
+            ..Default::default()
+        };
+        let receipts = BTreeMap::from([("demo#7@topic".into(), ("abcd".into(), util::now()))]);
+        let report = overdue_review(&t, &json!({}), &receipts, std::path::Path::new("."));
+        assert_eq!(report["verified_revisions"], json!([]));
+        assert_eq!(report["branch_candidates"].as_array().unwrap().len(), 1);
+        assert_eq!(report["next"], "verify_delivery");
+        assert_eq!(report["deadline_history"], json!([]));
     }
 }

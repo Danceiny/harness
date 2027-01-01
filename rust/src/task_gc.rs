@@ -191,7 +191,7 @@ fn apply_batch(plans: &[Value]) -> Result<()> {
 fn apply_checked(
     a: &Value,
     protected: &BTreeSet<String>,
-    receipts: &BTreeMap<String, String>,
+    receipts: &crate::portfolio::Receipts,
     batch: bool,
 ) -> Result<()> {
     if !batch && a["portfolio"] == true {
@@ -446,6 +446,8 @@ fn full_review(
     let (plans, mut report) = portfolio_plan(pool, ids, notes)?;
     let goals = crate::portfolio::organize(pool, &mut report["after_confirmation"], model);
     crate::portfolio::watch(pool, &mut report["after_confirmation"])?;
+    crate::portfolio::reconcile(pool, &mut report["after_confirmation"])?;
+    crate::portfolio::advise(&mut report["after_confirmation"], model);
     say(&format!("Management goals · {goals}"));
     say(&format!("Full task review · {mode}"));
     say(&util::json_text(&report)?);

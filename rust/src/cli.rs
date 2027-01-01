@@ -709,6 +709,7 @@ fn specs() -> &'static Vec<CmdSpec> {
             "Every open task, by priority; --team adds every engineer on this machine.",
             false,
             vec![
+                opt("runtime","review overdue tasks with --goals --json: auto, claude, codex or none"),
                 flag("goals","show personal goals, decisions, risks and acceptance milestones"),
                 flag("team", "every engineer on this machine, read-only"),
                 flag("json", "one snapshot for another program: tasks, requests and asks of this engineer"),

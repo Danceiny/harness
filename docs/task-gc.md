@@ -68,3 +68,18 @@ new requirements reuse an existing open task.
 Inspect a record with `harness gc --restore-task T-a --dry-run`.
 In your own terminal run `harness gc --restore-task T-a` to restore one original state.
 Other group members stay archived. Retained evidence stays pinned. Removed duplicate timestamps cannot be recovered.
+
+### Overdue review
+
+`harness board --goals --json` checks retained tasks against their deadlines, recorded schedule changes,
+open acceptance criteria and the current repository's merge history. Without a change record only the saved date is known.
+A matching branch is a lead. Signed revisions must belong to the merged branch and the merge must postdate task creation.
+A merge proves neither deployment nor acceptance. An independent review path keeps the question open for verification.
+Related requests to open a PR on the same project and branch may share a decision when their signed revisions share lineage.
+Each authorization still needs separate verification.
+
+Use `harness board --goals --json --runtime codex` or `harness board --goals --json --runtime claude` for next-step suggestions.
+Full task review also runs this pass using the selected runtime. Input includes aliases, redacted titles, creation and due dates,
+counts of schedule changes, outstanding criteria and merge matches, and local responsibility.
+The `overdue_review` field records source and coverage. Suggestions cannot change deadlines, approvals or archive eligibility.
+Local checks remain available when a runtime fails.

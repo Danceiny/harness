@@ -39,7 +39,7 @@ bet
 bet add	--expect --from --in --over --task -t
 bet list	--all
 bet settle	--held --missed --saw --unclear
-board	--goals --json --team
+board	--goals --json --runtime --team
 bootstrap	--boundaries --environments --linters --write
 brief	--mode --resume --source
 chain	--against --from

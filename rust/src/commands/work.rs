@@ -733,11 +733,22 @@ pub fn cmd_clock(args: &Args) -> Result<i32> {
 }
 
 pub fn cmd_board(args: &Args) -> Result<i32> {
+    let runtime = args.opt("runtime");
+    if !runtime.is_empty()
+        && (!args.flag("goals")
+            || !args.flag("json")
+            || !matches!(runtime, "auto" | "claude" | "codex" | "none"))
+    {
+        bail!("use --goals --json --runtime auto|claude|codex|none")
+    }
     if args.flag("goals") {
         if args.flag("team") {
             bail!("--goals describes one engineer; omit --team")
         }
-        let view = crate::portfolio::board()?;
+        let mut view = crate::portfolio::board()?;
+        if !runtime.is_empty() {
+            crate::portfolio::advise(&mut view, Some(runtime));
+        }
         if args.flag("json") {
             say(&util::json_text(&view)?);
         } else {

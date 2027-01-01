@@ -243,14 +243,16 @@ pub fn suggest(runtime: Option<&str>, candidates: &Value) -> Suggestions {
         originals.insert(alias.clone(), row["id"].take());
         row["id"] = Value::String(alias);
     }
-    let instruction = if items[0]["management"] == true {
+    let instruction = if items[0]["overdue"] == true {
+        "Audit overdue records. Fields are created day, deadline, recorded schedule changes, merged revisions, open acceptance count, local next responsibility and title. Choose one next check per ID. Group by action, using EXACTLY one of verify_delivery, finish_checks, clarify_owner, follow_up as each summary. Never infer release from merge. Include every ID exactly once."
+    } else if items[0]["management"] == true {
         "Create a personal goal board, independent of archiving. For a large portfolio aim for 10 to 15 outcome goals TOTAL across all projects. Each title starts with project, queue and status. Never mix projects. Include EVERY ID exactly once, even singleton goals. Review records may share a goal with backlog items, never imply completion. Prefer one concrete Chinese outcome label per group, order most actionable reviews first."
     } else if items[0]["portfolio"] == true {
         "Review this person's complete portfolio. Cluster OPEN tasks into a small number of coherent goals per project, including follow-ups, waiting work and milestones. For CLOSED tasks group only the same delivery. Never mix projects or OPEN with CLOSED. Give each group a concise Chinese goal name. Avoid guessing."
     } else {
         "Group only tasks delivering the same concrete outcome, including CI, review and follow-ups for the same PR. Never group by topic or workflow alone."
     };
-    let coverage = if items[0]["management"] == true {
+    let coverage = if items[0]["management"] == true || items[0]["overdue"] == true {
         "Include all IDs."
     } else {
         "Omit singletons."

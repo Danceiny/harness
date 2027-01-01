@@ -40,3 +40,28 @@ representative failures remain available beyond normal expiry. Different output
 is kept conservatively, so one cause can have multiple samples. Other logs remain
 subject to the existing retention policy. If interrupted, rerun the review to
 resume the pending group. A changed task or restored directory stops stale cleanup.
+
+## Review all projects and restore a task
+
+Run `harness gc --tasks --all --dry-run` to review this engineer's entire board, including available projects.
+The default runtime receives temporary IDs, project identifiers, states and redacted titles of up to 85 characters.
+For offline review use `harness gc --tasks --all --runtime none --dry-run`.
+Conflicting goal suggestions are discarded. The runtime groups work. Local checks decide eligibility.
+
+Run `harness gc --tasks --all` in a human terminal to confirm the batch. Completed and cancelled
+tasks are candidates. Open acceptance items, signs of incomplete delivery in summaries, dependencies
+and incomplete evidence can keep completed tasks on the board. A narrow set of sync and CI follow-ups
+can be superseded by a matching project, PR number and branch in local origin/main merge history.
+Open tasks with evidence for every attested requirement can also qualify when every attested commit
+belongs to the merged branch. Local merge history is not automatically fetched. Original verdicts survive. Groups commit sequentially. Repeat review after an interruption.
+
+After confirmation, `harness brief` shows current and next work, normally three and seven tasks.
+Explicitly urgent work can exceed the limit. Waiting work, items to review and backlog goals are counted
+separately. Nonurgent queued tasks without a deadline go dormant after seven days without an update.
+The view recomputes from current states without changing them. Before the first review a board with
+over 20 records prompts for cleanup. Simple requests with the same project, title and goal and no
+new requirements reuse an existing open task.
+
+Inspect a record with `harness gc --restore-task T-a --dry-run`.
+In your own terminal run `harness gc --restore-task T-a` to restore one original state.
+Other group members stay archived. Retained evidence stays pinned. Removed duplicate timestamps cannot be recovered.

@@ -173,6 +173,30 @@ fn plan(tasks: &[&Task], summaries: &[String]) -> Result<Value> {
 }
 
 fn apply(a: &Value) -> Result<()> {
+    apply_checked(a, &BTreeSet::new(), &BTreeMap::new(), false)
+}
+
+fn apply_batch(plans: &[Value]) -> Result<()> {
+    let pool = tasks::all_tasks()?
+        .into_iter()
+        .map(|t| (t.id.clone(), t))
+        .collect();
+    let protected = crate::portfolio::protected(&pool);
+    let receipts = crate::portfolio::merges();
+    for a in plans {
+        apply_checked(a, &protected, &receipts, true)?;
+    }
+    Ok(())
+}
+fn apply_checked(
+    a: &Value,
+    protected: &BTreeSet<String>,
+    receipts: &BTreeMap<String, String>,
+    batch: bool,
+) -> Result<()> {
+    if !batch && a["portfolio"] == true {
+        return apply_batch(std::slice::from_ref(a));
+    }
     let key = digest(a);
     let path = archive(&key)?;
     let sources = a["sources"]
@@ -186,6 +210,7 @@ fn apply(a: &Value) -> Result<()> {
     }
     let mut locks = vec![];
     let mut todo = vec![];
+    let full = a["portfolio"] == true;
     for id in ids {
         if !safe(id) {
             bail!("invalid task id")
@@ -200,7 +225,13 @@ fn apply(a: &Value) -> Result<()> {
             continue;
         }
         let src = &sources[id];
-        if missing(&t).is_none()
+        let ineligible = if full {
+            protected.contains(id)
+                || crate::portfolio::reason(&t, receipts).is_none_or(|r| src["disposition"] != r)
+        } else {
+            missing(&t).is_none()
+        };
+        if ineligible
             || json!(missing(&t)) != src["reason"]
             || t.root != src["root"]
             || digest(t.loaded.as_ref().unwrap()) != src["version"]
@@ -222,7 +253,7 @@ fn apply(a: &Value) -> Result<()> {
         gc_evidence::prune(t, &saved["sources"][&t.id]["evidence"])?
     }
     for mut t in todo {
-        if missing(&t).is_none() {
+        if !full && missing(&t).is_none() {
             bail!("project recovered before archival")
         }
         let mut raw = t.loaded.take().unwrap();
@@ -300,12 +331,27 @@ fn candidates(pool: &BTreeMap<String, Task>) -> Value {
 pub fn review(args: &Args) -> Result<bool> {
     let runtime = args.opt("runtime");
     let id = args.opt("archived");
-    let only = args.flag("tasks") || !runtime.is_empty() || !id.is_empty();
+    let restore_id = args.opt("restore_task");
+    let only =
+        !restore_id.is_empty() || args.flag("tasks") || !runtime.is_empty() || !id.is_empty();
     if args.flag("auto") || args.flag("release_all") || !args.opt("task").is_empty() {
         if only {
             bail!("task archive options cannot be combined with lease selectors or --auto")
         }
         return Ok(false);
+    }
+    if !restore_id.is_empty() {
+        if !id.is_empty() || !runtime.is_empty() || args.flag("tasks") || args.flag("all") {
+            bail!("restore one task at a time")
+        }
+        let a = lookup(restore_id)?;
+        say(&util::json_text(&a["sources"][restore_id])?);
+        if !args.flag("dry_run") {
+            human("Restore an archived task")?;
+            restore(restore_id)?;
+            say("Restored original state. Pinned evidence remains retained.");
+        }
+        return Ok(true);
     }
     if !id.is_empty() {
         say(&util::json_text(&lookup(id)?)?);
@@ -319,9 +365,10 @@ pub fn review(args: &Args) -> Result<bool> {
         return Ok(false);
     }
     let interactive = terminal && !args.flag("dry_run") && human("Task archive").is_ok();
+    let full = args.flag("tasks") && args.flag("all");
     let mut pool = BTreeMap::new();
     for t in tasks::all_tasks()? {
-        if missing(&t).is_some() && safe(&t.id) {
+        if (full || missing(&t).is_some()) && safe(&t.id) {
             pool.insert(t.id.clone(), t);
         }
     }
@@ -341,7 +388,15 @@ pub fn review(args: &Args) -> Result<bool> {
         return Ok(only);
     }
     if !interactive {
-        say("Task archive preview only. Confirm in a human terminal with harness gc --tasks.")
+        say(if full {
+            "Task archive preview only. Confirm in a human terminal with harness gc --tasks --all."
+        } else {
+            "Task archive preview only. Confirm in a human terminal with harness gc --tasks."
+        })
+    }
+    if full {
+        full_review(&pool, (!runtime.is_empty()).then_some(runtime), interactive)?;
+        return Ok(true);
     }
     let candidates = candidates(&pool);
     // A dry run restricts writes, not how we generate the proposal.
@@ -358,6 +413,118 @@ pub fn review(args: &Args) -> Result<bool> {
     Ok(only)
 }
 
+// Restore only this record. Other members keep their immutable archive and
+// retained evidence. Never infer a new acceptance state or move the focus.
+fn restore(id: &str) -> Result<()> {
+    if !safe(id) {
+        bail!("expected original task id")
+    }
+    let path = record(id);
+    let _slot = crate::governance::reserve_focus(id)?;
+    let _lock = util::locked(&path, util::LOCK_TIMEOUT)?;
+    let a = lookup(id)?;
+    if archive(&digest(&a))?.with_extension("pending").exists() {
+        bail!("finish the pending archive first")
+    }
+    let t = tasks::load(id)?;
+    let mut raw = t.loaded.ok_or_else(|| HarnessError::new("missing task"))?;
+    raw.as_object_mut()
+        .ok_or_else(|| HarnessError::new("invalid task"))?
+        .remove("archived_into");
+    util::write_json(&path, &raw, util::DEFAULT_MODE)?;
+    let restored = tasks::load(id)?;
+    tasks::index_in(&paths::tasks_dir(), &restored);
+    Ok(())
+}
+
+fn full_review(
+    pool: &BTreeMap<String, Task>,
+    model: Option<&str>,
+    interactive: bool,
+) -> Result<()> {
+    let (mode, ids, notes) = crate::portfolio::proposals(pool, model);
+    let (plans, report) = portfolio_plan(pool, ids, notes)?;
+    say(&format!("Full task review · {mode}"));
+    say(&util::json_text(&report)?);
+    if interactive {
+        human("Archive reviewed task groups")?;
+        say("Archive all listed candidates, pin evidence and compact repeated events? [y/N]");
+        let mut line = String::new();
+        io::stdin().read_line(&mut line)?;
+        if matches!(line.trim(), "y" | "Y" | "yes") {
+            apply_batch(&plans)?;
+            util::write_json(
+                &crate::portfolio::review_path(),
+                &report["after_confirmation"],
+                util::DEFAULT_MODE,
+            )?;
+            say("Review saved. Use harness gc --archived <original-id> to inspect.");
+        }
+    }
+    Ok(())
+}
+fn portfolio_plan(
+    pool: &BTreeMap<String, Task>,
+    ids: Vec<Vec<String>>,
+    notes: Vec<String>,
+) -> Result<(Vec<Value>, Value)> {
+    use crate::portfolio;
+    let receipts = portfolio::merges();
+    let protected = portfolio::protected(pool);
+    let mut reasons = BTreeMap::new();
+    let mut rejected = BTreeMap::new();
+    let mut plans = vec![];
+    let mut retained = pool.clone();
+    let mut archive = vec![];
+    let components = groups(pool, ids, notes);
+    for (members, notes) in &components {
+        let mut partitions: BTreeMap<_, Vec<&Task>> = BTreeMap::new();
+        for id in members {
+            let t = &pool[id];
+            if protected.contains(id) {
+                continue;
+            }
+            let Some(reason) = portfolio::reason(t, &receipts) else {
+                continue;
+            };
+            if let Err(e) = gc_evidence::preserve(t) {
+                rejected.insert(id, e.to_string());
+                continue;
+            }
+            reasons.insert(id.clone(), reason.clone());
+            partitions
+                .entry((portfolio::project(t), &t.state, &t.branch, reason))
+                .or_default()
+                .push(t);
+        }
+        for ts in partitions.values() {
+            let mut a = plan(
+                ts,
+                if ts.len() == members.len() {
+                    notes
+                } else {
+                    &[]
+                },
+            )?;
+            let mut preview = vec![];
+            for t in ts {
+                a["sources"][&t.id]["disposition"] = json!(reasons[&t.id]);
+                retained.remove(&t.id);
+                preview.push(
+                    json!({"id":t.id,"title":t.title,"state":t.state,"reason":reasons[&t.id]}),
+                );
+            }
+            a["portfolio"] = json!(true);
+            archive.push(preview);
+            plans.push(a);
+        }
+    }
+    let dashboard = portfolio::dashboard(&retained, &components);
+    Ok((
+        plans,
+        json!({"total":pool.len(),"archive":archive,"skipped":rejected,"after_confirmation":dashboard}),
+    ))
+}
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -404,6 +571,34 @@ echo '{{"groups":[]}}'
         assert!(!marker.exists());
     }
 
+    #[test]
+    fn portfolio_keeps_dependencies_and_restores_by_id() {
+        let _home = Home::new("portfolio-");
+        let mut open = fixture("T-open", "active");
+        open.needs.push("T-needed".into());
+        let needed = fixture("T-needed", "done");
+        let ready = fixture("T-ready", "done");
+        std::fs::create_dir_all(&ready.root).unwrap();
+        let pool = [open, needed, ready]
+            .into_iter()
+            .map(|t| (t.id.clone(), t))
+            .collect();
+        let (plans, view) = portfolio_plan(
+            &pool,
+            vec![vec!["T-open".into(), "T-ready".into()]],
+            vec!["shared".into()],
+        )
+        .unwrap();
+        assert_eq!(plans.len(), 1);
+        assert!(plans[0]["sources"]["T-ready"].is_object());
+        assert_eq!(view["after_confirmation"]["remaining"], 2);
+        assert!(!archives().exists());
+        apply(&plans[0]).unwrap();
+        assert_eq!(tasks::all_tasks().unwrap().len(), 2);
+        restore("T-ready").unwrap();
+        assert_eq!(tasks::all_tasks().unwrap().len(), 3);
+        assert_eq!(tasks::load("T-ready").unwrap().state, "done");
+    }
     #[test]
     fn preview_recheck_and_original_lookup() {
         let _home = Home::new("gc-lookup-");

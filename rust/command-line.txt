@@ -123,7 +123,7 @@ followup tick
 formal	
 formal check	
 formal init	
-gc	--all --archived --auto --dry-run --release-all --runtime --task --tasks -a -t
+gc	--all --archived --auto --dry-run --release-all --restore-task --runtime --task --tasks -a -t
 govern	--json --request
 growth	--days --gaps --layer --out
 handoff	--check --json --path --task -t

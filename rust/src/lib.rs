@@ -142,6 +142,7 @@ mod skills;
 pub mod snapshot;
 pub mod stop;
 pub mod summary;
+mod portfolio;
 mod takeover;
 mod task_delivery;
 mod task_gc;

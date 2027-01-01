@@ -703,6 +703,11 @@ pub fn cmd_brief(args: &Args) -> Result<i32> {
             )?);
         }
     }
+    if args.opt("source").is_empty() && args.opt("mode").is_empty() && !args.flag("resume") {
+        if let Some(summary) = crate::portfolio::brief() {
+            say(&summary);
+        }
+    }
     Ok(EXIT_OK)
 }
 
@@ -1004,6 +1009,21 @@ pub fn cmd_task_new(args: &Args) -> Result<i32> {
         .as_ref()
         .filter(|_| args.opt("goal").is_empty())
         .map(|session| util::one_line(&sessions::redact::redact(&session.first_request()).0, 300));
+    // Never ignore newly requested checks, ownership or priority changes.
+    if expected.is_empty()
+        && args.values.iter().all(|(name, value)| {
+            matches!(name.as_str(), "title" | "goal")
+                || value.is_null()
+                || value == false
+                || value == ""
+                || value.as_array().is_some_and(Vec::is_empty)
+        })
+    {
+        if let Some(id) = crate::portfolio::duplicate(&project.root, &title, args.opt("goal")) {
+            say(&format!("Existing open task: {id}"));
+            return Ok(EXIT_OK);
+        }
+    }
     let mut task = tasks::create_inner(
         &project.root,
         None,
@@ -3626,6 +3646,9 @@ pub fn cmd_done(args: &Args) -> Result<i32> {
     let session = std::env::var("HARNESS_SESSION").unwrap_or_default();
     crate::hooks::remember_outputs(&project, &task)?;
     tasks::close(&root, &mut task, &summary, &results)?;
+    if !task.forks.is_empty() || !task.related.is_empty() {
+        say("Review linked follow-ups: harness gc --tasks --all --dry-run");
+    }
     for item in task.outputs.values() {
         say(&item.line());
     }

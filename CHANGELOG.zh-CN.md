@@ -5,6 +5,8 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+
+## [0.2.24] - 2027-01-01
 - 区分各项命令操作、自更新动作和钩子事件，不记录参数。 <!-- cli feature operation-counters -->
 - 单独统计每条追问请求和 MCP 工具调用的结果，避免用进程退出码代替请求结果。 <!-- cli fix stream-request-outcomes -->
 - 区分缓存不存在与读取出错，增加 1 毫秒和 5 毫秒耗时桶。 <!-- cli fix lookup-read-errors -->
@@ -2060,7 +2062,8 @@
 - **集成。** Claude Code（hook、skill、插件）、Codex CLI、ZCode、Qoder、MiniMax Code、dsh 及任何读取 `AGENTS.md` 的工具；通往 LoopX 和 OpenViking 的桥；与 Orca 和 CC Switch 共存；Key 渠道。
 - **一条命令安装与卸载**（`install.sh`），以及 `harness doctor`。
 
-[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.23...HEAD
+[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.24...HEAD
+[0.2.24]: https://github.com/Danceiny/harness/compare/v0.2.23...v0.2.24
 [0.2.23]: https://github.com/Danceiny/harness/compare/v0.2.22...v0.2.23
 [0.2.22]: https://github.com/Danceiny/harness/compare/v0.2.21...v0.2.22
 [0.2.21]: https://github.com/Danceiny/harness/compare/v0.2.20...v0.2.21

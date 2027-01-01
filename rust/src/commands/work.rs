@@ -4228,6 +4228,7 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
         | "telemetry disable"
         | "telemetry off"
         | "telemetry purge"
+        | "telemetry send-now"
         | "telemetry flush" => cmd_telemetry,
         "doctor" => cmd_doctor,
         "whoami" => cmd_whoami,

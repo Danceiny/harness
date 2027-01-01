@@ -35,3 +35,5 @@
 管理员建立专用私有仓库 harness-organization 并给成员只读权限。用 harness-telemetry 标签发布私有附件 telemetry.json。org 填小写组织名，endpoint 填以 /v1/aggregates 结尾的 HTTPS 地址，ingest_key 填 64 位十六进制只写密钥，initial_rate 填 10000，aggregate_only 填 true。禁止放入管理密钥。成员可复制只写密钥，成员变化后应轮换。上报记录不能证明发送者身份。详见[接收端配置](../telemetry/README.md)。
 
 加入前可在自己的终端运行 `harness telemetry check`，核验 GitHub 权限和接收地址，不上报统计。用 `harness telemetry organizations` 离线查看已保存的组织设置。即使已删除项目目录，仍可在任意位置运行 `harness telemetry disconnect`，停止本机所有自愿团队上报并清空待发队列。保留本地计数，不改变强制设备策略。
+
+已授权的组织可用 `harness telemetry send-now` 立即发送符合条件的汇总。 优先处理已有待发批次。仅在核心指标全量采集时提前结算当天计数，保留本地累计值，遵守重试间隔。

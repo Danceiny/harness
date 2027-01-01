@@ -5,6 +5,8 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- 识别大型 Git 配置中的组织来源，仍拒绝不明确的来源。 <!-- cli fix large-organization-config -->
+- 已授权的组织可用 `harness telemetry send-now` 立即发送符合条件的汇总。 <!-- cli feature organization-send-now -->
 - 手动运行 `harness self update` 时，安装器复制的源码构建可升级到经校验的新版正式包。后台检查不会替换源码构建，回滚会恢复来源标记。 <!-- cli fix source-explicit-update -->
 
 ## [0.2.23] - 2026-12-31

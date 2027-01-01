@@ -369,6 +369,7 @@ telemetry off
 telemetry organizations	
 telemetry preview	
 telemetry purge	
+telemetry send-now	
 telemetry status	
 template	
 testbed	

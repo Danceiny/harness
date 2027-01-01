@@ -194,8 +194,14 @@ pub fn manage(cmd: &str) -> util::Result<i32> {
         }
         fs::create_dir_all(file.parent().unwrap().join("organizations"))?;
     }
+    if cmd == "telemetry send-now" {
+        if organization(&p).is_none() || !active(&p, &load(&file)?) {
+            return Err(HarnessError::new("no active organization consent"));
+        }
+        return flush(&p, true);
+    }
     if cmd == "telemetry flush" {
-        return flush(&p);
+        return flush(&p, false);
     }
     let _lock = util::locked(&file, Duration::from_secs(6))?;
     if cmd == "telemetry invite" && file.exists() {
@@ -392,8 +398,14 @@ impl State {
                 .as_i64()
                 .is_some_and(|d| d <= day && day.saturating_sub(d) <= 7)
         });
+        self.close_batch(day, send)?;
+        self.day = day;
+        self.angle = (draw()? % 3) as usize;
+        Ok(())
+    }
+    fn close_batch(&mut self, day: i64, send: bool) -> util::Result<()> {
         if send
-            && self.day < day
+            && self.day <= day
             && day.saturating_sub(self.day) <= 7
             && !self.daily.is_empty()
             && draw()? < self.rate
@@ -420,8 +432,6 @@ impl State {
         }
         self.daily.clear();
         self.detail.clear();
-        self.day = day;
-        self.angle = (draw()? % 3) as usize;
         Ok(())
     }
     fn count(&mut self, f: &str, m: &str, n: u64, send: bool) {
@@ -665,7 +675,7 @@ fn check_profile(
     }
     Ok(())
 }
-fn flush(p: &Policy) -> util::Result<i32> {
+fn flush(p: &Policy, include_today: bool) -> util::Result<i32> {
     let file = path(p);
 
     if !file.exists() {
@@ -694,7 +704,13 @@ fn flush(p: &Policy) -> util::Result<i32> {
         save(&file, &s)?;
         return Ok(0);
     }
+    if include_today && s.pending.is_empty() && s.rate == 10000 {
+        s.close_batch(t / 86400, true)?;
+    }
     let Some(b) = s.pending.first().cloned() else {
+        if include_today {
+            crate::commands::say("No eligible batch. Check sampling and today's counters.");
+        }
         save(&file, &s)?;
         return Ok(0);
     };
@@ -765,6 +781,9 @@ fn flush(p: &Policy) -> util::Result<i32> {
             s.retry = 0;
             s.scheduled_until = 0;
             save(&file, &s)?;
+            if include_today {
+                crate::commands::say("Organization batch acknowledged.");
+            }
             return Ok(0);
         }
     }
@@ -816,6 +835,21 @@ mod tests {
         }
         assert!(!valid("features", "/home/private"));
         assert!(!valid("metrics", "prompt"));
+    }
+    #[test]
+    fn same_day_delivery_preserves_totals_without_replaying_counts() {
+        let mut s = State::default();
+        s.rotate(100, true, 10000).unwrap();
+        s.count("followup", "l1_hit", 2, true);
+        s.close_batch(100, true).unwrap();
+        assert_eq!(s.pending.len(), 1);
+        assert_eq!(s.pending[0]["body"]["rows"][0]["count"], 2);
+        assert!(s.daily.is_empty());
+        s.count("followup", "l1_hit", 1, true);
+        s.rotate(101, true, 10000).unwrap();
+        assert_eq!(s.pending.len(), 2);
+        assert_eq!(s.pending[1]["body"]["rows"][0]["count"], 1);
+        assert_eq!(s.totals["followup/l1_hit"], 3);
     }
     #[test]
     fn rotate_and_revoke() {

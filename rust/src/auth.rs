@@ -4735,6 +4735,32 @@ fn file_with(
 /// The request through which the human was told of this one, when several checkouts ask the same.
 const TOLD_WITH: &str = "told_with";
 
+/// Another checkout can carry the prompt, never this checkout's receipt.
+/// A failed re-delivery leaves the old id on file, so check it is still live.
+pub(crate) fn shared_notice<'a>(project: &Project, request: &'a Value) -> Option<&'a str> {
+    let id = request.get(TOLD_WITH)?.as_str()?;
+    if id.is_empty()
+        || id == text_field(request, "id")
+        || state_of(request) != PENDING
+        || request["notified"] == true
+        || !shared(request)
+    {
+        return None;
+    }
+    let carrier = get_request(id).ok()?;
+    if state_of(&carrier) != PENDING
+        || carrier["notified"] != true
+        || !same_question(&carrier, request)
+    {
+        return None;
+    }
+    // A checkout can disappear or revert its file before its next review.
+    // Only defer to a card that can still be opened for the same live terms.
+    let root = paths::checkout_root(project, carrier["checkout"].as_str()?)?;
+    crate::contract::decision_changes(&root, &carrier)?;
+    Some(id)
+}
+
 /// How an unanswered request waits: a red line, and a change on another machine, first need a plan.
 fn waits_as(level: &str, remote: &str, planned: bool) -> &'static str {
     if (level == RED || !remote.is_empty()) && !planned {
@@ -4815,12 +4841,22 @@ fn record_told(request: &mut Value, notified: bool, through: &str) -> Result<()>
         empty_state(),
         util::PRIVATE_MODE,
         |state| {
-            if let Some(request) = state
-                .get_mut("requests")
-                .and_then(Value::as_object_mut)
-                .and_then(|requests| requests.get_mut(&ident))
-            {
-                record(request);
+            if let Some(requests) = state.get_mut("requests").and_then(Value::as_object_mut) {
+                if let Some(current) = requests.get_mut(&ident) {
+                    record(current);
+                    // A sibling may withdraw without ever looking at its request again.
+                    // Keep its cancellation addressed to the replacement notification.
+                    if notified && state_of(current) == PENDING && shared(current) {
+                        for other in requests.values_mut() {
+                            if state_of(other) == PENDING
+                                && other["notified"] != true
+                                && same_question(other, request)
+                            {
+                                other[TOLD_WITH] = Value::String(ident.clone());
+                            }
+                        }
+                    }
+                }
             }
             Ok(())
         },
@@ -5758,7 +5794,7 @@ pub fn withdraw(request_id: &str, why: &str) -> Result<Value> {
                 .and_then(Value::as_str)
                 .unwrap_or_default()
                 .to_string(),
-            request_id,
+            known,
             false,
         )?;
         request["told"] = Value::Bool(told);

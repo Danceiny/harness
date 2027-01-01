@@ -307,12 +307,22 @@ that nobody could turn green. Three smaller changes were weighed:
 
 So it is a command, and the places where the symptom shows point to it.
 
+**One exception: its checkout is gone.** Then the task can be checked elsewhere or nowhere, and `task focus` takes it
+along (`moves::follow`). The objections above do not hold there. It moves only when its folder is gone, so it does not
+go back and forth. `base` and the commit of every baseline stay, so work committed before the focus still counts. And
+because nothing is measured anew, there is nothing to ask a `--why` for.
+
+One thing has to be made sure of instead: that the work is there. A checkout without it shows no change, and the task
+could close on that. So `lacking` (`moves/behind.rs`) looks for the end of the task's branch. Where that is gone, it
+looks for the commits harness ran something of the task on. When `HEAD` has neither them nor their content, the task
+stays where it was. When nothing says any more what was committed, the task moves and its log says that.
+
 **Cost.** Git does not say whose a commit is. That is read from the log of `HEAD` that every checkout keeps: a commit
 counts as somebody else's only where the log says, in git's own words, that it came in. Everything else is named: also
 what a tool writes there in its own words, and all of it where the log was cut short. So a reason is asked for too
 often rather than too seldom, and a person reads it when the task closes. Whoever writes into git's own files can still
-mislead it. A task that moves to the default branch itself starts where it began, so what others merged since counts
-there again.
+mislead it. A task that moves to the default branch itself, or is taken along there, starts where it began, so what
+others merged since counts there again.
 
 ### The checkout is read from files, and a silent git is an error
 

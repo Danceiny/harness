@@ -7,9 +7,10 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use super::{below, branch_ref, plain, short, stands, trunk, Measure, NAMED};
+use super::{below, branch_of, branch_ref, plain, short, stands, trunk, Measure, NAMED};
+use crate::paths::{self, Project};
 use crate::tasks::{self, Baseline, Task};
-use crate::{paths, util};
+use crate::{evidence, util};
 
 #[derive(Default)]
 pub(super) struct Behind {
@@ -265,6 +266,73 @@ fn commits_left(out: &mut Behind, task: &Task, sides: &Sides, was: Option<&str>)
                 path => format!("commit {line} in {path}"),
             }));
     }
+}
+
+/// What the checkout at `root` lacks of the task's work, whose own checkout is gone: commits, and repositories it
+/// was checked in too.
+pub(super) fn lacking(task: &Task, root: &Path) -> Vec<String> {
+    let mut lacking = Vec::new();
+    for known in &task.baselines {
+        let repo = below(root, &known.path);
+        if !tasks::is_repo_root(&repo) {
+            lacking.push(format!(
+                "{}, a repository it was checked in too",
+                known.path
+            ));
+            continue;
+        }
+        let tips = tips(task, known, &repo);
+        let tips: Vec<&str> = tips.iter().map(String::as_str).collect();
+        let without = |but: &str| reach(&repo, &tips, &[&known.head, "HEAD", but]);
+        let Some(all) = without("") else {
+            lacking.push(format!(
+                "what was committed since {}, which git cannot tell",
+                short(&known.head)
+            ));
+            continue;
+        };
+        if all.is_empty() || tips.iter().all(|tip| holds(&repo, tip)) {
+            continue;
+        }
+        // What others landed can have come in on its branch. Its own is named first, as long as it has not landed.
+        let own = trunk(&repo).and_then(|trunk| without(&trunk));
+        let named = own.filter(|own| !own.is_empty()).unwrap_or(all);
+        let named: Vec<&String> = named.iter().collect();
+        let named = subjects(&repo, &named);
+        lacking.extend(named.into_iter().map(|line| format!("commit {line}")));
+    }
+    lacking
+}
+
+/// Where the task's work in `repo` ended, as far as anything still says so: at the end of the branch it was on. Where
+/// that is gone or has nothing of it, because the work went on under another name, at the commits harness ran
+/// something of the task on and that some branch still has.
+pub(super) fn tips(task: &Task, known: &Baseline, repo: &Path) -> Vec<String> {
+    let since = |tip: &String| reach(repo, &[tip], &[&known.head]);
+    let has_some = |tip: &String| since(tip).is_none_or(|since| !since.is_empty());
+    if let Some(tip) = branch_of(repo, &known.branch).filter(has_some) {
+        return vec![tip];
+    }
+    let ran = evidence::entries(&Project::new(repo), 0, &task.id);
+    let ran: BTreeSet<&str> = ran
+        .iter()
+        .filter_map(|run| run["head"].as_str())
+        .filter(|head| head.len() >= 7)
+        .collect();
+    let kept = match ran.is_empty() {
+        true => None,
+        false => on_a_branch(repo, "HEAD", &known.head, None),
+    };
+    let kept = kept.into_iter().flatten();
+    kept.filter(|commit| ran.iter().any(|head| commit.starts_with(head)))
+        .collect()
+}
+
+/// Whether merging `tip` would change nothing in `repo`: its commits are there, or what they changed is, under other
+/// names, as after a squash. A git that cannot try the merge says nothing, and then only the commits count.
+fn holds(repo: &Path, tip: &str) -> bool {
+    let (code, merged, _) = util::git(repo, &["merge-tree", "--write-tree", "HEAD", tip]);
+    code == 0 && util::git_ask(repo, &["rev-parse", "HEAD^{tree}"]).1 == merged
 }
 
 /// The commits that `tips` have and `but` have not, the newest first; an empty name is no commit. None when git

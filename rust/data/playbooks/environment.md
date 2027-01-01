@@ -39,4 +39,5 @@ Run operations through the organization's one CLI so they are discoverable, auth
 - A dev server left running after the task → lease its pid at start; `harness gc` at close.
 - Verifying on a shared environment that another session is changing → isolate (own worktree, ports, data) or record the interference.
 - Working in a worktree while the task is checked in the checkout it was made in, others' changes included → `harness task move --here` in the worktree.
+- Giving up on an open task because its worktree was removed → `harness task focus <id>` in another checkout that has its work.
 - Rediscovering the same environment quirk every session → `harness memory add` it once.

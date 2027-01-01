@@ -423,6 +423,30 @@ there: the work is then measured from the new point, under the same rules. A clo
 a [lane](#lanes-several-tasks-in-the-background), nor does a task in hand move into a checkout that has another one in
 hand. In a LayerFS Workspace `harness task focus` moves the task.
 
+**A task whose folder is gone goes along with whoever takes it up.** A worktree can go away while its task is open:
+somebody removes it, or its lease runs out and `harness gc` gives it back. Nothing can be checked there any more.
+`harness dod check` and `harness done` say so, and which command helps. In another checkout of the same repository,
+take the task up:
+
+```sh
+harness task focus <id>
+```
+
+From then on it is checked there. The command says so in one line, and the task's log keeps it. Nothing is measured
+anew: the change still counts from where the task began, so no reason is asked for. What nobody had committed in the
+old folder is lost, and the log says that too. The task stays where it was:
+
+- while its folder is there. Then `harness task move --here` is the way, under the rules above;
+- in another repository, a clone included;
+- in a checkout that lacks some of its work. Its work is what its branch has. Where that branch is gone, it is the
+  commits harness ran something of the task on. A checkout that holds the same content from a squash merge does not
+  lack it. `harness dod check` names the commits that are missing. Take the task up in a worktree of its branch, or
+  say why they need not be checked: `harness task move <id> --here --why "<where it was merged>"`;
+- in a lane. `harness lane drop <id>` gives it back.
+
+Where others have merged since the task began, take it up in a worktree of its own branch. Their changes are then not
+checked with it. A folder on a disk that is not connected looks gone too: connect the disk first.
+
 **A task is put down on the human's word.** The stop gate holds an agent to the task in hand, so pausing it,
 cancelling it or switching to another must not be a way out. Each needs the human — at their own terminal,
 or by the agent naming the message in which they said so:
@@ -1142,7 +1166,8 @@ harness gc                                  # everything expired or orphaned, pl
 cleanup command, use `harness lease release <id>` before finishing the task. When the tree is clean and a
 remote-tracking branch or tag contains HEAD, only the lease is removed. The checkout stays for the task's
 final checks, even with submodules. Retire it separately. Extra worktrees still go through Git's normal removal
-and stay leased if Git refuses.
+and stay leased if Git refuses. If an open task was checked in a worktree that is removed, harness names the task
+and [how it goes on](#task).
 
 **Hooks register what they can prove.** After each command, and when a turn ends, harness registers what the
 session left running, for the task in hand, and tells the agent after the command that did it:

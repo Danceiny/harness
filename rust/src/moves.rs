@@ -12,6 +12,10 @@
 //! - what the task was measured from until then stays on its record, whole ([`Move::was`]);
 //! - what counted there and does not here is named, and takes a reason ([`behind`]);
 //! - whoever checks, reads or closes the task afterwards sees that it moved ([`Move::parts`]).
+//!
+//! A checkout can also go away: harness gives a worktree back when its lease runs out, and nothing of the task
+//! could be checked there any more. Then it goes along with whoever takes it up in another checkout
+//! ([`follow`]). There it still counts from where it began, and it goes to none that lacks its work.
 mod behind;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -25,7 +29,7 @@ use crate::paths::{self, Project};
 use crate::tasks::{self, Baseline, Task};
 use crate::util::{self, Result};
 use crate::{auth, journal, lanes};
-use behind::{behind, Behind};
+use behind::{behind, lacking, tips, Behind};
 
 /// How many commits the record names of what stays behind, and how many files. An old checkout can hold thousands.
 const NAMED: usize = 40;
@@ -110,6 +114,15 @@ fn branch(name: &str) -> &str {
     }
 }
 
+/// The first few of `lines` in one, and how many there are besides: the rest of them, and `more`.
+fn few(lines: &[String], more: usize) -> String {
+    let shown = lines[..lines.len().min(SHOWN)].join(", ");
+    match lines.len().saturating_sub(SHOWN) + more {
+        0 => shown,
+        more => format!("{shown} (+{more} more)"),
+    }
+}
+
 impl Move {
     /// What moved, what it counts now and what it no longer does: a line for each.
     pub fn parts(&self) -> Vec<String> {
@@ -152,11 +165,7 @@ impl Move {
         }
         parts.push(counts);
         if !self.left.is_empty() {
-            let more = self.left.len().saturating_sub(SHOWN) + self.left_more;
-            let mut left = self.left[..self.left.len().min(SHOWN)].join(", ");
-            if more > 0 {
-                left += &format!(" (+{more} more)");
-            }
+            let left = few(&self.left, self.left_more);
             parts.push(format!("left behind: {left}"));
         }
         if !self.absent.is_empty() {
@@ -180,6 +189,15 @@ impl Move {
     /// [`Move::parts`] in one line.
     pub fn line(&self) -> String {
         self.parts().join("; ")
+    }
+
+    /// What whoever took the task up is told when it came along ([`follow`]).
+    pub fn followed(&self) -> String {
+        format!(
+            "Moved here: {}. Its change still counts from where it began ({}).",
+            self.left.join("; "),
+            short(&self.base)
+        )
     }
 }
 
@@ -248,12 +266,7 @@ pub fn here(task: &Task, cwd: &Path, why: &str) -> Result<Moved> {
     let left = behind.left.into_iter().take(NAMED);
     let left: Vec<String> = left.chain(behind.files.into_iter().take(NAMED)).collect();
 
-    // Not every tool tells a shell which session runs it. Its hook noted the process instead.
-    let session = tasks::task_session();
-    let mover = match session.as_str() {
-        "" => auth::noted_session().map_or_else(String::new, |(_, session)| session),
-        session => session.to_string(),
-    };
+    let mover = mover();
     let from = PathBuf::from(&task.root);
     was.files = count(&from, &task);
     let mut entry = Move {
@@ -286,7 +299,7 @@ pub fn here(task: &Task, cwd: &Path, why: &str) -> Result<Moved> {
     task.moves.push(entry);
     if held && !mover.is_empty() {
         // As on `task focus`: a session that only its hook knows leaves the task unclaimed.
-        task.session = session;
+        task.session = tasks::task_session();
     }
     tasks::save(&mut task)?;
     if held {
@@ -303,6 +316,82 @@ pub fn here(task: &Task, cwd: &Path, why: &str) -> Result<Moved> {
         moved: true,
         held,
     })
+}
+
+/// The session that moves a task. Not every tool tells a shell which session runs it. Its hook noted the process
+/// instead.
+fn mover() -> String {
+    match tasks::task_session() {
+        session if session.is_empty() => {
+            auth::noted_session().map_or_else(String::new, |(_, session)| session)
+        }
+        session => session,
+    }
+}
+
+/// Take `task` along to the checkout `cwd` is in when its own is gone, and say whether it went.
+///
+/// Nobody has to answer for what stays behind, as on [`here`], because nothing is shed: the task counts from where
+/// it began, as before, and it stays where it was as long as this checkout lacks some of its work.
+pub(crate) fn follow(task: &mut Task, cwd: &Path) -> Result<bool> {
+    if !is_gone(task) || !is_elsewhere(task, cwd) {
+        return Ok(false);
+    }
+    let root = counterpart(task, cwd)?;
+    if !lacking(task, &root).is_empty() {
+        return Ok(false);
+    }
+    let mut left = vec![format!(
+        "{} is gone, with anything that was not committed there",
+        task.root
+    )];
+    if let Some(branch) = untold(task, &root) {
+        left.push(format!(
+            "what was committed on {branch}, which is gone too, cannot be told"
+        ));
+    }
+    let was = measure_of(task);
+    for known in &mut task.baselines {
+        let repo = below(&root, &known.path);
+        known.begun = true;
+        known.place = paths::place(&repo);
+        known.branch = util::git_branch(&repo);
+        // They tell of the files that lay in the old checkout. What was agreed on for the task stays.
+        for key in ["git_snapshot", "initial_untracked_tree", "write_seq"] {
+            known.rest.remove(key);
+        }
+    }
+    task.root = root.to_string_lossy().into_owned();
+    task.branch = util::git_branch(&root);
+    let entry = Move {
+        at: util::iso(util::now()),
+        by: tasks::me().unwrap_or_default(),
+        session: mover(),
+        was,
+        root: task.root.clone(),
+        branch: task.branch.clone(),
+        base: task.base.clone(),
+        files: count(&root, task),
+        left,
+        ..Move::default()
+    };
+    let said = entry.line();
+    tasks::note(task, &format!("moved: {said}"));
+    task.moves.push(entry);
+    tasks::save(task)?;
+    journal::log(
+        "task.move",
+        Some(&Project::new(&root)),
+        vec![("task", json!(task.id)), ("what", json!(said))],
+    );
+    Ok(true)
+}
+
+/// The branch the task was on, when that is gone as well and nothing else says what was committed for the task.
+fn untold<'a>(task: &'a Task, root: &Path) -> Option<&'a str> {
+    let known = task.baselines.iter().find(|known| known.path.is_empty())?;
+    let branch = Some(known.branch.as_str()).filter(|name| !matches!(*name, "" | "HEAD"))?;
+    (branch_of(root, branch).is_none() && tips(task, known, root).is_empty()).then_some(branch)
 }
 
 fn measure_of(task: &Task) -> Measure {
@@ -429,6 +518,18 @@ fn stands(task: &Task, path: &str) -> bool {
     util::git_toplevel(&dir).is_some()
 }
 
+/// Whether the folder the task works in is gone. One that lost the checkout it was counts as gone: git answers there
+/// for whatever lies around it, or not at all. Not while that cannot be told, nor for a LayerFS Workspace, which is
+/// only mounted somewhere else.
+fn is_gone(task: &Task) -> bool {
+    let root = Path::new(&task.root);
+    if task.root.is_empty() || !task.workspace.is_empty() || paths::settled(root).is_err() {
+        return false;
+    }
+    let was_checkout = task.baselines.iter().any(|known| known.path.is_empty());
+    !root.is_dir() || was_checkout && !stands(task, "")
+}
+
 /// `path` below `root`; `root` itself, and no slash after it, when there is none.
 fn below(root: &Path, path: impl AsRef<Path>) -> PathBuf {
     match path.as_ref().as_os_str().is_empty() {
@@ -539,6 +640,13 @@ fn branch_ref(repo: &Path, name: &str) -> Option<String> {
     let (code, out, _) = util::git_ask(repo, &words);
     let branch = out.starts_with("refs/heads/") || out.starts_with("refs/remotes/");
     (code == 0 && branch).then_some(out)
+}
+
+/// The full name of the branch a record calls `name`: this repository's, else the remote's.
+fn branch_of(repo: &Path, name: &str) -> Option<String> {
+    let places = ["refs/heads/", "refs/remotes/origin/"];
+    let found = places.map(|place| branch_ref(repo, &format!("{place}{name}")));
+    found.into_iter().flatten().next()
 }
 
 /// Whether two full names are one branch, here and on a remote.
@@ -758,20 +866,84 @@ fn is_elsewhere(task: &Task, cwd: &Path) -> bool {
 
 /// What to tell somebody in `cwd` whose task is checked in another checkout of the repository.
 pub fn hint(task: &Task, cwd: &Path) -> Option<String> {
-    let open = tasks::OPEN_STATES.contains(&task.state.as_str());
-    (open && is_elsewhere(task, cwd)).then(|| {
+    if !tasks::OPEN_STATES.contains(&task.state.as_str()) {
+        return None;
+    }
+    let elsewhere = || {
         format!(
-            "It is checked in {} ({}), {}. Is the work here? `harness task move {} --here`",
+            "It is checked in {} ({}), not in this checkout. Is the work here? `harness task move {} --here`",
             task.root,
             branch(&task.branch),
-            if stands(task, "") {
-                "not in this checkout"
-            } else {
-                "which is gone"
-            },
             task.id
         )
-    })
+    };
+    gone(task, cwd).or_else(|| is_elsewhere(task, cwd).then(elsewhere))
+}
+
+/// What to tell somebody in `cwd` whose task cannot be checked because its folder is gone, and the command that
+/// helps. None while the folder is there.
+pub fn gone(task: &Task, cwd: &Path) -> Option<String> {
+    if !is_gone(task) {
+        return None;
+    }
+    let id = &task.id;
+    let lane = lanes::of(id).is_ok_and(|lane| lane.is_some());
+    let lacks = match is_elsewhere(task, cwd) {
+        true => counterpart(task, cwd).map(|root| lacking(task, &root)).ok(),
+        false => None,
+    };
+    let way = match lacks {
+        _ if lane => format!(
+            "Its lane can give it back to the checkout it was started from: `harness lane drop {id}`"
+        ),
+        Some(lacks) if lacks.is_empty() => {
+            format!("Taken up here, it moves to this checkout: `harness task focus {id}`")
+        }
+        Some(lacks) => format!(
+            "This checkout lacks some of its work: {}. Taken up in one that has it, the task moves there: \
+             `harness task focus {id}`. If that need not be checked, say why: `harness task move {id} --here --why \
+             \"<where it was merged>\"`",
+            few(&lacks, 0)
+        ),
+        None if place_of(task).is_empty() => {
+            "Its record does not say which repository that was of, so only the folder helps: put it back".to_string()
+        }
+        None => format!(
+            "Taken up in another checkout of its repository, it moves there: `harness task focus {id}`"
+        ),
+    };
+    Some(format!(
+        "{} was worked on in {} ({}), which is gone: nothing can be checked there. {way}",
+        task.named(),
+        task.root,
+        branch(&task.branch)
+    ))
+}
+
+/// What to add when the checkout at `root` is taken away: how the open tasks that are checked there go on. Empty
+/// when there are none. Asked before, since a path that is gone is not known for the same one any more.
+pub(crate) fn stranded(root: &Path) -> String {
+    let root = util::realpath(root);
+    let open = |entry: &Value| {
+        let state = entry["state"].as_str().unwrap_or_default();
+        let at = entry["root"].as_str().filter(|at| !at.is_empty());
+        tasks::OPEN_STATES.contains(&state)
+            && at.is_some_and(|at| util::realpath(Path::new(at)) == root)
+    };
+    let book = util::read_json_or(&paths::tasks_dir().join("index.json"), json!({}));
+    let book = book.unwrap_or_default();
+    let held = book.as_object().into_iter().flatten();
+    let ways: Vec<String> = held
+        .filter(|(_, entry)| open(entry))
+        .map(|(id, _)| format!("`harness task focus {id}`"))
+        .collect();
+    match ways.as_slice() {
+        [] => String::new(),
+        ways => format!(
+            ". Open work was checked there; taken up in another checkout it moves there: {}",
+            few(ways, 0)
+        ),
+    }
 }
 
 /// The same for somebody in `cwd` with no task in hand there: what this repository's other checkouts have.
@@ -987,7 +1159,9 @@ mod tests {
         lab.git("main", "worktree remove --force .trees/old");
         let new = lab.worktree("new", "new");
         let told = hint(&task, &new).unwrap();
-        assert!(told.contains("which is gone. Is the work here?"), "{told}");
+        for part in ["old (old), which is gone", " b. Taken up", "--why"] {
+            assert!(told.contains(part), "{part:?}: {told}");
+        }
         let said = here(&task, &new, "").err().unwrap().message;
         for part in ["old is gone", " b\n", "--why"] {
             assert!(said.contains(part), "{part:?}: {said}");
@@ -1008,6 +1182,152 @@ mod tests {
             "nobody can say it did nothing there"
         );
         assert_eq!(hint(&moved, &new), None);
+    }
+
+    /// What the checkout at `cwd` lacks of the work of `task`, without the ids of the commits.
+    fn lacks(lab: &Lab, task: &Task, cwd: &str) -> Vec<String> {
+        let plain = |line: String| match line.strip_prefix("commit ") {
+            Some(commit) => commit.split_once(' ').unwrap().1.to_string(),
+            None => line,
+        };
+        let lacks = lacking(task, &lab.at.join(cwd));
+        lacks.into_iter().map(plain).collect()
+    }
+
+    #[test]
+    fn a_checkout_has_the_work_however_it_came_in() {
+        let lab = Lab::new();
+        let old = lab.worktree("old", "old");
+        let task = lab.task(&old);
+        lab.git("", "clone -q remote.git other");
+        lab.commit("other", "theirs");
+        lab.git("other", "push -q");
+        lab.git("old", "fetch -q");
+        lab.git("old", "merge -q --no-ff -m current origin/main");
+        lab.commit("old", "one");
+        lab.commit("old", "two");
+        lab.git("main", "worktree remove ../old");
+        // What others landed came in on its branch, and is not its own.
+        assert_eq!(lacks(&lab, &task, "main"), ["two", "one", "current"]);
+
+        // Merged elsewhere, it is not here before this checkout has taken that in.
+        lab.git("main", "push -q origin old");
+        lab.git("other", "fetch -q");
+        lab.git("other", "merge -q --no-ff -m merged origin/old");
+        lab.git("other", "push -q origin main");
+        lab.git("main", "fetch -q");
+        assert!(lacks(&lab, &task, "main").contains(&"two".to_string()));
+        lab.worktree("merged", "merged");
+        assert!(lacks(&lab, &task, "merged").is_empty());
+
+        // Squashed, the change is there and the commits are not. Others go on.
+        lab.git("main", "merge -q --squash old");
+        lab.git("main", "commit -q -m squashed");
+        lab.commit("main", "later");
+        assert!(lacks(&lab, &task, "main").is_empty());
+        // Changed again since, nothing tells it from work that never came in.
+        fs::write(lab.at.join("main/one"), "another").unwrap();
+        lab.git("main", "commit -q -a -m again");
+        assert!(lacks(&lab, &task, "main").contains(&"two".to_string()));
+    }
+
+    #[test]
+    fn a_task_that_follows_takes_along_what_it_is_held_to() {
+        let lab = Lab::new();
+        let main = lab.at.join("main");
+        fs::create_dir_all(main.join(".git/info")).unwrap();
+        fs::write(main.join(".git/info/exclude"), "api\n").unwrap();
+        let old = lab.worktree("old", "old");
+        lab.git("old", "clone -q ../remote.git api");
+        let mut task = lab.task(&old);
+        let first = task.clone();
+        assert_eq!(first.baselines.len(), 2);
+        assert!(!follow(&mut task, &main).unwrap(), "its folder is there");
+        lab.git("main", "worktree remove --force ../old");
+
+        // A repository below the root it was checked in too: without it that would go unchecked.
+        assert!(!follow(&mut task, &main).unwrap());
+        assert_eq!(task, first);
+        let named = "api, a repository it was checked in too";
+        assert_eq!(lacks(&lab, &task, "main"), [named]);
+        lab.git("main", "clone -q ../remote.git api");
+        assert!(follow(&mut task, &main).unwrap());
+        assert_eq!(Path::new(&task.root), main);
+        for (was, now) in first.baselines.iter().zip(&task.baselines) {
+            assert_eq!((&was.head, &was.tree), (&now.head, &now.tree));
+            assert_eq!(was.rest["git_delivery"], now.rest["git_delivery"]);
+            // That one is of the files in the old folder.
+            assert!(was.rest.contains_key("git_snapshot"));
+            assert!(!now.rest.contains_key("git_snapshot"));
+            assert!(now.begun, "nobody can say it did nothing there");
+        }
+        assert_eq!(task.moves[0].was.baselines, first.baselines);
+        assert_eq!(task.moves[0].left.len(), 1, "its branch is there");
+        assert_eq!(tasks::load(&task.id).unwrap().moves, task.moves);
+    }
+
+    #[test]
+    fn a_branch_that_is_gone_with_its_folder_is_on_the_record() {
+        let lab = Lab::new();
+        let mut task = lab.task(&lab.worktree("old", "old"));
+        lab.commit("old", "one");
+        lab.git("main", "worktree remove ../old");
+        lab.git("main", "branch -q -D old");
+        assert!(follow(&mut task, &lab.at.join("main")).unwrap());
+        let said = task.moves[0].followed();
+        for part in [
+            "old is gone, with anything",
+            "what was committed on old, which is gone too",
+        ] {
+            assert!(said.contains(part), "{part:?}: {said}");
+        }
+        assert!(task.moves[0].line().contains("on old, which is gone too"));
+    }
+
+    #[test]
+    fn only_a_folder_that_went_is_gone_and_the_way_on_fits_it() {
+        let lab = Lab::new();
+        let main = lab.at.join("main");
+        let (plain, app) = (lab.at.join("plain"), lab.at.join("main/app"));
+        for dir in [&plain, &app] {
+            fs::create_dir(dir).unwrap();
+        }
+        let old = lab.worktree("old", "old");
+        let [outside, below, top] = [&plain, &app, &old].map(|root| lab.task(root));
+        for task in [&outside, &below, &top] {
+            assert_eq!(gone(task, &main), None, "{}", task.root);
+        }
+        for dir in [&plain, &app] {
+            fs::remove_dir(dir).unwrap();
+        }
+        // Neither was the top of a repository, so its record does not name one.
+        for task in [&outside, &below] {
+            let said = gone(task, &main).unwrap();
+            assert!(
+                said.contains("is gone") && said.ends_with("put it back"),
+                "{said}"
+            );
+        }
+
+        lab.git("main", "worktree remove ../old");
+        let way = format!("`harness task focus {}`", top.id);
+        let said = gone(&top, &main).unwrap();
+        assert!(
+            said.contains("moves to this checkout") && said.ends_with(&way),
+            "{said}"
+        );
+        // A lane has its own way back.
+        let book = json!({&top.id: {"task": top.id}});
+        util::write_json(&paths::home().join("lanes.json"), &book, util::DEFAULT_MODE).unwrap();
+        let said = gone(&top, &main).unwrap();
+        assert!(
+            said.ends_with(&format!("`harness lane drop {}`", top.id)),
+            "{said}"
+        );
+        assert!(!follow(&mut top.clone(), &main).unwrap());
+        // So people got by until now.
+        std::os::unix::fs::symlink(&main, &old).unwrap();
+        assert_eq!(gone(&top, &main), None);
     }
 
     #[test]

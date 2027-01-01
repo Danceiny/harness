@@ -11,6 +11,14 @@ All notable changes to this project are recorded here. The format follows
 - Enrolled organizations can send eligible aggregates immediately with `harness telemetry send-now`. <!-- cli feature organization-send-now -->
 - An explicit `harness self update` can now move a copied source installation to a newer verified release. Background checks leave it alone and rollback restores the build origin. <!-- cli fix source-explicit-update -->
 - Review missing project tasks with `harness gc --tasks`, confirm groups and look up preserved verdicts by original ID. <!-- cli feature task-gc-archive -->
+- **A task whose folder is gone can be checked and closed again.** <!-- cli fix task-folder-gone -->
+  A worktree can be removed or given back while its task is open. After that nothing could check the task:
+  `harness dod check` and `harness done` ended with `cannot tell what project … is`, or with `cannot read git status`.
+  Now they say that the folder is gone and which command helps. `harness task focus <id>` in another checkout of the
+  same repository takes the task along, and says so in one line and in the task's log. Its change still counts from
+  where the task began. The task stays where it was while its folder is there, in another repository, and in a checkout
+  that lacks some of its commits, which are then named. When harness gives a worktree back, it names the open tasks
+  that were checked there ([how](docs/concepts.md#task)).
 
 ## [0.2.23] - 2026-12-31
 - Inspect all saved team settings offline. <!-- cli feature organization-list -->

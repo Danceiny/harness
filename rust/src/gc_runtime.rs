@@ -153,6 +153,12 @@ fn choose(request: &str) -> Option<(&'static str, Command)> {
     None
 }
 
+fn throttled(bytes: &[u8]) -> bool {
+    String::from_utf8_lossy(bytes).lines().any(|line| {
+        line.starts_with("API Error:") && (line.contains("(429)") || line.contains(" 429"))
+    })
+}
+
 // Keep task text off the command line, drain only a bounded reply, and never
 // replay the tool's stderr (it can contain excerpts of the task or account data).
 fn invoke(mut cmd: Command, input: Vec<u8>, timeout: Duration) -> Result<Vec<u8>, &'static str> {
@@ -186,7 +192,16 @@ fn invoke(mut cmd: Command, input: Vec<u8>, timeout: Duration) -> Result<Vec<u8>
     loop {
         match child.try_wait() {
             Ok(Some(status)) if status.success() => break,
-            Ok(Some(_)) => return Err("failed (check login and CLI support)"),
+            Ok(Some(_)) => {
+                if let Ok(Ok(bytes)) =
+                    rx.recv_timeout(deadline.saturating_duration_since(Instant::now()))
+                {
+                    if throttled(&bytes) {
+                        return Err("rate limited (429)");
+                    }
+                }
+                return Err("failed (check login and CLI support)");
+            }
             Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(10)),
             _ => {
                 // The child has its own process group and has not been reaped.
@@ -310,7 +325,19 @@ Tasks: {}"#,
         }
         Err(reason) => (false, rules(&format!("{name} {reason}"))),
     };
-    let (invalid, result) = attempt(cmd);
+    let (invalid, mut result) = attempt(cmd);
+    if name == "claude" {
+        for delay in [5, 20].map(Duration::from_secs) {
+            if !result.0.contains("rate limited (429)") || Instant::now() + delay >= deadline {
+                break;
+            }
+            std::thread::sleep(delay);
+            let Some((_, retry)) = choose(name) else {
+                break;
+            };
+            result = attempt(retry).1;
+        }
+    }
     if items[0]["management"] == true && invalid && Instant::now() < deadline {
         if let Some((_, cmd)) = choose(name) {
             return attempt(cmd).1;
@@ -322,6 +349,11 @@ Tasks: {}"#,
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn detects_only_provider_capacity_errors() {
+        assert!(throttled(b"API Error: Request rejected (429)"));
+        assert!(!throttled(b"task 429"));
+    }
     use crate::{paths, testutil::Home};
     use std::{fs, os::unix::fs::PermissionsExt};
 

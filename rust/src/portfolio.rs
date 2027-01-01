@@ -202,7 +202,7 @@ pub(crate) fn reconcile(pool: &Pool, view: &mut Value) -> util::Result<()> {
     let receipts = merges();
     let mut overdue = json!({});
     for (id, t) in pool {
-        let flags = &view["alerts"][id];
+        let flags = &view["signals"][id];
         if flags["risk"]["reasons"]
             .as_array()
             .is_some_and(|r| r.iter().any(|k| k == "overdue"))
@@ -317,6 +317,22 @@ fn decisions(pool: &Pool) -> util::Result<BTreeMap<String, Vec<String>>> {
                 || delivered
             {
                 "check"
+            } else if human
+                && [
+                    "请你验收",
+                    "本人验收",
+                    "请验收",
+                    "确认验收",
+                    "请您验收",
+                    "请你签收",
+                    "your sign-off",
+                    "please sign off",
+                    "your acceptance",
+                ]
+                .iter()
+                .any(|term| ask.what.to_lowercase().contains(term))
+            {
+                "acceptance"
             } else if human && (choice(&ask.what) || pr.is_match(&ask.what)) {
                 "decision"
             } else if human || crate::asks::is_overdue(&ask, util::now()) {
@@ -784,10 +800,54 @@ fn signals(t: &Task, pending: Option<&Vec<String>>, now: util::Moment) -> Value 
     flags
 }
 
+// A workflow signal is not necessarily an interruption. Keep the full
+// record for automated follow-up, including when a notification is quiet.
+fn personal(t: &Task, flags: &Value, pending: Option<&Vec<String>>, now: util::Moment) -> Value {
+    let mut out = json!({});
+    if !flags["decision"].is_null() {
+        out["decision"] = flags["decision"].clone();
+    }
+    if terminal(t) {
+        return out;
+    }
+    if let Some(items) = pending {
+        let requests: Vec<_> = items
+            .iter()
+            .filter(|s| s.starts_with("acceptance "))
+            .collect();
+        if !requests.is_empty() {
+            out["acceptance"] = json!(requests);
+        }
+    }
+    let mut reasons = Vec::new();
+    if t.urgent == Some(true) {
+        reasons.push("urgent");
+    }
+    if matches!(t.severity.as_str(), "incident" | "exposure")
+        && !t.severity_evidence.trim().is_empty()
+    {
+        reasons.push(t.severity.as_str());
+    }
+    if util::parse_iso(&t.critical_at).is_ok_and(|at| at <= now) {
+        reasons.push("critical window");
+    }
+    if flags["risk"]["reasons"]
+        .as_array()
+        .is_some_and(|r| r.iter().any(|v| v == "waiver expired"))
+    {
+        reasons.push("waiver expired");
+    }
+    if !reasons.is_empty() {
+        out["risk"] = json!({"reasons": reasons, "critical_at": t.critical_at, "evidence": t.severity_evidence, "urgent_reason":t.why_urgent});
+    }
+    out
+}
+
 pub(crate) fn watch(pool: &Pool, view: &mut Value) -> util::Result<()> {
     let pending = decisions(pool)?;
     let now = util::now();
     let mut events = json!({});
+    let mut records = json!({});
     let mut titles = json!({});
     for g in view["goals"].as_array_mut().into_iter().flatten() {
         let mut ids = Vec::new();
@@ -801,6 +861,10 @@ pub(crate) fn watch(pool: &Pool, view: &mut Value) -> util::Result<()> {
             titles[id] = json!(util::one_line(&t.title, 100));
             let flags = signals(t, pending.get(id), now);
             if flags != json!({}) {
+                records[id] = flags.clone();
+            }
+            let flags = personal(t, &flags, pending.get(id), now);
+            if flags != json!({}) {
                 ids.push(id.to_owned());
                 events[id] = flags;
             }
@@ -809,6 +873,7 @@ pub(crate) fn watch(pool: &Pool, view: &mut Value) -> util::Result<()> {
     }
     view["titles"] = titles;
     view["owner_actions"] = json!(owner_actions(pool, &events));
+    view["signals"] = records;
     view["alerts"] = events;
     Ok(())
 }
@@ -846,6 +911,7 @@ pub(crate) fn display(view: &Value, previous: Option<&Value>) -> String {
             }
         }
     }
+    let mut seen_decisions = BTreeSet::new();
     for goal in view["goals"].as_array().into_iter().flatten() {
         let mut counts = [0; 3];
         let mut first = None;
@@ -859,6 +925,20 @@ pub(crate) fn display(view: &Value, previous: Option<&Value>) -> String {
             for (index, key) in ["decision", "risk", "acceptance"].iter().enumerate() {
                 if !flags[*key].is_null() && previous.is_none_or(|old| old[id][*key] != flags[*key])
                 {
+                    if index == 0 {
+                        let representative = view["owner_actions"]
+                            .as_array()
+                            .into_iter()
+                            .flatten()
+                            .filter_map(Value::as_array)
+                            .find(|g| g.iter().any(|v| v == id))
+                            .and_then(|g| g.first())
+                            .and_then(Value::as_str)
+                            .unwrap_or(id);
+                        if !seen_decisions.insert(representative) {
+                            continue;
+                        }
+                    }
                     counts[index] += 1;
                     if first.is_none() || index == 0 {
                         first = Some(id);
@@ -1049,6 +1129,27 @@ mod tests {
         assert!(choice("确认这次验收是否通过"));
         assert!(!choice("Wait for GitHub Actions run 120"));
         assert!(!choice("A separate agent or human signs the review"));
+    }
+    #[test]
+    fn only_personal_events_interrupt() {
+        let now = util::parse_iso("2027-01-01T12:00:00Z").unwrap();
+        let mut t = Task {
+            state: "blocked".into(),
+            deadline: Some("2027-01-01T11:00:00Z".into()),
+            ..Default::default()
+        };
+        let raw = signals(&t, None, now);
+        assert!(raw["risk"].is_object());
+        assert_eq!(personal(&t, &raw, None, now), json!({}));
+        assert_eq!(
+            personal(&t, &raw, Some(&vec!["acceptance Q-1".into()]), now)["acceptance"],
+            json!(["acceptance Q-1"])
+        );
+        t.severity = "incident".into();
+        t.severity_evidence = "outage".into();
+        assert!(personal(&t, &raw, None, now)["risk"].is_object());
+        t.state = "done".into();
+        assert_eq!(personal(&t, &signals(&t, None, now), None, now), json!({}));
     }
     #[test]
     fn quiet_until_an_event_and_rearm_after_resolution() {

@@ -59,8 +59,12 @@ Review groups all retained tasks by project, aiming for 10 to 15 goals overall. 
 After confirmation, read `harness board --goals` or use `harness board --goals --json` for every member, title and signal.
 Each read recomputes status and next work. New children follow their parent's goal within a project. Other arrivals remain unassigned.
 The default `harness brief` groups new or changed decisions, risks and acceptance milestones by goal. Cleared events can recur.
-Set HARNESS_GOAL_OWNER to match a personal alias. Pending approvals and personal choices are decisions. Stale requests,
-overdue work, blockers and expired waivers flag risk. Signed or waived criteria and retained terminal tasks signal review.
+Set HARNESS_GOAL_OWNER to match a personal alias. Pending approvals and personal choices are decisions. The JSON field `signals` retains the workflow record, including overdue tasks,
+blockers, stale requests and internal reviews. Only `alerts` populate goal attention and brief notifications.
+These cover decisions, explicit personal sign-off requests, urgent work, documented incidents or exposures,
+critical windows and expired waivers. A completed checklist alone does not request personal sign-off.
+When Claude Code reports HTTP 429 on its output, GC retries after 5 and 20 seconds within the runtime budget.
+Check the runtime source before treating a rule fallback as an agent review.
 Checks run when reading the brief. They do not send messages, approve requests, close tasks or start agents.
 Simple requests with the same project, title and goal and no
 new requirements reuse an existing open task.

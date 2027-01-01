@@ -880,9 +880,9 @@ observation of human attention.
 
 An agent checking a command sees related refusals and repeat patterns. At system level and above,
 or when the project requires interrogation, challenge the precedent against the new target.
-When the configured notification command accepted a pending request and previous channel responses
-were prompt, the agent may see a short receipt check before a second prompt. This is bounded by
-the existing wait budget and two minutes. Delivery never authorizes an action.
+When the configured notification command accepted a pending request and the latest response and a majority of the last three outcomes in seven days
+used the same registered channel without an intervening refusal, the agent may see a short receipt check before a second prompt. This is bounded by
+the existing wait budget and fifteen minutes. Delivery never authorizes an action.
 
 The first recorded denial remains a counterexample even after reconsideration. A tie in
 timestamps cannot teach a prediction. The exact model requires a unanimous prior answer.

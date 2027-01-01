@@ -385,11 +385,15 @@ fn grace(rows: &[Value], request: &Value, now: util::Moment) -> Option<i64> {
         return None;
     }
     let start = util::parse_iso(field(request, "created")).ok()?;
-    if now < start || (now - start).num_seconds() >= 120 {
+    const LIMIT: i64 = 15 * 60;
+    if now < start || (now - start).num_seconds() >= LIMIT {
         return None;
     }
-    let mut observations = Vec::new();
-    let mut channel = None;
+    // Require a successful latest response and a majority in the last three
+    // resolved deliveries. A refusal or channel switch invalidates precedent.
+    // A solitary old timeout is recoverable after a successful response.
+    let mut outcomes = BTreeMap::new();
+    let mut last_refusal = None;
     for row in rows {
         if row["notified"] != true
             || !["project", "scenario", "origin"]
@@ -398,34 +402,47 @@ fn grace(rows: &[Value], request: &Value, now: util::Moment) -> Option<i64> {
         {
             continue;
         }
-        let opened = util::parse_iso(field(row, "created")).ok()?;
-        if opened >= start {
+        let Some(answered) = util::parse_iso(field(first(row), "decided"))
+            .ok()
+            .filter(|t| *t < start && start - *t <= chrono::Duration::days(7))
+        else {
+            continue;
+        };
+        if row["state"] == "withdrawn" && row.get("prior_denial").is_none() {
             continue;
         }
-        let answered = util::parse_iso(field(first(row), "decided")).ok()?;
-        if answered < opened
-            || answered >= start
-            || label(row) != Some(true)
-            || !field(row, "via").starts_with("channel:")
-        {
+        let opened = util::parse_iso(field(row, "created")).ok()?;
+        if answered < opened {
             return None;
         }
-        let via = field(row, "via");
-        if channel.replace(via).is_some_and(|prior| prior != via) {
-            return None;
+        if label(row) == Some(false) {
+            last_refusal = Some(last_refusal.map_or(answered, |t: util::Moment| t.max(answered)));
         }
-        observations.push((answered, (answered - opened).num_seconds()));
+        let via = field(first(row), "via");
+        let outcome = (label(row) == Some(true) && via.starts_with("channel:"))
+            .then_some((via, (answered - opened).num_seconds()));
+        // A single answer may cover several checkouts. Keep a tied negative.
+        outcomes
+            .entry(answered)
+            .and_modify(|prior: &mut Option<(&str, i64)>| {
+                if *prior != outcome {
+                    *prior = None
+                }
+            })
+            .or_insert(outcome);
     }
-    observations.sort_unstable();
-    observations.dedup_by_key(|o| o.0);
-    if observations.len() < 2 {
+    let mut last = outcomes
+        .iter()
+        .rev()
+        .take(3)
+        .take_while(|(time, _)| last_refusal.is_none_or(|denied| **time > denied))
+        .map(|(_, outcome)| *outcome);
+    let (channel, a) = last.next()??;
+    let (previous, b) = last.flatten().next()?;
+    if channel != previous {
         return None;
     }
-    let slowest = observations.iter().map(|o| o.1).max()?;
-    if slowest > 120 {
-        return None;
-    }
-    let remaining = (slowest + 10).clamp(15, 120) - (now - start).num_seconds();
+    let remaining = (a.max(b) + 10).clamp(15, LIMIT) - (now - start).num_seconds();
     (remaining > 0).then_some(remaining)
 }
 
@@ -454,7 +471,7 @@ pub(crate) fn quiet_wait(project: &Project, request: &Value) -> Option<String> {
         Some(project),
         vec![("request", json!(id)), ("wait_seconds", json!(remaining))],
     );
-    Some(format!("The notification channel accepted this request. Avoid a second prompt. Check the receipt with `harness auth wait {id} --timeout {remaining}s`. If still pending afterwards, use the registered form once. Never proceed without approval."))
+    Some(format!("The notification channel accepted this request. Avoid a second prompt. Continue independent work. Check the receipt with `harness auth wait {id} --timeout {remaining}s`. If still pending afterwards, use the registered form once. Never proceed without approval."))
 }
 
 #[cfg(test)]
@@ -493,9 +510,27 @@ mod tests {
         past[1]["via"] = json!("channel:other");
         assert_eq!(grace(&past, &r, now), None);
         past[1]["via"] = json!("channel:desktop");
+        let mut missed = past.clone();
+        missed[1]["state"] = json!("expired");
+        missed[1]["via"] = json!("");
+        assert_eq!(grace(&missed, &r, now), None);
         past[1]["state"] = json!("denied");
         assert_eq!(grace(&past, &r, now), None);
     }
+    #[test]
+    fn channel_recovers_after_one_miss_but_not_after_a_refusal() {
+        let mut r = question(240);
+        r["state"] = json!("pending");
+        let now = util::parse_iso(field(&r, "created")).unwrap();
+        let mut past = vec![question(0), question(60), question(120)];
+        past[1]["state"] = json!("expired");
+        past[1]["via"] = json!("");
+        assert_eq!(grace(&past, &r, now), Some(30));
+        past[1]["state"] = json!("denied");
+        past[1]["via"] = json!("tty");
+        assert_eq!(grace(&past, &r, now), None);
+    }
+
     #[test]
     fn frozen_two_class_replay_counts_both_cold_starts_and_entire_holdout() {
         let rows: Vec<_> = (0..10)

@@ -440,10 +440,10 @@ old folder is lost, and the log says that too. The task stays where it was:
 - in another repository. A clone is one, and so is a repository that was itself moved to another path;
 - when its record does not say which repository it was of, as with a folder below the top of one. Put the folder back
   first, a worktree with `git worktree add`;
-- in a checkout that lacks some of its work. Its work is what its branch has. Where that branch is gone, it is the
-  commits harness ran something of the task on. A checkout that holds the same content from a squash merge does not
-  lack it. `harness dod check` names the commits that are missing. Take the task up in a worktree of its branch, or
-  say why they need not be checked: `harness task move <id> --here --why "<where it was merged>"`;
+- in a checkout that lacks some of its work. Its work is what its branch has. Where that branch is gone, or it was on
+  none, it is the commits harness ran something of the task on. A checkout that holds the same content from a squash
+  merge does not lack it. `harness dod check` names the commits that are missing. Take the task up in a worktree of its
+  branch, or say why they need not be checked: `harness task move <id> --here --why "<where it was merged>"`;
 - in a lane. `harness lane drop <id>` gives it back.
 
 Where others have merged since the task began, take it up in a worktree of its own branch. Their changes are then not

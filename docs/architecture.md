@@ -313,9 +313,10 @@ go back and forth. `base` and the commit of every baseline stay, so work committ
 because nothing is measured anew, there is nothing to ask a `--why` for.
 
 One thing has to be made sure of instead: that the work is there. A checkout without it shows no change, and the task
-could close on that. So `lacking` (`moves/behind.rs`) looks for the end of the task's branch. Where that is gone, it
-looks for the commits harness ran something of the task on. When `HEAD` has neither them nor their content, the task
-stays where it was. When nothing says any more what was committed, the task moves and its log says that.
+could close on that. So `lacking` (`moves/behind.rs`) looks for the end of the task's branch. Where that is gone, or
+there was none, it looks for the commits harness ran something of the task on. When `HEAD` has neither them nor their
+content, the task stays where it was. When nothing says any more what was committed, the task moves and its log says
+that.
 
 **Cost.** Git does not say whose a commit is. That is read from the log of `HEAD` that every checkout keeps: a commit
 counts as somebody else's only where the log says, in git's own words, that it came in. Everything else is named: also

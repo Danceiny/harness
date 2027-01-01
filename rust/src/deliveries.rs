@@ -214,6 +214,7 @@ fn report(input: Input) -> Result<Report, String> {
     let mut joined = BTreeMap::<String, Joined>::new();
     let mut unlinked = BTreeMap::new();
     let mut unlinked_events = BTreeSet::new();
+    let mut incomplete = BTreeSet::new();
     let mut owners = Owners::default();
     let mut closed = BTreeSet::new();
     for row in input.deliveries {
@@ -240,6 +241,15 @@ fn report(input: Input) -> Result<Report, String> {
                     unlinked_events.insert(e.id.clone());
                 }
             }
+        }
+        if !linked
+            && (!row.attempts.is_empty()
+                || row
+                    .events
+                    .iter()
+                    .any(|e| instant(&e.at).is_ok_and(|t| t <= as_of)))
+        {
+            incomplete.insert(stratum.clone());
         }
         let attempts = if linked {
             check(id)?;
@@ -345,7 +355,7 @@ fn report(input: Input) -> Result<Report, String> {
             elapsed_minutes,
         });
     }
-    let (groups, comparisons) = compare::summarize(&deliveries)?;
+    let (groups, comparisons) = compare::summarize(&deliveries, &incomplete)?;
     Ok(Report {
         as_of: as_of.to_rfc3339(),
         window_days: days,

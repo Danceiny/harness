@@ -17,13 +17,29 @@ fn ratio(value: f64, count: usize) -> Option<f64> {
     (count != 0).then(|| value / count as f64)
 }
 
+// A change in which particular requests fail is invisible in cohort totals.
+#[derive(Serialize, PartialEq)]
+struct Quality {
+    qualified: Option<bool>,
+    reworked: Option<bool>,
+    rejected: bool,
+}
+
+impl Quality {
+    fn worse_than(&self, before: &Self) -> bool {
+        (before.qualified == Some(true) && self.qualified != Some(true))
+            || (self.reworked == Some(true) && before.reworked != Some(true))
+            || (self.rejected && !before.rejected)
+    }
+}
+
 #[derive(Serialize)]
 pub(super) struct Group {
     #[serde(flatten)]
     stratum: Stratum,
     arm: Arm,
     deliveries: Vec<String>,
-    cases: BTreeSet<String>,
+    cases: BTreeMap<String, Quality>,
     n: usize,
     qualified: usize,
     reworked: usize,
@@ -73,6 +89,13 @@ impl Group {
         let median_elapsed_minutes =
             (len > 0).then(|| (elapsed[(len - 1) / 2] + elapsed[len / 2]) / 2.);
         let mut reasons = vec![];
+        if rows.iter().any(|d| {
+            d.attempts
+                .iter()
+                .any(|a| a.status == super::Status::Running)
+        }) {
+            reasons.push("open_attempt");
+        }
         if qualified == 0 {
             reasons.push("no_qualified");
         }
@@ -86,7 +109,19 @@ impl Group {
             stratum: stratum.clone(),
             arm,
             deliveries: rows.iter().map(|d| d.id.clone()).collect(),
-            cases: rows.iter().filter_map(|d| d.case.clone()).collect(),
+            cases: rows
+                .iter()
+                .filter_map(|d| {
+                    Some((
+                        d.case.clone()?,
+                        Quality {
+                            qualified: d.outcome.qualified,
+                            reworked: d.outcome.reworked,
+                            rejected: d.outcome.rejected,
+                        },
+                    ))
+                })
+                .collect(),
             n,
             qualified,
             reworked,
@@ -140,8 +175,11 @@ impl Comparison {
     }
 }
 
-fn compare(stratum: &Stratum, groups: &[Group]) -> Comparison {
+fn compare(stratum: &Stratum, groups: &[Group], incomplete: bool) -> Comparison {
     let mut reasons = BTreeSet::new();
+    if incomplete {
+        reasons.insert("unlinked_facts");
+    }
     if ["unknown", "unspecified", "?"]
         .iter()
         .any(|label| stratum.model.eq_ignore_ascii_case(label))
@@ -176,7 +214,7 @@ fn compare(stratum: &Stratum, groups: &[Group]) -> Comparison {
         if g.n < crate::record::MIN_CLOSED_TASKS {
             reasons.insert("small_sample");
         }
-        if g.cases.len() != g.n || base.is_some_and(|b| b.cases != g.cases) {
+        if g.cases.len() != g.n || base.is_some_and(|b| b.cases.keys().ne(g.cases.keys())) {
             reasons.insert("unmatched_cases");
         }
         if g.incomplete > 0 {
@@ -196,12 +234,14 @@ fn compare(stratum: &Stratum, groups: &[Group]) -> Comparison {
     let mut repeat_difference = None;
     let mut verdict = "inconclusive";
     if let (Some(b), Some(r), Some(c)) = (base, repeat, candidate) {
-        if b.n == c.n
-            && (c.qualified < b.qualified || c.reworked > b.reworked || c.rejected > b.rejected)
-        {
+        if b.cases.iter().any(|(case, before)| {
+            c.cases
+                .get(case)
+                .is_some_and(|after| after.worse_than(before))
+        }) {
             reasons.insert("quality_regression");
         }
-        if b.qualified != r.qualified || b.reworked != r.reworked || b.rejected != r.rejected {
+        if b.cases.keys().eq(r.cases.keys()) && b.cases != r.cases {
             reasons.insert("unstable_baseline");
         }
         if reasons.is_empty() {
@@ -233,7 +273,10 @@ fn compare(stratum: &Stratum, groups: &[Group]) -> Comparison {
     }
 }
 
-pub(super) fn summarize(rows: &[Delivery]) -> Result<(Vec<Group>, Vec<Comparison>), String> {
+pub(super) fn summarize(
+    rows: &[Delivery],
+    incomplete: &BTreeSet<Stratum>,
+) -> Result<(Vec<Group>, Vec<Comparison>), String> {
     let mut cells = BTreeMap::<(&Stratum, Arm), Vec<&Delivery>>::new();
     for row in rows {
         cells.entry((&row.stratum, row.arm)).or_default().push(row);
@@ -243,7 +286,10 @@ pub(super) fn summarize(rows: &[Delivery]) -> Result<(Vec<Group>, Vec<Comparison
         groups.push(Group::new(stratum, *arm, cell)?);
     }
     let strata: BTreeSet<_> = cells.keys().map(|(s, _)| *s).collect();
-    let comparisons = strata.into_iter().map(|s| compare(s, &groups)).collect();
+    let comparisons = strata
+        .into_iter()
+        .map(|s| compare(s, &groups, incomplete.contains(s)))
+        .collect();
     Ok((groups, comparisons))
 }
 
@@ -337,5 +383,47 @@ mod tests {
         let mut input = matched(1);
         input["deliveries"].as_array_mut().unwrap().drain(3..6);
         assert!(run(input)[0].reasons.contains("missing_repeat"));
+    }
+
+    #[test]
+    fn the_same_number_of_failures_can_conceal_a_new_failure() {
+        for (indices, reason) in [
+            ([0, 4, 6], "unstable_baseline"),
+            ([0, 3, 7], "quality_regression"),
+        ] {
+            let mut input = matched(1);
+            for i in indices {
+                input["deliveries"][i]["events"].as_array_mut().unwrap().push(json!({
+                    "id":format!("rework-{i}"),"kind":"reopened","at":"2026-12-21T10:00:00Z","evidence":"review"
+                }));
+            }
+            let c = &run(input)[0];
+            assert!(c.reasons.contains(reason));
+            assert_eq!(c.verdict, "inconclusive");
+        }
+    }
+
+    #[test]
+    fn open_attempts_or_unlinked_facts_can_hide_cost_or_harm() {
+        let mut input = matched(1);
+        let mut extra = input["deliveries"][6].clone();
+        extra["link"] = Value::Null;
+        extra["attempts"] = json!([]);
+        extra["events"] = json!([{"id":"miss","at":"2026-12-21T10:00:00Z","kind":"severe_miss","evidence":"check"}]);
+        input["deliveries"].as_array_mut().unwrap().push(extra);
+        let c = &run(input)[0];
+        assert!(c.reasons.contains("unlinked_facts"));
+        assert_eq!(c.verdict, "inconclusive");
+
+        let mut input = matched(1);
+        let repair = json!({"id":"repair","task":"repair","project":"store","status":"running","started_at":"2026-12-27T09:00:00Z",
+             "evidence":"repair","cost":{"usage":[],"decisions":[]}});
+        input["deliveries"][6]["attempts"]
+            .as_array_mut()
+            .unwrap()
+            .push(repair);
+        let c = &run(input)[0];
+        assert!(c.reasons.contains("open_attempt"));
+        assert_eq!(c.verdict, "inconclusive");
     }
 }

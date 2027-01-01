@@ -90,3 +90,13 @@ Full task review also runs this pass using the selected runtime. Input includes 
 counts of schedule changes, outstanding criteria and merge matches, and local responsibility.
 The `overdue_review` field records source and coverage. Suggestions cannot change deadlines, approvals or archive eligibility.
 Local checks remain available when a runtime fails.
+
+### Goal routing rules
+
+On first grouping the agent proposes literal keywords and exclusions from goals and member titles.
+Confirmation saves rules locally with each goal. The next agent-assisted review can fill missing rules.
+Use `harness gc --tasks --all --runtime none` offline. Parent and explicit matches take precedence.
+Otherwise score titles, goals and branches within a project. Close scores remain unassigned.
+With saved rules an agent-assisted review submits only unassigned work with the goal catalog for batch review.
+Inspect `batch_review` for source and counts. Confirmation saves assignments without changing acceptance,
+permissions or archive eligibility.

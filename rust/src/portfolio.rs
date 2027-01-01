@@ -538,16 +538,7 @@ pub(crate) fn organize(
             rows.push(json!({"management":true,"id":id,"title":label}));
         }
     }
-    let (mode, ids, notes) = gc_runtime::suggest(runtime, &Value::Array(rows.clone()));
-    if !ids.is_empty() {
-        let groups = ids
-            .into_iter()
-            .zip(notes)
-            .map(|(ids, note)| (ids, vec![note]))
-            .collect::<Vec<_>>();
-        view["goals"] = management(pool, &view["buckets"], &groups);
-    } else if let Some(saved) = util::read_json(&review_path())? {
-        // The full pool includes archive candidates. Never put them back into the board.
+    if let Some(saved) = util::read_json(&review_path())? {
         let retained: Pool = rows
             .iter()
             .filter_map(|row| {
@@ -555,15 +546,27 @@ pub(crate) fn organize(
                 Some((id.to_owned(), pool.get(id)?.clone()))
             })
             .collect();
-        let next = refreshed(&retained, &saved);
+        let mut next = refreshed(&retained, &saved);
         if next["goals"]
             .as_array()
-            .is_some_and(|gs| gs.iter().any(|g| g["goal"] != "待分配目标"))
+            .is_some_and(|gs| gs.iter().any(|g| g["goal"] != UNASSIGNED))
         {
-            view["goals"] = next["goals"].clone();
-            view["goal_source"] = json!("saved");
-            return Ok(format!("saved + {mode}"));
+            next["goal_source"] = json!("saved");
+            learn_rules(&retained, &mut next, runtime);
+            review_pending(&retained, &mut next, runtime);
+            *view = next;
+            return Ok("saved".into());
         }
+    }
+    let (mode, ids, notes) = gc_runtime::suggest(runtime, &Value::Array(rows));
+    if !ids.is_empty() {
+        let groups = ids
+            .into_iter()
+            .zip(notes)
+            .map(|(ids, note)| (ids, vec![note]))
+            .collect::<Vec<_>>();
+        view["goals"] = management(pool, &view["buckets"], &groups);
+        learn_rules(pool, view, runtime);
     }
     view["goal_source"] = json!(mode);
     Ok(mode)
@@ -753,6 +756,7 @@ fn anchors(t: &Task) -> BTreeSet<String> {
 fn refreshed(pool: &Pool, saved: &Value) -> Value {
     let mut groups = Vec::new();
     let mut assigned = BTreeMap::new();
+    let mut profiles = vec![];
     for g in saved["goals"].as_array().into_iter().flatten() {
         if g["goal"]
             .as_str()
@@ -760,6 +764,7 @@ fn refreshed(pool: &Pool, saved: &Value) -> Value {
         {
             continue;
         }
+        profiles.push(g);
         let mut members = Vec::new();
         for k in g["tasks"]
             .as_array()
@@ -831,8 +836,11 @@ fn refreshed(pool: &Pool, saved: &Value) -> Value {
                     .flatten()
                     .copied()
                     .collect();
-                if hits.len() == 1 {
-                    let n = *hits.first().unwrap();
+                if let Some(n) = match hits.len() {
+                    1 => hits.first().copied(),
+                    0 => classify(t, &profiles),
+                    _ => None,
+                } {
                     groups[n].0.push(id.clone());
                     assigned.insert(id.clone(), n);
                 }
@@ -842,7 +850,17 @@ fn refreshed(pool: &Pool, saved: &Value) -> Value {
             break;
         }
     }
-    dashboard(pool, &groups)
+    let mut board = dashboard(pool, &groups);
+    for g in board["goals"].as_array_mut().unwrap() {
+        if let Some(id) = g["tasks"][0].as_str() {
+            if let Some(n) = assigned.get(id) {
+                if profiles[*n]["rules"].is_array() {
+                    g["rules"] = profiles[*n]["rules"].clone();
+                }
+            }
+        }
+    }
+    board
 }
 
 fn signals(t: &Task, pending: Option<&Vec<String>>, now: util::Moment) -> Value {
@@ -1383,4 +1401,259 @@ mod tests {
         assert_eq!(report["next"], "verify_delivery");
         assert_eq!(report["deadline_history"], json!([]));
     }
+}
+
+fn learn_rules(pool: &Pool, view: &mut Value, runtime: Option<&str>) {
+    if runtime == Some("none") {
+        return;
+    }
+    let mut rows = vec![];
+    for (n, g) in view["goals"].as_array().into_iter().flatten().enumerate() {
+        if g["goal"] == "待分配目标" || g["rules"].is_array() {
+            continue;
+        }
+        let examples = g["tasks"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|v| pool.get(v.as_str()?))
+            .take(32)
+            .map(|t| util::one_line(&t.title, 90))
+            .collect::<Vec<_>>();
+        rows.push(json!({"learn":true,"id":n.to_string(),"title":format!("{} {}",g["project"],g["goal"]),"examples":examples}));
+    }
+    if rows.is_empty() {
+        return;
+    }
+    let (mode, groups, notes) = gc_runtime::suggest(runtime, &json!(rows));
+    view["rule_source"] = json!(mode);
+    for (ids, note) in groups.into_iter().zip(notes) {
+        if ids.len() != 1 {
+            continue;
+        }
+        let Ok(n) = ids[0].parse::<usize>() else {
+            continue;
+        };
+        let terms: BTreeSet<_> = note
+            .split('|')
+            .map(|s| s.trim().to_lowercase())
+            .filter(|s| {
+                let t = s.trim_start_matches('!');
+                (2..=48).contains(&t.chars().count()) && t.chars().any(char::is_alphabetic)
+            })
+            .take(64)
+            .collect();
+        if terms.iter().any(|s| !s.starts_with('!')) {
+            view["goals"][n]["rules"] = json!(terms);
+        }
+    }
+}
+
+// Literal terms are data, never regexes or executable instructions.
+fn keyword_match(text: &str, term: &str) -> bool {
+    if term.is_empty() {
+        return false;
+    }
+    text.match_indices(term).any(|(i, _)| {
+        let end = i + term.len();
+        let word = |b: u8| b.is_ascii_alphanumeric();
+        (!word(term.as_bytes()[0]) || i == 0 || !word(text.as_bytes()[i - 1]))
+            && (!word(*term.as_bytes().last().unwrap())
+                || end == text.len()
+                || !word(text.as_bytes()[end]))
+    })
+}
+
+fn classify(t: &Task, profiles: &[&Value]) -> Option<usize> {
+    // A prerequisite is not the deliverable. Keep it for agent review only.
+    let raw = t.title.to_lowercase();
+    let title = [" after ", " once ", " provided that ", " subject to "]
+        .iter()
+        .fold(raw.as_str(), |text, marker| {
+            text.split_once(marker).map_or(text, |(head, _)| head)
+        });
+    let context = format!("{} {}", t.goal, t.branch).to_lowercase();
+    let mut scores = Vec::new();
+    for (i, g) in profiles.iter().enumerate() {
+        if g["project"] != project(t) {
+            continue;
+        }
+        let mut terms = Vec::new();
+        let mut veto = false;
+        for term in g["rules"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .take(64)
+            .filter_map(Value::as_str)
+        {
+            if term == project(t) {
+                continue;
+            }
+            if let Some(no) = term.strip_prefix('!') {
+                if keyword_match(title, no) {
+                    veto = true;
+                    break;
+                }
+            } else if term.chars().count() >= 2
+                && (keyword_match(title, term) || keyword_match(&context, term))
+            {
+                terms.push(term);
+            }
+        }
+        if veto {
+            continue;
+        }
+        terms.sort_unstable();
+        terms.dedup();
+        let mut score = 0;
+        for term in &terms {
+            if terms
+                .iter()
+                .any(|other| other.len() > term.len() && other.contains(term))
+            {
+                continue;
+            }
+            let strong = term.len() >= 7 || term.contains(' ');
+            score += if keyword_match(title, term) {
+                if strong {
+                    4
+                } else {
+                    2
+                }
+            } else {
+                1
+            };
+        }
+        scores.push((score, i));
+    }
+    scores.sort_unstable_by(|a, b| b.cmp(a));
+    let &(best, index) = scores.first()?;
+    (best >= 4 && best >= scores.get(1).map_or(0, |x| x.0) + 2).then_some(index)
+}
+
+const UNASSIGNED: &str = "待分配目标";
+fn review_pending(pool: &Pool, view: &mut Value, runtime: Option<&str>) {
+    if runtime == Some("none") {
+        return;
+    }
+    let mut rows = vec![];
+    let mut catalog = Vec::new();
+    for (n, g) in view["goals"].as_array().into_iter().flatten().enumerate() {
+        if g["goal"] != UNASSIGNED {
+            catalog.push(format!("G{n} {} {}", g["project"], g["goal"]));
+            continue;
+        }
+        for t in g["tasks"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|id| pool.get(id.as_str()?))
+        {
+            if t.parent.as_ref().is_some_and(|id| {
+                pool.get(id)
+                    .is_some_and(|parent| project(parent) == project(t))
+            }) {
+                continue;
+            }
+            rows.push(json!({"route":true,"id":t.id,"title":format!("{} {}",project(t),util::one_line(&t.title,120)),"goal":util::one_line(&t.goal,100)}));
+        }
+    }
+    if catalog.is_empty() || rows.is_empty() {
+        return;
+    }
+    rows[0]["catalog"] = json!(catalog);
+    let (mode, groups, notes) = gc_runtime::suggest(runtime, &json!(rows));
+    let mut moved = BTreeSet::new();
+    for (ids, note) in groups.into_iter().zip(notes) {
+        let Some(n) = note.strip_prefix('G').and_then(|v| v.parse::<usize>().ok()) else {
+            continue;
+        };
+        let Some(g) = view["goals"].get_mut(n) else {
+            continue;
+        };
+        if g["goal"] == UNASSIGNED {
+            continue;
+        }
+        for id in ids {
+            if g["project"] == project(&pool[&id]) {
+                g["tasks"].as_array_mut().unwrap().push(json!(id));
+                moved.insert(id);
+            }
+        }
+    }
+    // Route a family by its root. Never split unassigned children across model suggestions.
+    loop {
+        let before = moved.len();
+        for (id, t) in pool {
+            if moved.contains(id)
+                || !view["goals"].as_array().unwrap().iter().any(|g| {
+                    g["goal"] == UNASSIGNED
+                        && g["tasks"].as_array().unwrap().iter().any(|k| k == id)
+                })
+            {
+                continue;
+            }
+            if let Some(parent) = t.parent.as_ref().filter(|id| moved.contains(*id)) {
+                if let Some(g) = view["goals"].as_array_mut().unwrap().iter_mut().find(|g| {
+                    g["project"] == project(t)
+                        && g["goal"] != UNASSIGNED
+                        && g["tasks"].as_array().unwrap().iter().any(|i| i == parent)
+                }) {
+                    g["tasks"].as_array_mut().unwrap().push(json!(id));
+                    moved.insert(id.clone());
+                }
+            }
+        }
+        if moved.len() == before {
+            break;
+        }
+    }
+    view["batch_review"] = json!({"runtime":mode,"submitted":rows.len(),"assigned":moved.len()});
+    if !moved.is_empty() {
+        // Rebuild derived counts without giving the batch a second vote.
+        for g in view["goals"].as_array_mut().unwrap() {
+            if g["goal"] == UNASSIGNED {
+                g["tasks"]
+                    .as_array_mut()
+                    .unwrap()
+                    .retain(|i| !moved.contains(i.as_str().unwrap()));
+            }
+            let members = g["tasks"].as_array().unwrap();
+            let count = members
+                .iter()
+                .filter(|id| terminal(&pool[id.as_str().unwrap()]))
+                .count();
+            let first = members.first().cloned().unwrap_or_default();
+            g["review_count"] = json!(count);
+            g["next_task"] = first;
+        }
+        view["goals"]
+            .as_array_mut()
+            .unwrap()
+            .retain(|g| !g["tasks"].as_array().unwrap().is_empty());
+    }
+}
+
+#[test]
+fn literal_rules_require_evidence_and_project_agreement() {
+    let t = Task {
+        id: "T-demo-20270101-work".into(),
+        title: "checkout billing".into(),
+        ..Default::default()
+    };
+    let a = json!({"project":"demo","rules":["checkout"]});
+    let veto = json!({"project":"demo","rules":["checkout","!billing"]});
+    let foreign = json!({"project":"another","rules":["checkout"]});
+    assert_eq!(classify(&t, &[&a, &foreign]), Some(0));
+    assert_eq!(classify(&t, &[&a, &a]), None);
+    assert_eq!(classify(&t, &[&veto]), None);
+    let conditional = Task {
+        title: "Ship update after checkout".into(),
+        ..t.clone()
+    };
+    assert_eq!(classify(&conditional, &[&a]), None);
+    assert!(!keyword_match("billing", "bill"));
+    assert!(keyword_match("发布失败", "发布"));
+    assert!(!keyword_match("billing", ".*"));
 }

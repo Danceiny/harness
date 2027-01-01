@@ -442,12 +442,18 @@ fn full_review(
     model: Option<&str>,
     interactive: bool,
 ) -> Result<()> {
-    let (mode, ids, notes) = crate::portfolio::proposals(pool, model);
+    let saved = util::read_json(&crate::portfolio::review_path())?.is_some_and(|v| {
+        v["goals"]
+            .as_array()
+            .is_some_and(|gs| gs.iter().any(|g| g["rules"].is_array()))
+    });
+    let broad = if saved { Some("none") } else { model };
+    let (mode, ids, notes) = crate::portfolio::proposals(pool, broad);
     let (plans, mut report) = portfolio_plan(pool, ids, notes)?;
     let goals = crate::portfolio::organize(pool, &mut report["after_confirmation"], model)?;
     crate::portfolio::watch(pool, &mut report["after_confirmation"])?;
     crate::portfolio::reconcile(pool, &mut report["after_confirmation"])?;
-    crate::portfolio::advise(&mut report["after_confirmation"], model);
+    crate::portfolio::advise(&mut report["after_confirmation"], broad);
     say(&format!("Management goals · {goals}"));
     say(&format!("Full task review · {mode}"));
     say(&util::json_text(&report)?);

@@ -243,6 +243,15 @@ pub fn suggest(runtime: Option<&str>, candidates: &Value) -> Suggestions {
                 row[key] = json!(liveness::redact(&summary::redact(text)));
             }
         }
+        for key in ["catalog", "examples"] {
+            if let Some(lines) = task[key].as_array() {
+                row[key] = json!(lines
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .map(|line| liveness::redact(&summary::redact(line)))
+                    .collect::<Vec<_>>());
+            }
+        }
         rows.push(row);
     }
     if request == "auto" {
@@ -258,7 +267,11 @@ pub fn suggest(runtime: Option<&str>, candidates: &Value) -> Suggestions {
         originals.insert(alias.clone(), row["id"].take());
         row["id"] = Value::String(alias);
     }
-    let instruction = if items[0]["overdue"] == true {
+    let instruction = if items[0]["learn"] == true {
+        "Design offline routing rules for future tasks. Return exactly one group per input goal, singleton ids. Each summary is ONLY 20-40 pipe-separated literal title/goal keywords, short phrases, module names and branch fragments likely in future tasks. Use English and Chinese variants. Include distinctive short keywords as well as phrases. Exclude generic workflow terms and individual issue numbers. Append negative terms prefixed ! to distinguish neighboring goals. No regex."
+    } else if items[0]["route"] == true {
+        "The catalog in the first row applies to ALL tasks. Assign each to the closest existing goal in its project by desired outcome, not incidental checks or PR activity. Group only by target. Summary must be exactly the G-number from the catalog. Omit unsure tasks. Do not invent targets."
+    } else if items[0]["overdue"] == true {
         "Audit overdue records. Fields are created day, deadline, recorded schedule changes, merged revisions, open acceptance count, local next responsibility and title. Choose one next check per ID. Group by action, using EXACTLY one of verify_delivery, finish_checks, clarify_owner, follow_up as each summary. Never infer release from merge. Include every ID exactly once."
     } else if items[0]["management"] == true {
         "Create a personal goal board, independent of archiving. For a large portfolio aim for 10 to 15 outcome goals TOTAL across all projects. Each title starts with project, queue and status. Never mix projects. Include EVERY ID exactly once, even singleton goals. Review records may share a goal with backlog items, never imply completion. Prefer one concrete Chinese outcome label per group, order most actionable reviews first."
@@ -267,7 +280,11 @@ pub fn suggest(runtime: Option<&str>, candidates: &Value) -> Suggestions {
     } else {
         "Group only tasks delivering the same concrete outcome, including CI, review and follow-ups for the same PR. Never group by topic or workflow alone."
     };
-    let coverage = if items[0]["management"] == true || items[0]["overdue"] == true {
+    let coverage = if items[0]["learn"] == true {
+        "Include every ID as its own singleton."
+    } else if items[0]["route"] == true {
+        "Singletons allowed."
+    } else if items[0]["management"] == true || items[0]["overdue"] == true {
         "Include all IDs."
     } else {
         "Omit singletons."
@@ -282,7 +299,7 @@ Tasks: {}"#,
         )
     };
     let mut prompt = render(&rows);
-    if prompt.len() > LIMIT {
+    if prompt.len() > LIMIT && items[0]["learn"] != true && items[0]["route"] != true {
         // Keep every ID in view so distant tasks can still be grouped together.
         for row in &mut rows {
             if let Some(fields) = row.as_object_mut() {
@@ -297,7 +314,11 @@ Tasks: {}"#,
     let Some((name, cmd)) = choose(request) else {
         return rules("requested runtime unavailable");
     };
-    let timeout = if items.len() > 50 { 600 } else { 90 };
+    let timeout = if items.len() > 50 || items[0]["learn"] == true || items[0]["route"] == true {
+        600
+    } else {
+        90
+    };
     // A duplicate ID invalidates the entire management response. Retry once
     // with the same CLI and input, sharing the original time budget.
     let deadline = Instant::now() + Duration::from_secs(timeout);
@@ -356,6 +377,20 @@ mod tests {
     }
     use crate::{paths, testutil::Home};
     use std::{fs, os::unix::fs::PermissionsExt};
+
+    #[test]
+    fn routing_catalog_retains_late_goals() {
+        let home = fixture();
+        script(
+            &home,
+            "codex",
+            &format!("/usr/bin/grep -q G14 || exit 1\necho '{}'", GOOD),
+        );
+        let mut tasks = data();
+        tasks[0]["route"] = json!(true);
+        tasks[0]["catalog"] = json!(["a".repeat(220), "G14 last"]);
+        assert_eq!(suggest(Some("codex"), &tasks).0, "codex");
+    }
 
     const GOOD: &str = r#"{"groups":[{"ids":["T1","T2"],"summary":"same retry issue"}]}"#;
 

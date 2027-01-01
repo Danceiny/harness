@@ -13,6 +13,7 @@ export GOPROXY=off GOSUMDB=off GOWORK=off CGO_ENABLED=0
 unset HARNESS_RESOURCE_PARENT HARNESS_RESOURCE_AUTOCLEAN GOCACHEPROG
 mkdir repo
 cd repo
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 git init -q
 printf 'module test.local/stock\n\ngo 1.21\n' >go.mod
 printf 'package main\nfunc main(){println("offline-go")}\n' >main.go

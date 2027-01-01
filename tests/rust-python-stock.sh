@@ -7,6 +7,7 @@ trap 'rm -rf "$tmp"' EXIT
 cd "$tmp"
 export HARNESS_HOME="$tmp/home" CARGO_HOME="$tmp/cargo" CARGO_INCREMENTAL=1
 unset HARNESS_RESOURCE_AUTOCLEAN HARNESS_RESOURCE_PARENT CARGO_TARGET_DIR CARGO_BUILD_TARGET_DIR PYTHONPYCACHEPREFIX
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 git init -q
 printf '/target/\n__pycache__/\n' >.gitignore
 mkdir src

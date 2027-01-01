@@ -1402,6 +1402,8 @@ fn default_prune_follows_the_tool_and_respects_off_failure_and_unrecognized_data
     let tmp = TempDir::new("stock-tools-").unwrap();
     let h = tmp.path();
     assert!(Command::new("git")
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
         .args(["init", "-q"])
         .current_dir(h)
         .status()
@@ -1487,6 +1489,8 @@ fn rust_prune_requires_a_cold_ignored_unlinked_and_idle_session() {
     let tmp = TempDir::new("rust-stock-").unwrap();
     let h = tmp.path();
     assert!(Command::new("git")
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
         .args(["init", "-q"])
         .current_dir(h)
         .status()

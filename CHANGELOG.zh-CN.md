@@ -86,6 +86,8 @@
   繁忙的 Mac 上 `lsof` 常常超过五秒。扫描于是把每条 stdio 对端都当成未检查，客户端已经离开的服务会停在 `unknown`，而不是 `orphan`。
 - **Orca 插件的 `--try` 演示现在安装的是插件自身发布的版本。** <!-- cli fix orca-demo-pin -->
   `orca/handoff.sh` 仍钉在 v0.2.3 及其安装程序校验值上，而 `orca/src/version.ts`、`orca/src/commands.ts` 里的安装程序校验值，以及面板安装的发行版都已到 v0.2.22；`orca/README.zh-CN.md` 和面板的确认文案也还写着 v0.2.3。现在演示下载 v0.2.22 并核对 `commands.ts` 信任的校验值，工作进程副本用 `node orca/embed-demo.mjs` 重新生成，`node orca/demo-smoke.mjs` 会拒绝钉在其他版本或其他校验值上的演示（两者都从各自的来源读取）。它的证据断言也接受 v0.2.22 输出的 `(E-…) FAIL(1)` 行。
+- **`harness schedule --rank rec05` 按 REC-05 排列就绪任务：满四小时提升、损害来自观察到的损害、每对相邻给出理由（Refs [#707](https://github.com/Danceiny/harness/issues/707)）。** <!-- cli feature rec05-rank-ordering -->
+  `rust/src/schedule_rank.rs` 是 `experiments/rec-05/schedule.py` 的忠实 Rust 移植：同样的 17 个夹具与 2 个闭环场景对照各自手写期望重放通过（`cargo test --test schedule_rank`，测试输出即对照表）。带 `--rank rec05` 时 `harness schedule` 使用它：就绪满 `promote_after`（14,400 秒）的任务进入提升道、排在所有更晚就绪者之前，其余就绪任务按实际损害（本单元服务或沿 `needs`/合并边被挡任务上观察到的损害，每个来源只计一次，环在两侧点名）、再按就绪先后、再按键名；每行带 `rank`、`lane`、`promoted`、`rec05_damage`、`ahead`/`behind` 与两两理由。循环依赖两方都等待并写明 `死锁：T-a → T-b → T-a`，环外任务照常就绪；声明 urgent/P0 却无观察损害的任务损害为 0，排在有损害与已提升任务之后；持续更高损害到达也不能越过等待任务满四小时的提升。不带该参数时预览不变（`--rank priority`）。`cargo test --test rec05_rank` 用真实二进制在临时 home 里验证同一组规则。
 
 ## [0.2.22] - 2026-12-31
 - 企业接收端可要求独立的只写凭据。 <!-- cli feature managed-ingestion-key -->

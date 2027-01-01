@@ -457,6 +457,11 @@ pub(crate) fn run(args: &Args) -> Result<i32> {
         say(r#"{"stopped":true}"#);
         return Ok(EXIT_OK);
     }
+    let rank = args.opt("rank");
+    if !matches!(rank, "" | "priority" | "rec05") {
+        bail!("expected --rank priority or rec05");
+    }
+    let rec05 = rank == "rec05";
     let slots = args.number("slots").unwrap_or(4.) as usize;
     let passes = args.number("passes").unwrap_or(0.) as u64;
     let interval = args.number("interval").unwrap_or(15.) as u64;
@@ -468,7 +473,7 @@ pub(crate) fn run(args: &Args) -> Result<i32> {
         bail!("expected --slots 1..64, --interval 1..86400 and --passes 0..1000000");
     }
     if !watch && !once {
-        let mut report = global_preview::preview()?;
+        let mut report = global_preview::preview_with(rec05)?;
         let (cap, level) = resource::schedule_capacity(slots, true)?;
         let book = Book::load(&path)?;
         model_room(cap, &mut report)?;
@@ -505,7 +510,7 @@ pub(crate) fn run(args: &Args) -> Result<i32> {
         }
         let (cap, level) = resource::schedule_capacity(slots, false)?;
         crate::priority::inventory(util::try_now()?)?;
-        let mut report = global_preview::preview()?;
+        let mut report = global_preview::preview_with(rec05)?;
         model_room(cap, &mut report)?;
         let launches = select(
             &mut report,
@@ -640,6 +645,55 @@ mod tests {
         assert!(launches[0].harm);
         assert!(!launches[1].harm);
         assert_eq!(report["waiting"][0]["id"], "T-outage");
+        assert_eq!(report["ready"][2]["deferred"], "capacity");
+    }
+
+    #[test]
+    fn rec05_ordering_reaches_selection_through_the_ready_list() {
+        use crate::tasks::{self, Task};
+        let mut home = Home::new("scheduler-rec05-");
+        home.set_more("HARNESS_NOW", "2026-01-05T12:00:00Z");
+        for (id, created, harm) in [
+            ("T-old", "2026-01-05T06:00:00Z", false),
+            ("T-hurt", "2026-01-05T11:50:00Z", true),
+            ("T-label", "2026-01-05T11:55:00Z", false),
+        ] {
+            let root = home.dir.path().join(id);
+            fs::create_dir_all(&root).unwrap();
+            let mut task = Task {
+                id: id.into(),
+                title: id.into(),
+                root: root.display().to_string(),
+                created: created.into(),
+                updated: created.into(),
+                important: true,
+                ..Default::default()
+            };
+            if harm {
+                task.harm = "now".into();
+                task.why_urgent = "Orders are failing in production".into();
+            }
+            if id == "T-label" {
+                task.critical_at = "2026-01-05T11:30:00Z".into();
+                task.deadline = Some("2026-01-05T13:00:00Z".into());
+                task.why_urgent = "The only filing window closes at 13:00".into();
+            }
+            let dir = tasks::task_dir(id);
+            fs::create_dir_all(&dir).unwrap();
+            fs::write(
+                dir.join(tasks::TASK_FILE),
+                serde_json::to_vec(&task).unwrap(),
+            )
+            .unwrap();
+        }
+        let mut report = global_preview::preview_with(true).unwrap();
+        let launches = select(&mut report, &Book::default(), 2, 6, false);
+        // REC-05: the promoted T-old first, then the harmed one; the P0 label with no observed
+        // harm has zero damage and waits for a slot.
+        assert_eq!(report["selected"], json!(["T-old", "T-hurt"]), "{report}");
+        assert!(!launches[0].harm);
+        assert!(launches[1].harm);
+        assert_eq!(report["ready"][2]["id"], "T-label");
         assert_eq!(report["ready"][2]["deferred"], "capacity");
     }
 

@@ -444,7 +444,7 @@ fn full_review(
 ) -> Result<()> {
     let (mode, ids, notes) = crate::portfolio::proposals(pool, model);
     let (plans, mut report) = portfolio_plan(pool, ids, notes)?;
-    let goals = crate::portfolio::organize(pool, &mut report["after_confirmation"], model);
+    let goals = crate::portfolio::organize(pool, &mut report["after_confirmation"], model)?;
     crate::portfolio::watch(pool, &mut report["after_confirmation"])?;
     crate::portfolio::reconcile(pool, &mut report["after_confirmation"])?;
     crate::portfolio::advise(&mut report["after_confirmation"], model);

@@ -515,7 +515,11 @@ pub(crate) fn reason(t: &Task, receipts: &Receipts) -> Option<String> {
 
 // The management view is built only after archive decisions. It cannot
 // discharge a review, change a task state or authorize a deletion.
-pub(crate) fn organize(pool: &Pool, view: &mut Value, runtime: Option<&str>) -> String {
+pub(crate) fn organize(
+    pool: &Pool,
+    view: &mut Value,
+    runtime: Option<&str>,
+) -> util::Result<String> {
     let mut rows = vec![];
     for bucket in ["review", "backlog", "now", "next", "waiting", "dormant"] {
         for id in view["buckets"][bucket]
@@ -534,7 +538,7 @@ pub(crate) fn organize(pool: &Pool, view: &mut Value, runtime: Option<&str>) -> 
             rows.push(json!({"management":true,"id":id,"title":label}));
         }
     }
-    let (mode, ids, notes) = gc_runtime::suggest(runtime, &Value::Array(rows));
+    let (mode, ids, notes) = gc_runtime::suggest(runtime, &Value::Array(rows.clone()));
     if !ids.is_empty() {
         let groups = ids
             .into_iter()
@@ -542,9 +546,27 @@ pub(crate) fn organize(pool: &Pool, view: &mut Value, runtime: Option<&str>) -> 
             .map(|(ids, note)| (ids, vec![note]))
             .collect::<Vec<_>>();
         view["goals"] = management(pool, &view["buckets"], &groups);
+    } else if let Some(saved) = util::read_json(&review_path())? {
+        // The full pool includes archive candidates. Never put them back into the board.
+        let retained: Pool = rows
+            .iter()
+            .filter_map(|row| {
+                let id = row["id"].as_str()?;
+                Some((id.to_owned(), pool.get(id)?.clone()))
+            })
+            .collect();
+        let next = refreshed(&retained, &saved);
+        if next["goals"]
+            .as_array()
+            .is_some_and(|gs| gs.iter().any(|g| g["goal"] != "待分配目标"))
+        {
+            view["goals"] = next["goals"].clone();
+            view["goal_source"] = json!("saved");
+            return Ok(format!("saved + {mode}"));
+        }
     }
     view["goal_source"] = json!(mode);
-    mode
+    Ok(mode)
 }
 
 fn management(pool: &Pool, buckets: &Value, groups: &[(Vec<String>, Vec<String>)]) -> Value {
@@ -694,12 +716,50 @@ pub(crate) fn review_path() -> std::path::PathBuf {
     paths::home().join("portfolio.json")
 }
 
+// Project-local anchors only. Common checkout branches and generic words are not identities.
+fn anchors(t: &Task) -> BTreeSet<String> {
+    let mut keys = BTreeSet::new();
+    if !matches!(
+        t.branch.trim(),
+        "" | "HEAD" | "main" | "master" | "develop" | "trunk"
+    ) {
+        keys.insert(format!("branch:{}", t.branch.trim()));
+    }
+    for (kind, text) in [("title", &t.title), ("goal", &t.goal)] {
+        let text = text
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .to_lowercase();
+        if text.chars().count() >= 12 {
+            keys.insert(format!("{kind}:{text}"));
+        }
+    }
+    let prefix = t.title.split_whitespace().take(4).collect::<Vec<_>>();
+    if prefix.len() == 4 {
+        keys.insert(format!("prefix:{}", prefix.join(" ").to_lowercase()));
+    }
+    for part in t.title.split('#').skip(1) {
+        let id: String = part.chars().take_while(char::is_ascii_digit).collect();
+        if !id.is_empty() {
+            keys.insert(format!("issue:{id}"));
+        }
+    }
+    keys
+}
+
 // Keep the membership stable across priority changes. A new child follows its
 // parent, never a task in another project. Unrelated arrivals stay visible.
 fn refreshed(pool: &Pool, saved: &Value) -> Value {
     let mut groups = Vec::new();
     let mut assigned = BTreeMap::new();
     for g in saved["goals"].as_array().into_iter().flatten() {
+        if g["goal"]
+            .as_str()
+            .is_none_or(|s| s.trim().is_empty() || s == "待分配目标")
+        {
+            continue;
+        }
         let mut members = Vec::new();
         for k in g["tasks"]
             .as_array()
@@ -717,6 +777,15 @@ fn refreshed(pool: &Pool, saved: &Value) -> Value {
             vec![g["goal"].as_str().unwrap_or("待分配目标").to_owned()],
         ));
     }
+    // Only saved members vote. A guess must not seed more guesses in this pass.
+    let mut index: BTreeMap<(&str, String), Vec<usize>> = BTreeMap::new();
+    for (id, n) in &assigned {
+        let t = &pool[id];
+        for key in anchors(t) {
+            index.entry((project(t), key)).or_default().push(*n);
+        }
+    }
+    let originals = groups.clone();
     loop {
         let before = assigned.len();
         for (id, t) in pool {
@@ -731,6 +800,42 @@ fn refreshed(pool: &Pool, saved: &Value) -> Value {
                 let index = assigned[parent];
                 groups[index].0.push(id.clone());
                 assigned.insert(id.clone(), index);
+            } else if t.parent.is_none() {
+                let hits: BTreeSet<usize> = anchors(t)
+                    .into_iter()
+                    .filter_map(|key| {
+                        let branch = key.starts_with("branch:");
+                        let weak = branch || key.starts_with("prefix:");
+                        let votes = index.get(&(project(t), key))?;
+                        // A shared checkout alone frequently links unrelated work.
+                        if branch {
+                            let words = |title: &str| {
+                                title
+                                    .split(|c: char| !c.is_alphanumeric())
+                                    .filter(|w| w.chars().count() >= 5)
+                                    .map(str::to_lowercase)
+                                    .collect::<BTreeSet<_>>()
+                            };
+                            let incoming = words(&t.title);
+                            if !votes.iter().any(|n| {
+                                originals[*n].0.iter().any(|id| {
+                                    pool[id].branch == t.branch
+                                        && !incoming.is_disjoint(&words(&pool[id].title))
+                                })
+                            }) {
+                                return None;
+                            }
+                        }
+                        (!weak || votes.len() >= 2).then_some(votes)
+                    })
+                    .flatten()
+                    .copied()
+                    .collect();
+                if hits.len() == 1 {
+                    let n = *hits.first().unwrap();
+                    groups[n].0.push(id.clone());
+                    assigned.insert(id.clone(), n);
+                }
             }
         }
         if before == assigned.len() {
@@ -1176,6 +1281,42 @@ mod tests {
         assert_eq!(signals(&task, None, now), json!({"acceptance":"done"}));
     }
 
+    #[test]
+    fn offline_refresh_reuses_saved_goals_and_rechecks_the_unassigned() {
+        let _home = crate::testutil::Home::new("saved-goals-");
+        let mut pool = Pool::new();
+        for (name, title, branch) in [
+            ("a", "fix #45", "release"),
+            ("b", "ship #28", "next"),
+            ("new", "review #45", "main"),
+            ("unclear", "review #45 and #28", "next"),
+            ("other", "new", "main"),
+        ] {
+            let id = format!("T-app-20260101-{name}");
+            pool.insert(
+                id.clone(),
+                Task {
+                    id,
+                    title: title.into(),
+                    branch: branch.into(),
+                    state: "active".into(),
+                    ..Default::default()
+                },
+            );
+        }
+        let saved = json!({"goals":[{"goal":"first","tasks":["T-app-20260101-a"]},{"goal":"second","tasks":["T-app-20260101-b"]},{"goal":"待分配目标","tasks":["T-app-20260101-new"]}]});
+        util::write_json(&review_path(), &saved, util::DEFAULT_MODE).unwrap();
+        let mut view = dashboard(&pool, &[]);
+        organize(&pool, &mut view, Some("none")).unwrap();
+        assert_eq!(view["goal_source"], "saved");
+        assert_eq!(
+            view["goals"][0]["tasks"],
+            json!(["T-app-20260101-a", "T-app-20260101-new"])
+        );
+        assert_eq!(view["goals"][2]["tasks"].as_array().unwrap().len(), 2);
+        assert_eq!(view["goals"], refreshed(&pool, &view)["goals"]);
+        assert_eq!(util::read_json(&review_path()).unwrap().unwrap(), saved);
+    }
     #[test]
     fn a_new_child_follows_only_its_own_project_and_keeps_its_alert() {
         let a = "T-a-20260101-parent";

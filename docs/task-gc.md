@@ -57,7 +57,10 @@ belongs to the merged branch. Local merge history is not automatically fetched. 
 
 Review groups all retained tasks by project, aiming for 10 to 15 goals overall. Open asks, drafts and unresolved approvals prevent archival.
 After confirmation, read `harness board --goals` or use `harness board --goals --json` for every member, title and signal.
-Each read recomputes status and next work. New children follow their parent's goal within a project. Other arrivals remain unassigned.
+Each read recomputes status and next work. New children follow their parent's goal within a project. Confirmed reviews persist goal membership. Offline reviews and model failures reuse saved goals for retained tasks.
+For new arrivals, exact long titles or goal statements and issue numbers are project-local clues. A branch or four-word
+title prefix needs at least two saved examples. Branch matches also require a shared title word. Conflicting or missing matches stay unassigned. A read does not persist
+changes. Confirm a review to save assignments. Without a saved grouping the first offline review cannot infer semantic goals.
 The default `harness brief` groups new or changed decisions, risks and acceptance milestones by goal. Cleared events can recur.
 Set HARNESS_GOAL_OWNER to match a personal alias. Pending approvals and personal choices are decisions. The JSON field `signals` retains the workflow record, including overdue tasks,
 blockers, stale requests and internal reviews. Only `alerts` populate goal attention and brief notifications.

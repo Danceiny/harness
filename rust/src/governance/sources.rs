@@ -209,6 +209,9 @@ pub(super) fn learn(op: &mut Operation, r: &Value, tasks: &[Task], inputs: &Inpu
 
 // The budget is for generated prose only. Structured obligations and corrections have priority.
 pub(super) fn recall(l: &Ledger, inputs: &Inputs, t: &Task, budget: usize) -> Vec<String> {
+    let Ok(withdrawn) = metrics::quarantined() else {
+        return vec![];
+    };
     let mut left = budget;
     let mut lines = vec![];
     let mut seen = BTreeSet::new();
@@ -231,7 +234,7 @@ pub(super) fn recall(l: &Ledger, inputs: &Inputs, t: &Task, budget: usize) -> Ve
             "general" => true,
             _ => false,
         };
-        if !applies || !inputs.current(op) || !seen.insert(&op.text) {
+        if !applies || withdrawn.contains(&op.id) || !inputs.current(op) || !seen.insert(&op.text) {
             continue;
         }
         let excerpt = util::one_line(&op.text, left);

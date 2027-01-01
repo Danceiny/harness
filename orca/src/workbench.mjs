@@ -130,6 +130,29 @@ export function workbench(run) {
     let request, count = write ? 2 : 1
     switch (action) {
       case 'overview': case 'enable': case 'pause': case 'tick': case 'retention-preview': break
+      case 'batch': {
+        const r = input.request
+        const scope = r?.project
+        const project = typeof scope === 'string' && scope.trim() && scope.length <= 255 &&
+          !['.','..'].includes(scope) && !/[\\/\x00-\x1f]/.test(scope)
+        const p = r?.policy
+        const uint = n => Number.isSafeInteger(n) && n >= 0
+        const size = r && Object.keys(r).length
+        const valid = r?.command === 'start' ? size === 3 && project && token(r.request_id)
+          : r?.command === 'policy' ? size === 3 && project && (
+              (p === null && scope !== '*') ||
+              (p && Object.keys(p).length === 5 && typeof p.enabled === 'boolean' &&
+               ['manual','idle','scheduled'].includes(p.mode) &&
+               [p.interval_minutes,p.daily_tokens,p.validation_tokens].every(uint)))
+          : r?.command === 'validate' ? size === 2 && token(r.id) && r.id.startsWith('G-')
+          : ['pause','resume','cancel','stop','retry'].includes(r?.command) &&
+              size === 3 && token(r.id) && uint(r.revision)
+        if (!valid) throw failed('Invalid governance batch.')
+        argv.push('--request', '-')
+        request = r
+        count++
+        break
+      }
       case 'undo': case 'history-promote': case 'history-undo':
         if (!token(id) || !id.startsWith(action === 'undo' ? 'G-' : 'H-') || !token(revision))
           throw failed('Invalid governance selection.')

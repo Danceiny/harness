@@ -1447,6 +1447,10 @@ if (tauri) {
       collaboration.reload()
     },30000)
   }
+  if (governance) setInterval(()=>{
+    if (section==='governance' && !document.hidden && !state.demo && !panel?.expired &&
+        !document.activeElement?.matches('input,select') && getSelection().isCollapsed) governance.poll()
+  },5000)
   if (orca && !panel) await followLink()
   // Time left goes on while nothing else changes; not under a selection the person is making.
   setInterval(() => {

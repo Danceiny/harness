@@ -11,6 +11,9 @@ fn main() {
     unsafe {
         libc::signal(libc::SIGPIPE, libc::SIG_DFL);
     }
+    if let Some(code) = harness::testbed::broker::worker() {
+        std::process::exit(code);
+    }
     if let Some(code) = harness::verify_audit::worker() {
         std::process::exit(code);
     }

@@ -8,10 +8,12 @@
 //! per-task ledger that holds the task open until they are undone ([`ledger`]). Shared resources are
 //! never locked on this machine: other developers' machines would not see the lock. Isolation comes
 //! first; what is shared carries the resource's own version, and writes are conditional on it.
+pub mod broker;
 pub mod ledger;
 pub mod protocol;
 pub mod provider;
 pub mod resolve;
+mod reuse;
 pub mod run;
 pub mod spec;
 pub mod stage;

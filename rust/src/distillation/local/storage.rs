@@ -57,14 +57,37 @@ impl Store {
                 store::durable(&key, &bundle::base64_encode(&random(32)?))?;
             }
         }
-        let raw: String = store::read(&key)?;
-        let bytes = bundle::base64_decode(&raw).map_err(|_| "invalid local key")?;
-        let cipher = XChaCha20Poly1305::new_from_slice(&bytes).map_err(|_| "invalid local key")?;
+        let cipher = Self::cipher_from(&key)?;
         private_dir(&dir)?;
         for name in ["pending", "records", "denied"] {
             private_dir(&dir.join(name))?;
         }
         Ok(Self { dir, cipher })
+    }
+
+    fn cipher_from(key: &Path) -> Res<XChaCha20Poly1305> {
+        let raw: String = store::read(key)?;
+        let bytes = bundle::base64_decode(&raw).map_err(|_| "invalid local key")?;
+        XChaCha20Poly1305::new_from_slice(&bytes).map_err(|_| "invalid local key".into())
+    }
+
+    // A lookup cannot create a key, repair a directory or wait on the worker.
+    pub(super) fn existing(id: &str) -> Res<Self> {
+        let home = base();
+        let keys = home.join("keys");
+        let local = home.join("local");
+        let dir = local.join(id);
+        for path in [&home, &keys, &local, &dir] {
+            store::private(path, true)?;
+        }
+        let key = keys.join(format!("{id}.json"));
+        if !key.symlink_metadata().is_ok_and(|m| m.len() <= 128) {
+            return Err("invalid local key".into());
+        }
+        Ok(Self {
+            dir,
+            cipher: Self::cipher_from(&key)?,
+        })
     }
 
     // Bind ciphertext to its purpose and filename. A renamed event or

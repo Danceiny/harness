@@ -778,3 +778,86 @@ fn stable_tool_use_ids_prevent_duplicate_structured_free_text() {
     assert_eq!(status["observations"], 3);
     assert_eq!(status["patterns"][0]["topic"], "cost");
 }
+
+#[test]
+fn approval_preflight_codex_retry_offers_one_form_and_never_executes() {
+    let p = Pilot::new();
+    let home = p.local().parent().unwrap().to_owned();
+    fs::write(home.join("policy.toml"), "[defaults]\nauto_after=0\n").unwrap();
+    let command = "gh pr merge 42 --repo acme/shop --squash --match-head-commit aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    let run = |args: &[&str], payload: Value, code: i32| {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_harness"))
+            .current_dir(p.repo())
+            .env_clear()
+            .env("HARNESS_PATIENCE", "600")
+            .env("HARNESS_HOOK_TIMEOUT", "600")
+            .env("HOME", p.0.join("user"))
+            .env("HARNESS_HOME", p.0.join("machine"))
+            .env("HARNESS_UPDATE", "off")
+            .env("CODEX_THREAD_ID", "fixture")
+            .env("HARNESS_NOW", "2026-12-25T02:00:00Z")
+            .env("PATH", std::env::var_os("PATH").unwrap())
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .args(args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        if !payload.is_null() {
+            child
+                .stdin
+                .take()
+                .unwrap()
+                .write_all(payload.to_string().as_bytes())
+                .unwrap();
+        }
+        let output = child.wait_with_output().unwrap();
+        let text = format!(
+            "{}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert_eq!(output.status.code(), Some(code), "{text}");
+        text
+    };
+    let first = run(
+        &[
+            "auth",
+            "request",
+            "shared-change",
+            "--what",
+            "land changes",
+            "--scope",
+            "pull-request-merge:acme/shop",
+            "--command",
+            command,
+        ],
+        Value::Null,
+        3,
+    );
+    assert!(first.contains("present_request"), "{first}");
+    let second = run(
+        &["hook", "pre-tool", "--agent", "codex"],
+        json!({"hook_event_name":"PreToolUse","session_id":"fixture",
+        "cwd":p.repo(),"tool_name":"Bash","tool_input":{"command":command}}),
+        2,
+    );
+    assert!(
+        !second.contains("present_request") && second.contains("auth wait"),
+        "{second}"
+    );
+    let ledger: Value = serde_json::from_slice(&fs::read(home.join("auth.json")).unwrap()).unwrap();
+    let requests = ledger["requests"].as_object().unwrap();
+    assert_eq!(requests.len(), 1);
+    let (id, row) = requests.iter().next().unwrap();
+    assert!(first.contains(id) && second.contains(id));
+    assert_eq!(row["state"], "pending");
+    let report: Value = serde_json::from_str(&run(&["auth", "replay"], Value::Null, 0)).unwrap();
+    assert_eq!(
+        report["observed_preflight"]["requests_with_repeat_form_held"],
+        1
+    );
+    assert!(report["interruptions_saved"].is_null());
+}

@@ -422,3 +422,42 @@ fn corrupt_records_are_reported_in_gaps_by_scan_and_overview() {
         .contains(&json!(gaps[0])));
     assert_eq!(tasks::load(&good.id).unwrap().id, "T-good");
 }
+
+#[test]
+fn batch_project_snapshot_idempotency_policy_and_recovery() {
+    let mut home = setup();
+    let bin = home.dir.path().join("bin");
+    fs::create_dir_all(&bin).unwrap();
+    home.set_more("PATH", bin.to_str().unwrap());
+    task("T-alpha", "alpha");
+    task("T-beta", "beta");
+    task("T-gamma", "gamma");
+    let start = json!({"command":"start","project":"alpha","request_id":"one"});
+    assert!(jobs::command(&start).is_err());
+    let mut policy = json!({"command":"policy","project":"*","policy":{"enabled":true,"daily_tokens":300000,"validation_tokens":70000,"mode":"manual","interval_minutes":10}});
+    assert!(jobs::command(&policy).is_err());
+    util::atomic_write(&bin.join("claude"), "#!/bin/sh\nexit 1\n", 0o700).unwrap();
+    jobs::command(&policy).unwrap();
+    policy["project"] = json!("gamma");
+    policy["policy"]["enabled"] = json!(false);
+    jobs::command(&policy).unwrap();
+    let a = jobs::command(&start).unwrap();
+    assert_eq!(a, jobs::command(&start).unwrap());
+    assert_eq!(a["items"].as_array().unwrap().len(), 1);
+    assert_eq!(a["items"][0]["task"], "T-alpha");
+    let all = jobs::command(&json!({"command":"start","project":"*","request_id":"two"})).unwrap();
+    assert_eq!(all["items"].as_array().unwrap().len(), 1);
+    assert_eq!(all["items"][0]["task"], "T-beta");
+    let pause = json!({"command":"pause","id":a["id"],"revision":1});
+    assert_eq!(jobs::command(&pause).unwrap()["state"], "paused");
+    assert!(jobs::command(&pause).is_err());
+    assert_eq!(
+        jobs::command(&json!({"command":"resume","id":a["id"],"revision":2})).unwrap()["state"],
+        "queued"
+    );
+    assert_eq!(
+        jobs::command(&json!({"command":"stop","id":a["id"],"revision":3})).unwrap()["state"],
+        "stopped"
+    );
+    assert_eq!(overview().unwrap()["jobs"]["batches"][0]["state"], "queued");
+}

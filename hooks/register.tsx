@@ -149,14 +149,35 @@ function refreshBehind($: EngineInterface): void {
   void refresh($).catch(() => undefined)
 }
 
+// Only explicit panel actions. Session starts, background reads and renders
+// must never be mistaken for engagement. No task or request data goes to the CLI.
+async function count($: EngineInterface, action: 'open' | 'refresh' | 'draft', ok: boolean) {
+  try {
+    const cwd = await adopted($)
+    if (cwd) await $.process.run([`${$.plugin.root}/bin/harness`, 'telemetry', 'surface',
+      '--action', 'plugin_' + action, '--result', ok ? 'success' : 'failure'], { cwd })
+  } catch { /* Optional local statistics cannot interrupt the panel. */ }
+}
+
+async function openPanel($: EngineInterface) {
+  let ok = false
+  try {
+    const pane = await $.ui.open({ id: PANE, title: 'Harness', focus: true })
+    ok = pane.isPlaced
+    return pane
+  } finally { await count($, 'open', ok) }
+}
+
 async function draft($: EngineInterface, id: string) {
   if (!/^R-[\w-]+$/.test(id)) return
   // Harness counts an approval only when it is a message of its own.
   if ((await $.prompt.read()).text.trim() !== '') {
+    await count($, 'draft', false)
     await update($, note, () => 'Send or clear the text in the message box first.')
     return
   }
   const filled = await $.prompt.fill({ text: `approve ${id} once` })
+  await count($, 'draft', filled.isFilled)
   await update($, note, () =>
     filled.isFilled ? 'Nothing is approved yet. Read the message box and send it to approve.' : `To approve, send this message: approve ${id} once`,
   )
@@ -198,7 +219,7 @@ export const register: Register = on => {
     if ((await read($, view)).kind === 'quiet') {
       return { text: 'This repository does not use harness yet. Run `harness init` in a terminal to adopt it.' }
     }
-    const opened = await $.ui.open({ id: PANE, title: 'Harness', focus: true })
+    const opened = await openPanel($)
     return { text: opened.isPlaced ? 'Harness panel opened.' : 'There is no room for the panel here. `harness board` shows the same in a terminal.' }
   })
 
@@ -222,7 +243,7 @@ export const register: Register = on => {
             </Text>
           )}
         </Text>
-        <Button key="open" label="Details" onPress={() => void $.ui.open({ id: PANE, title: 'Harness', focus: true })} />
+        <Button key="open" label="Details" onPress={() => void openPanel($)} />
       </Box>
     )
   })
@@ -238,6 +259,7 @@ export const register: Register = on => {
         onPress={async () => {
           await update($, note, () => '')
           await refresh($)
+          await count($, 'refresh', (await read($, view)).kind === 'ready')
         }}
       />
     )

@@ -66,7 +66,8 @@ test('the panel names what is open, on every surface', async ($, on) => {
     expect(text).toMatch(/waived: next release/)
     await ui.unmount()
   }
-  expect(calls).toEqual([['board', '--json'], ['auth', 'list', '--json']])
+  expect(calls).toEqual([['board', '--json'], ['auth', 'list', '--json'],
+    ['telemetry', 'surface', '--action', 'plugin_open', '--result', 'success']])
 })
 
 test('a pass on an older tree is not shown as a pass', async ($, on) => {

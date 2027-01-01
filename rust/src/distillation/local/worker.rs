@@ -2,7 +2,7 @@
 //! verify boundary. A wake marker coalesces bursts; a stale marker cannot
 //! prevent the next hook from retrying. An explicit tick always retries.
 use super::{
-    enabled, insights, managed, present, remove, store, Archive, Event, Project, Res, Store,
+    enabled, insights, managed, present, remove, shadow, store, Archive, Event, Project, Res, Store,
 };
 use crate::util;
 use serde_json::{json, Value};
@@ -169,6 +169,24 @@ impl Store {
         }
         Ok(view)
     }
+    // Rebuild from the retained project ledger under the existing worker lock.
+    // Never hold up question archival on a broken ledger or cache.
+    fn refresh_approval(&self, project: &Project, days: u32) {
+        if !enabled(project) || managed() {
+            return;
+        }
+        let file = self.approval();
+        let snapshot = util::try_now().ok().and_then(|now| {
+            let rows = crate::auth::requests(Some(project), &[]).ok()?;
+            shadow::train(project, &rows, now, days)
+        });
+        if let Some(model) = snapshot {
+            if enabled(project) && !managed() && self.save(&file, &(days, model)).is_ok() {
+                return;
+            }
+        }
+        let _ = remove(&file);
+    }
     pub(super) fn tick(&self, project: &Project) -> Res<Value> {
         if !enabled(project) || managed() {
             return Err("policy changed".into());
@@ -248,6 +266,7 @@ impl Store {
         summary["conflict"] = json!(present(&self.dir.join("conflict.json")));
         summary["held"] = json!(held);
         self.save(&self.summary(), &summary)?;
+        self.refresh_approval(project, days);
         let mut report = self.status()?;
         report["archived"] = json!(sent);
         report["rejected"] = json!(rejected);

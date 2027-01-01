@@ -93,6 +93,7 @@ fn serve_lines(
                 Some("ask") => ask(root, &q),
                 _ => local(root, &q),
             });
+        crate::telemetry::request_result(result.is_ok());
         let response = match result {
             Ok(value) => json!({"ok":true,"result":value}),
             Err(message) => json!({"ok":false,"error":message}),
@@ -109,6 +110,13 @@ fn run(q: Value, server: bool) -> util::Result<i32> {
     let p = commands::maybe_project().ok_or_else(|| HarnessError::new("project required"))?;
     let d = dir(&p).map_err(HarnessError::new)?;
     let op = q["op"].as_str().unwrap_or("");
+    // For a one-shot read, the very next command boundary can save all
+    // counts together. Streams and background work keep their own writers.
+    if !server && matches!(op, "lookup" | "expand") {
+        let (response, metrics) = timed_lookup(&d, &q, scope(&q));
+        crate::telemetry::finish_lookup(metrics, response.is_ok());
+        return respond(response);
+    }
     let response = if server {
         if !matches!(op, "team.get" | "team.list" | "team.submit" | "team.review") {
             return Err(HarnessError::new("team request required"));
@@ -123,6 +131,11 @@ fn run(q: Value, server: bool) -> util::Result<i32> {
     } else {
         local(&d, &q)
     };
+    crate::telemetry::request_result(response.is_ok());
+    respond(response)
+}
+
+fn respond(response: Reply) -> util::Result<i32> {
     commands::say(&response.map_err(HarnessError::new)?.to_string());
     Ok(0)
 }
@@ -157,7 +170,13 @@ fn file(d: &Path, kind: &str, key: &[&str]) -> PathBuf {
     d.join(kind).join(name)
 }
 fn read(path: &Path) -> Reply {
-    let bytes = fs::read(path).map_err(|_| "cache miss")?;
+    let bytes = fs::read(path).map_err(|e| {
+        if e.kind() == std::io::ErrorKind::NotFound {
+            "cache miss"
+        } else {
+            "cache read error"
+        }
+    })?;
     serde_json::from_slice(&bytes).map_err(|_| "invalid cache entry".into())
 }
 fn write(path: &Path, value: &Value) -> Result<(), String> {
@@ -295,7 +314,9 @@ fn lookup_metric(scope: Scope, reply: &Reply) -> &'static str {
 // when a model answered or whether the user saw a response.
 fn latency_bucket(elapsed: Duration) -> &'static str {
     match elapsed.as_nanos() {
-        0..=10_000_000 => "lookup_le_10ms",
+        0..=1_000_000 => "lookup_le_1ms",
+        ..=5_000_000 => "lookup_le_5ms",
+        ..=10_000_000 => "lookup_le_10ms",
         ..=100_000_000 => "lookup_le_100ms",
         ..=1_000_000_000 => "lookup_le_1s",
         ..=2_000_000_000 => "lookup_le_2s",
@@ -305,29 +326,38 @@ fn latency_bucket(elapsed: Duration) -> &'static str {
     }
 }
 
-fn lookup(d: &Path, q: &Value) -> Reply {
-    let scope = if q["op"] == "lookup" {
+fn scope(q: &Value) -> Scope {
+    if q["op"] == "lookup" {
         Scope::Project
     } else if q.get("answer").is_some() || q.get("task").is_some() {
         Scope::Task
     } else {
         Scope::Session
-    };
-    measured_lookup(d, q, scope)
+    }
+}
+
+fn lookup(d: &Path, q: &Value) -> Reply {
+    measured_lookup(d, q, scope(q))
 }
 
 fn measured_lookup(d: &Path, q: &Value, scope: Scope) -> Reply {
+    let (reply, metrics) = timed_lookup(d, q, scope);
+    crate::telemetry::lookup(metrics);
+    reply
+}
+
+fn timed_lookup(d: &Path, q: &Value, scope: Scope) -> (Reply, crate::telemetry::Lookup) {
     let start = Instant::now();
     let reply = read_evidence(d, q);
     let bucket = latency_bucket(start.elapsed());
     let superseded = matches!(&reply, Ok(value) if value["superseded"] == true);
     // Keep numerator and timing together even under contention.
-    crate::telemetry::lookup([
+    let metrics = [
         (lookup_metric(scope, &reply), 1),
         (bucket, 1),
         ("superseded", u64::from(superseded)),
-    ]);
-    reply
+    ];
+    (reply, metrics)
 }
 
 fn read_evidence(d: &Path, q: &Value) -> Reply {

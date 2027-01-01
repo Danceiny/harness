@@ -1257,9 +1257,20 @@ fn submodule_stays(path: &Path) -> Option<String> {
         if !subgit.starts_with(util::realpath(&wtgit)) {
             continue;
         }
+        // Match the branch check above. Subtract current remote tips and their ancestors
+        // even when a reflog names them. Keep other refs (including checkpoints) and
+        // old reflog positions that neither the gitlink nor a remote holds.
         let (listed, extra, _) = util::git(
             &child,
-            &["rev-list", "-1", "--all", "--reflog", "--not", &oid],
+            &[
+                "rev-list",
+                "-1",
+                "--all",
+                "--reflog",
+                "--not",
+                &oid,
+                "--remotes",
+            ],
         );
         if listed != 0 {
             return Some("a submodule's history cannot be read".to_string());
@@ -3462,6 +3473,52 @@ mod tests {
     }
 
     #[test]
+    fn remote_tracking_history_alone_does_not_hold_the_worktree() {
+        let (home, _repo, project) = sandbox("leases-sub-remote-");
+        let (_, tree) = with_submodule_worktree(&home, "remote-sub");
+        let upstream = home.dir.path().join("remote-sub-child");
+        git_here(&upstream, &["checkout", "-qb", "feature-x"]);
+        git_here(
+            &upstream,
+            &[
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@example.invalid",
+                "commit",
+                "-q",
+                "--allow-empty",
+                "-m",
+                "upstream",
+            ],
+        );
+        let sub = tree.join("sub");
+        git_here(
+            &sub,
+            &[
+                "fetch",
+                "-q",
+                "origin",
+                "feature-x:refs/remotes/origin/feature-x",
+            ],
+        );
+        let lease = add(
+            Some(&project),
+            "worktree",
+            tree.to_str().unwrap(),
+            "",
+            "",
+            "",
+            "",
+        )
+        .unwrap();
+        assert_eq!(worktree_stays(&tree), None);
+        let (ok, message, _) = release(&lease.id, None).unwrap();
+        assert!(ok, "{message}");
+        assert!(!tree.exists());
+    }
+
+    #[test]
     fn a_clean_worktree_with_an_initialised_submodule_is_given_back() {
         let (home, _repo, project) = sandbox("leases-sub-clean-");
         let (_superproject, tree) = with_submodule_worktree(&home, "clean-sub");
@@ -3515,7 +3572,7 @@ mod tests {
             assert_eq!(code, 0);
             out.trim().to_string()
         };
-        git_here(&tree.join("sub"), &["checkout", "-q", "-b", "only-here"]);
+        git_here(&tree.join("sub"), &["checkout", "-q", "-b", "local-only"]);
         git_here(
             &tree.join("sub"),
             &[

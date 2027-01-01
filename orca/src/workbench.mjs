@@ -58,6 +58,8 @@ function stepArgs(step, root) {
 
 export function workbench(run) {
   let shown, generation = 0
+  // A write invalidates shown. Keep only the last rendered roots for its receipt.
+  let rendered = new Set()
   const continued = new Set()
   const updating = new Map()
   const tasks = () => [...items(shown?.open), ...items(shown?.closed)]
@@ -93,6 +95,7 @@ export function workbench(run) {
       const value = json(result, 'harness.board/v1')
       if (generation !== version) throw failed('The board changed. Refresh to read it again.')
       shown = value
+      rendered = new Set(tasks().map(t => t.root).filter(r => string(r) && isAbsolute(r)))
       continued.clear()
       return {board:value, problem:null}
     } catch (error) {
@@ -127,6 +130,29 @@ export function workbench(run) {
     let request, count = write ? 2 : 1
     switch (action) {
       case 'overview': case 'enable': case 'pause': case 'tick': case 'retention-preview': break
+      case 'batch': {
+        const r = input.request
+        const scope = r?.project
+        const project = typeof scope === 'string' && scope.trim() && scope.length <= 255 &&
+          !['.','..'].includes(scope) && !/[\\/\x00-\x1f]/.test(scope)
+        const p = r?.policy
+        const uint = n => Number.isSafeInteger(n) && n >= 0
+        const size = r && Object.keys(r).length
+        const valid = r?.command === 'start' ? size === 3 && project && token(r.request_id)
+          : r?.command === 'policy' ? size === 3 && project && (
+              (p === null && scope !== '*') ||
+              (p && Object.keys(p).length === 5 && typeof p.enabled === 'boolean' &&
+               ['manual','idle','scheduled'].includes(p.mode) &&
+               [p.interval_minutes,p.daily_tokens,p.validation_tokens].every(uint)))
+          : r?.command === 'validate' ? size === 2 && token(r.id) && r.id.startsWith('G-')
+          : ['pause','resume','cancel','stop','retry'].includes(r?.command) &&
+              size === 3 && token(r.id) && uint(r.revision)
+        if (!valid) throw failed('Invalid governance batch.')
+        argv.push('--request', '-')
+        request = r
+        count++
+        break
+      }
       case 'undo': case 'history-promote': case 'history-undo':
         if (!token(id) || !id.startsWith(action === 'undo' ? 'G-' : 'H-') || !token(revision))
           throw failed('Invalid governance selection.')
@@ -187,6 +213,14 @@ export function workbench(run) {
   return async function dispatch(command, args = {}) {
     const {id, root, digest, approve, target = '', revision, days, usage} = args
     switch (command) {
+      case 'surface': {
+        const {action,result} = args
+        if (!['section','select','checks','notes','decide','setup_approvals','accept','continue_task','orca_send','govern','team'].includes(action) ||
+            !['success','failure'].includes(result) || (root !== '' && !rendered.has(root))) throw invalid()
+        await run(['telemetry','surface','--action','orca_'+action,'--result',result],
+          {cwd:root || '/',timeoutMs:3000})
+        return null
+      }
       case 'board': return board()
       case 'check_merge': case 'orca_chats': case 'orca_read': case 'orca_send':
         return links(command,args,shown)

@@ -136,6 +136,40 @@ pub fn resolve(project: &Project, task_id: &str) -> Vec<Resolved> {
     out
 }
 
+fn matrix_jobs(setting: Option<&str>) -> usize {
+    setting
+        .and_then(|s| s.parse().ok())
+        .filter(|n| (1..=8).contains(n))
+        .unwrap_or(1)
+}
+
+/// Bound both the worker count and the number of pending responses. Only reads run
+/// concurrently. Diagnostics and asks stay on the calling thread in matrix order.
+fn read_matrix<T: Sync, R: Send>(
+    cells: &[T],
+    jobs: usize,
+    read: impl Fn(&T) -> R + Sync,
+    mut apply: impl FnMut(&T, R),
+) {
+    for batch in cells.chunks(jobs) {
+        if let [cell] = batch {
+            apply(cell, read(cell));
+            continue;
+        }
+        std::thread::scope(|scope| {
+            let read = &read;
+            let handles: Vec<_> = batch[1..]
+                .iter()
+                .map(|cell| scope.spawn(move || read(cell)))
+                .collect();
+            apply(&batch[0], read(&batch[0]));
+            for (cell, handle) in batch[1..].iter().zip(handles) {
+                apply(cell, handle.join().expect("matrix reader panicked"));
+            }
+        });
+    }
+}
+
 fn resolve_one(
     project: &Project,
     task_id: &str,
@@ -187,52 +221,61 @@ fn resolve_one(
     let keys = now_spec.keys_to_read();
     let cells = now_spec.expand();
     let mut problems = Vec::new();
-    for cell_spec in &cells {
-        let cell = if cells.len() > 1 {
-            run::cell_of(&now_spec, cell_spec)
-        } else {
-            BTreeMap::new()
-        };
-        let at = if cell.is_empty() {
-            String::new()
-        } else {
-            format!(
-                " (cell {})",
-                cell.iter()
-                    .map(|(k, v)| format!("{k}={v}"))
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            )
-        };
-        let found = match run::identify(&sources, &keys, &cell) {
-            Ok(found) => found,
-            Err(error) => {
-                problems.push(format!("cannot read{at}: {}", error.message));
-                continue;
+    let jobs = matrix_jobs(std::env::var("HARNESS_TESTBED_JOBS").ok().as_deref());
+    read_matrix(
+        &cells,
+        jobs,
+        |cell_spec| {
+            let cell = if cells.len() > 1 {
+                run::cell_of(&now_spec, cell_spec)
+            } else {
+                BTreeMap::new()
+            };
+            let result = run::identify(&sources, &keys, &cell);
+            (cell, result)
+        },
+        |cell_spec, (cell, result)| {
+            let at = if cell.is_empty() {
+                String::new()
+            } else {
+                format!(
+                    " (cell {})",
+                    cell.iter()
+                        .map(|(k, v)| format!("{k}={v}"))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                )
+            };
+            let found = match result {
+                Ok(found) => found,
+                Err(error) => {
+                    problems.push(format!("cannot read{at}: {}", error.message));
+                    return;
+                }
+            };
+            if let Some(needed) = &found.needs_human {
+                draft_ask(task_id, needed, item_id);
+                problems.push(format!(
+                    "needs {} from {}{at}: an ask is drafted (`harness ask list`)",
+                    needed.what, needed.owner
+                ));
+                return;
             }
-        };
-        if let Some(needed) = &found.needs_human {
-            draft_ask(task_id, needed, item_id);
-            problems.push(format!(
-                "needs {} from {}{at}: an ask is drafted (`harness ask list`)",
-                needed.what, needed.owner
-            ));
-            continue;
-        }
-        let read = super::under_test_of(&found.fingerprint);
-        let wrong = cell_spec.check(
-            &found.fingerprint,
-            &TaskBinding::default(),
-            task_id,
-            &[],
-            &util::iso(util::now()),
-        );
-        problems.extend(
-            wrong
-                .iter()
-                .map(|miss| format!("{}{at}", run::mismatch_text(cell_spec, miss, &read))),
-        );
-    }
+            let read = super::under_test_of(&found.fingerprint);
+            let wrong = cell_spec.check(
+                &found.fingerprint,
+                &TaskBinding::default(),
+                task_id,
+                &[],
+                &util::iso(util::now()),
+            );
+            problems.extend(
+                wrong
+                    .iter()
+                    .map(|miss| format!("{}{at}", run::mismatch_text(cell_spec, miss, &read))),
+            );
+        },
+    );
     if problems.is_empty() {
         Resolved {
             item: item_id.to_string(),
@@ -248,6 +291,43 @@ fn resolve_one(
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn matrix_parallelism_is_explicit_and_bounded() {
+        for setting in [None, Some("0"), Some("9"), Some("many")] {
+            assert_eq!(matrix_jobs(setting), 1);
+        }
+        assert_eq!(matrix_jobs(Some("8")), 8);
+        assert_eq!(matrix_jobs(Some("3")), 3);
+    }
+
+    #[test]
+    fn matrix_preserves_errors_and_order_across_batches() {
+        let cells = [0, 1, 2, 3, 4];
+        for jobs in [1, 2] {
+            let mut results = Vec::new();
+            let barrier = std::sync::Barrier::new(jobs);
+            read_matrix(
+                &cells,
+                jobs,
+                |&n| {
+                    if n < 4 {
+                        barrier.wait();
+                    }
+                    if n == 1 {
+                        Err(n)
+                    } else {
+                        Ok(n)
+                    }
+                },
+                |&n, result| {
+                    assert_eq!(n, results.len());
+                    results.push(result);
+                },
+            );
+            assert_eq!(results, [Ok(0), Err(1), Ok(2), Ok(3), Ok(4)]);
+        }
+    }
 
     #[test]
     fn only_what_the_environment_offers_is_read_before_the_work() {

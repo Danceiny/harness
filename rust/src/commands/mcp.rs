@@ -163,6 +163,15 @@ fn answer(line: &str) -> Option<Value> {
                 Ok(text) => (text, false),
                 Err(text) => (text, true),
             };
+            crate::telemetry::record(
+                "mcp",
+                if failed {
+                    "request_error"
+                } else {
+                    "request_ok"
+                },
+                1,
+            );
             Ok(json!({"content": [{"type": "text", "text": text}], "isError": failed}))
         }
         method => Err((-32601, format!("no method {method}"))),

@@ -54,16 +54,10 @@ pub fn identify(
     keys: &[String],
     cell: &BTreeMap<String, String>,
 ) -> Result<Identified> {
-    let local: Vec<String> = keys
+    let (local, remote): (Vec<_>, Vec<_>) = keys
         .iter()
-        .filter(|key| sources.reads.contains_key(*key))
         .cloned()
-        .collect();
-    let remote: Vec<String> = keys
-        .iter()
-        .filter(|key| !sources.reads.contains_key(*key))
-        .cloned()
-        .collect();
+        .partition(|key| sources.reads.contains_key(key));
     let mut out = Identified {
         fingerprint: provider::identify_local(sources.root, &local, sources.reads)?,
         ..Default::default()
@@ -85,7 +79,7 @@ pub fn identify(
         Op::Identify,
         Request {
             task: sources.task.to_string(),
-            keys: remote.clone(),
+            keys: remote,
             params,
             ..Default::default()
         },
@@ -110,6 +104,13 @@ pub fn identify(
     out.needs_human = response.needs_human;
     out.instance = response.instances.first().cloned().unwrap_or_default();
     for (key, mut fact) in response.facts {
+        // A wildcard expansion or extra fact must respect the same ownership as an exact key.
+        if sources.reads.contains_key(&key) {
+            crate::bail!(
+                "provider `{}` returned locally owned key `{key}`: read.{key} is its only source",
+                manifest.name
+            );
+        }
         if fact.provider.is_empty() {
             fact.provider = manifest.name.clone();
         }
@@ -255,6 +256,54 @@ mod tests {
             cell_of(&whole, &cell),
             BTreeMap::from([("client.app".to_string(), "b".to_string())])
         );
+    }
+
+    #[test]
+    fn local_keys_stay_local_even_when_the_provider_expands_a_pattern() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let home = crate::testutil::Home::new("testbed-routing-");
+        let root = home.dir.path();
+        let script = root.join("stub.sh");
+        std::fs::write(
+            &script,
+            r#"#!/bin/sh
+read -r request
+case "$request" in
+  *'"code.app"'*) exit 1 ;;
+  *'"code.*"'*) echo '{"ok":true,"facts":{"code.app":{"value":"other"}}}' ;;
+  *) echo '{"ok":true,"facts":{"route.lane":{"value":"blue"}}}' ;;
+esac
+"#,
+        )
+        .unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let path = root.join("stub.toml");
+        std::fs::write(
+            &path,
+            "name = \"stub\"\ncommand = \"stub.sh\"\nops = [\"identify\"]\n",
+        )
+        .unwrap();
+        let manifest = Manifest::load(&path).unwrap();
+        let reads = BTreeMap::from([("code.app".into(), "printf local".into())]);
+        let sources = Sources {
+            root,
+            reads: &reads,
+            provider: Some(&manifest),
+            task: "T-1",
+        };
+        let cell = BTreeMap::new();
+        let mixed = identify(&sources, &["code.app".into(), "route.lane".into()], &cell).unwrap();
+        assert_eq!(mixed.fingerprint["code.app"].value, "local");
+        assert_eq!(mixed.fingerprint["route.lane"].provider, "stub");
+        for keys in [
+            vec!["code.app".into(), "code.*".into()],
+            vec!["code.*".into()],
+        ] {
+            let error = identify(&sources, &keys, &cell).unwrap_err();
+            assert!(error.message.contains("read.code.app"), "{}", error.message);
+            assert!(error.message.contains("stub"));
+        }
     }
 
     #[test]

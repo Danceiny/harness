@@ -1,3 +1,4 @@
+import { surface } from './surface.js'
 import { feedback } from './feedback.js'
 // The acceptance desk. It draws what the harness CLI answered, and passes on the human's yes or no. Text from a
 // record only ever becomes a text node: a task title is not markup.
@@ -27,6 +28,13 @@ const state = {
   phones: null, pairing: { address: '', code: '' }, busy: false,
 }
 const words = () => WORDS[state.lang]
+const usage = surface((cmd,args)=>tauri.core.invoke(cmd,args),
+  ()=>Boolean(tauri && !onPhone && !state.demo && !panel?.expired))
+function perform(cmd, args) {
+  const id = args?.step?.id ?? args?.id
+  const root = id && state.board?.open?.find(task => task.id === id)?.root
+  return usage.run(cmd, args, root || '')
+}
 
 // --- where the documents come from ---------------------------------------------------------
 
@@ -171,7 +179,7 @@ async function decide(one, approve) {
   state.deciding = one.id
   draw()
   try {
-    await tauri.core.invoke('decide', { id: one.id, digest: one.digest, what: one.what, approve, target: approve ? (state.typed[one.digest] ?? '').trim() : '' })
+    await perform('decide', { id: one.id, digest: one.digest, what: one.what, approve, target: approve ? (state.typed[one.digest] ?? '').trim() : '' })
     say(!approve ? w.denied(one.what) : holds(one) ? w.approvedTerms(one.what) : w.approved(one.what), 'success')
   } catch (error) {
     say(wrong(error), 'error')
@@ -309,7 +317,7 @@ function answers(one) {
       button('check-access',w.refresh,refresh,{disabled:refreshing}),
       button('enable-approvals',tr('开启直接审批','Enable decisions'),async () => {
         try {
-          await tauri.core.invoke('setup_approvals')
+          await perform('setup_approvals')
           await refresh()
         } catch (error) { say(wrong(error), 'error') }
       }),
@@ -698,7 +706,7 @@ const syncTime = () => tr('已同步 ', 'Synced ') + new Date(state.readAt).toLo
 function sidebar(data) {
   const c = captions()
   const navigate = (key, glyph, amount) => button('nav-' + key,
-    [icon(glyph), cut(c[key]), amount > 0 && txt(amount, 'num')], () => select(key),
+    [icon(glyph), cut(c[key]), amount > 0 && txt(amount, 'num')], () => {select(key); usage.count('section',true)},
     { 'aria-current': (section === key || (!state.demo && key==='all' && ['blocked','asks','closed'].includes(section) && !project)) && state.page !== PHONES ? 'page' : undefined })
   const projects = new Map()
   const listingProjects = !state.demo && section==='all' && !raw && !teamFilter && !query &&
@@ -814,7 +822,7 @@ function queueItem(row) {
         row.steps?.length>0 && txt('+'+row.steps.length),
         date && txt([glyph && icon('calendar',12), dateLabel(date)], late && glyph ? 'when bad' : 'when')),
       hint && el('div',{class:'next-hint'},hint)),
-  ], () => choose(row.key, false), { class:'ticket', 'aria-current': selected === row.key ? 'true' : undefined })
+  ], () => {choose(row.key, false); usage.count('select',true,row.root)}, { class:'ticket', 'aria-current': selected === row.key ? 'true' : undefined })
 }
 function blockTools() {
   const eligible = selectableBlocks(visible)
@@ -918,7 +926,7 @@ async function continueSelected(one) {
       draw()
       try {
         if (state.problem) throw Error(words().stale)
-        item.result=await tauri.core.invoke('continue_task',{id:t.id,revision:t.block_revision})
+        item.result=await perform('continue_task',{id:t.id,revision:t.block_revision})
       } catch (error) { item.result={status:'error',error:wrong(error)} }
     }
     if(number) Object.assign(item.result,{pr,unverified:!pr})
@@ -1089,7 +1097,7 @@ function taskBody(task) {
         (task.closed || task.deadline) && txt(dateLabel(task.closed || task.deadline,true) + (isLate ? tr(' · 已逾期',' · Overdue') : ''),isLate ? 'bad' : '')),
       parts(tr('更新于','Updated'),'history',dateLabel(task.updated,true)))),
     el('nav',{class:'switcher'},[['checks','list',tr('验收清单','Checks')],['notes','history',tr('交接记录','Handoff')]].map(([key,symbol,label]) =>
-      button('tab-'+key,[icon(symbol,16),label],()=>{if(!state.demo && tab!==key && key==='checks') review.memory().ask(task,'evidence');tab=key;draw()},{'aria-current':tab === key ? 'page' : undefined}))),
+      button('tab-'+key,[icon(symbol,16),label],()=>{if(!state.demo && tab!==key && key==='checks') review.memory().ask(task,'evidence');tab=key;draw();usage.count(key==='checks'?'checks':'notes',true,task.root)},{'aria-current':tab === key ? 'page' : undefined}))),
     tab === 'checks' ? acceptance(task) : handoffBox(task.id),
   ]
 }
@@ -1346,11 +1354,11 @@ function draw() {
 }
 
 const orca = tauri && !onPhone ? (await import('./orca.js')).orcaPanel({
-  el,button,tr,icon,invoke:(cmd,args)=>tauri.core.invoke(cmd,args)
+  el,button,tr,icon,invoke:perform
 }) : null
 const accepting = !onPhone ? (await import('./accept.js')).acceptPanel({
   el,button,tr,icon,draw,say,wrong,refresh,
-  invoke:(cmd,args)=>tauri.core.invoke(cmd,args),
+  invoke:perform,
   context:()=>({demo:Boolean(state.demo),board:board(),stale:Boolean(state.problem),pretend:words().pretend,staleText:words().stale,orca}),
   review:id=>{select('waiting');choose('request:'+id)},
   settled:async(id,closed)=>{
@@ -1363,12 +1371,12 @@ const attention = !onPhone ? await import('./attention.js') : null
 const governance = tauri && !onPhone ? (await import('./governance.js')).governDesk({
   el,button,tr,draw,wrong,refresh,board,openTask,clock,
   live:()=>!state.demo && !panel?.expired, stale:()=>!board() || !!state.problem,
-  invoke:input=>tauri.core.invoke('govern',{input}),
+  invoke:input=>perform('govern',{input}),
   menu:()=>small.matches && tool('menu','menu',tr('导航','Navigation'),()=>{drawer=true;draw()}),
 }) : null
 const collaboration = tauri && !onPhone ? (await import('./team.js')).teamDesk({
   el,button,tr,draw,say,wrong,refresh,board,openTask,select,live:()=>!state.demo && !panel?.expired,
-  invoke:(cmd,args)=>tauri.core.invoke(cmd,args),
+  invoke:perform,
   menu:()=>small.matches && tool('menu','menu',tr('导航','Navigation'),()=>{drawer=true;draw()}),
 }) : null
 const manager = panel ? (await import('./manager.js')).managerDesk({
@@ -1439,6 +1447,10 @@ if (tauri) {
       collaboration.reload()
     },30000)
   }
+  if (governance) setInterval(()=>{
+    if (section==='governance' && !document.hidden && !state.demo && !panel?.expired &&
+        !document.activeElement?.matches('input,select') && getSelection().isCollapsed) governance.poll()
+  },5000)
   if (orca && !panel) await followLink()
   // Time left goes on while nothing else changes; not under a selection the person is making.
   setInterval(() => {

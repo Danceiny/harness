@@ -1,8 +1,0 @@
-[
-  {"id": "SYNTH-D-01", "type": "research", "gated": false},
-  {"id": "SYNTH-D-02", "type": "code_change", "gated": true},
-  {"id": "SYNTH-D-03", "type": "review", "gated": false},
-  {"id": "SYNTH-D-04", "type": "code_change", "gated": false},
-  {"id": "SYNTH-D-05", "type": "research", "gated": false},
-  {"id": "SYNTH-D-06", "type": "production_recovery", "gated": false}
-]

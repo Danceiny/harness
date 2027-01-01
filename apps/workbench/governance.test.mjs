@@ -158,3 +158,96 @@ test('manual refresh picks up tasks created outside the workbench before reading
   await click('govern-refresh')
   assert.deepEqual(calls,[{action:'overview'},'refresh',{action:'overview'}])
 })
+
+const active = {id:'B-1',project:'atlas',trigger:'manual',revision:3,state:'running',at:'2030-01-01T12:00:00Z',checked:42,
+  items:[{task:'T-1',project:'atlas',state:'done',before:200,after:50,operations:['G-3']},
+    {task:'T-2',project:'atlas',state:'running'}]}
+const policy = {enabled:true,mode:'idle',daily_tokens:131072,validation_tokens:65536,interval_minutes:60}
+const jobs = {projects:['atlas','beta'],policies:{'*':policy},batches:[active],provider:'codex',metrics:{}}
+const modern = {...report,operations:[merge,learn,{...compact,tasks:['T-1']}],jobs}
+
+test('a start freezes the explicit scope, rejects stale confirmation, never defaults to all',async()=>{
+  const {desk,find,click,calls,text} = fixture(r=>r.action==='overview'?modern:active)
+  await desk.reload()
+  assert.equal(find('govern-start').disabled,true)
+  assert.match(text(),/75\.0%/)
+  assert.match(text(),/1 \/ 2/)
+  const select = value=>find('govern-project').onchange({target:{value}})
+  select('atlas')
+  click('govern-start')
+  const stale = find('govern-start-confirm')
+  select('beta')
+  await stale.onclick()
+  assert.equal(calls.length,1)
+  for(const project of ['atlas','*']) {
+    select(project)
+    click('govern-start')
+    const ok = find('govern-start-confirm')
+    await Promise.all([ok.onclick(),ok.onclick()])
+    const command = calls.at(-3)
+    assert.equal(command.request.project,project)
+    assert.equal(command.request.command,'start')
+    assert.ok(command.request.request_id)
+    assert.deepEqual(Object.keys(command).sort(),['action','confirmed','request'])
+  }
+  assert.equal(calls.length,7)
+})
+
+test('passive reading cannot replace a confirmed revision, read failure leaves only a snapshot',async()=>{
+  let resolve,fail=false
+  const {desk,click,find,calls,text}=fixture(()=>{
+    if (calls.length===2) return new Promise(r=>resolve=r)
+    if(fail) throw Error('offline')
+    return modern
+  })
+  await desk.reload()
+  const poll=desk.poll()
+  click('govern-pause-B-1')
+  resolve({...modern,jobs:{...jobs,batches:[]}})
+  await poll
+  await click('govern-pause-B-1-confirm')
+  assert.deepEqual(calls[2],{action:'batch',confirmed:true,request:{command:'pause',id:'B-1',revision:3}})
+  fail=true
+  await desk.poll()
+  assert.match(text(),/read-only snapshot/)
+  assert.match(text(),/B-1/)
+  assert.equal(find('govern-stop-B-1').disabled,true)
+})
+
+test('model permissions stay separate from local indexing, a project can revert to inheritance',async()=>{
+  const configured={...modern,jobs:{...jobs,policies:{'*':policy,atlas:policy}}}
+  const {desk,click,find,calls,text}=fixture(()=>configured)
+  await desk.reload()
+  click('govern-tab-policy')
+  find('govern-mode').onchange({target:{value:'manual'}})
+  click('govern-save')
+  assert.match(text(),/redacted task fields/)
+  await click('govern-save-confirm')
+  assert.deepEqual(calls[1].request,{command:'policy',project:'*',policy:{...policy,mode:'manual'}})
+  find('govern-project').onchange({target:{value:'atlas'}})
+  click('govern-inherit')
+  await click('govern-inherit-confirm')
+  assert.deepEqual(calls[4].request,{command:'policy',project:'atlas',policy:null})
+})
+
+test('net needs measured pairs and known costs, failed versions stop while suspect ones permit validation',async()=>{
+  const day={date:'2030-01-03',project:'atlas',samples:1,cost_usd:5,savings_usd:3,unknown:0}
+  const metrics={days:[day],quality:[{project:'atlas',id:'G-3',status:'suspect',reason:'coverage'}]}
+  const {desk,click,find,text,calls}=fixture(()=>({...modern,jobs:{...jobs,metrics}}))
+  await desk.reload()
+  click('govern-tab-trends')
+  find('govern-period').onchange({target:{value:'0'}})
+  find('govern-from').onchange({target:{value:'2030-01-01'}})
+  find('govern-to').onchange({target:{value:'2030-01-07'}})
+  assert.match(text(),/\$-2/)
+  day.unknown=1
+  assert.match(text(),/missing costs/)
+  click('govern-tab-quality')
+  click('validate-G-3')
+  await click('validate-G-3-confirm')
+  assert.deepEqual(calls[1].request,{command:'validate',id:'G-3'})
+  click('govern-tab-quality')
+  metrics.quality[0].status='failed'
+  assert.match(text(),/Blocked/)
+  assert.equal(find('validate-G-3'),undefined)
+})

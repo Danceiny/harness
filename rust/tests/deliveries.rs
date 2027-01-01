@@ -17,6 +17,7 @@ fn record(input: &Value, args: &[&str], ok: bool) -> String {
         .args(args)
         .current_dir(dir.path())
         .env_clear()
+        .env("HARNESS_PATIENCE", "600")
         .env("PATH", std::env::var_os("PATH").unwrap())
         .env("HOME", dir.path())
         .env("HARNESS_HOME", dir.path().join("home"))

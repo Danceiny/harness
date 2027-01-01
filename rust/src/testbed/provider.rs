@@ -270,6 +270,16 @@ pub fn call(manifest: &Manifest, op: Op, request: Request) -> Result<Response> {
             .unwrap_or_default();
     }
     let line = serde_json::to_value(&request).expect("a request is always JSON");
+    let scope = (op == Op::Identify)
+        .then(|| super::reuse::scope(manifest, &line))
+        .flatten();
+    if let Some(key) = &scope {
+        if let Some(hit) = super::reuse::lookup(key, &line, |probe| {
+            exchange_json(manifest, what, probe).ok()
+        }) {
+            return Ok(hit);
+        }
+    }
     let response = exchange(manifest, what, &line)?;
     let broken = response.violations(op);
     if !broken.is_empty() {
@@ -278,12 +288,24 @@ pub fn call(manifest: &Manifest, op: Op, request: Request) -> Result<Response> {
             broken.join("; ")
         );
     }
+    if let Some(key) = scope {
+        super::reuse::remember(&key, &line, &response);
+    }
     Ok(response)
 }
 
 /// Send one request, as it is, and read one response, without holding it to the rules: the
 /// conformance kit sends what [`call`] never would (an unknown operation, another version).
 fn exchange(manifest: &Manifest, what: &str, request: &Value) -> Result<Response> {
+    let name = &manifest.name;
+    serde_json::from_value(exchange_json(manifest, what, request)?).map_err(|error| {
+        HarnessError::new(format!(
+            "provider {name}, {what}: not a protocol v{VERSION} response: {error}"
+        ))
+    })
+}
+
+fn exchange_json(manifest: &Manifest, what: &str, request: &Value) -> Result<Value> {
     let name = &manifest.name;
     let timeout = manifest.timeout();
     let mut line = request.to_string();
@@ -302,9 +324,11 @@ fn exchange(manifest: &Manifest, what: &str, request: &Value) -> Result<Response
         let _ = crate::util::feed(&mut stdin, line.as_bytes());
     });
     let mut stdout = child.stdout.take().expect("stdout is piped");
+    let waiter = std::thread::current();
     let out = std::thread::spawn(move || {
         let mut text = String::new();
         let _ = stdout.read_to_string(&mut text);
+        waiter.unpark();
         text
     });
     let mut stderr = child.stderr.take().expect("stderr is piped");
@@ -314,6 +338,7 @@ fn exchange(manifest: &Manifest, what: &str, request: &Value) -> Result<Response
         text
     });
     let deadline = Instant::now() + Duration::from_secs(timeout);
+    let mut interval = Duration::from_millis(1);
     let status = loop {
         match child.try_wait()? {
             Some(status) => break status,
@@ -323,7 +348,12 @@ fn exchange(manifest: &Manifest, what: &str, request: &Value) -> Result<Response
                 // The readers are left to finish on their own: a grandchild may still hold the pipes.
                 crate::bail!("provider {name}, {what}: no answer within {timeout}s");
             }
-            None => std::thread::sleep(Duration::from_millis(20)),
+            None => {
+                std::thread::park_timeout(
+                    interval.min(deadline.saturating_duration_since(Instant::now())),
+                );
+                interval = (interval * 2).min(Duration::from_millis(20));
+            }
         }
     };
     let _ = writer.join();
@@ -346,11 +376,7 @@ fn exchange(manifest: &Manifest, what: &str, request: &Value) -> Result<Response
         Ok(value @ Value::Object(_)) => value,
         _ => crate::bail!("provider {name}, {what}: printed no JSON object{said}"),
     };
-    serde_json::from_value(value).map_err(|error| {
-        HarnessError::new(format!(
-            "provider {name}, {what}: not a protocol v{VERSION} response: {error}"
-        ))
-    })
+    Ok(value)
 }
 
 fn listed(manifest: &Manifest) -> String {

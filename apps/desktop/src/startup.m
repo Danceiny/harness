@@ -1,7 +1,6 @@
 // WebKit may spend seconds launching its content or GPU process. Keep a
 // native view above it until the document has had a chance to paint.
 #import <Cocoa/Cocoa.h>
-#import <WebKit/WebKit.h>
 
 @interface HarnessStartupView : NSView
 @property(nonatomic, strong) NSTextField *status;
@@ -9,7 +8,6 @@
 
 @implementation HarnessStartupView
 - (BOOL)isFlipped { return YES; }
-- (BOOL)isOpaque { return YES; }
 - (void)drawRect:(NSRect)dirty {
     [[NSColor windowBackgroundColor] setFill];
     NSRectFill(dirty);
@@ -46,7 +44,7 @@ void harness_startup(void *ptr, bool visible) {
     NSView *content = window.contentView;
     for (NSView *view in content.subviews) {
         if ([view isKindOfClass:HarnessStartupView.class]) {
-            if (!visible) [view removeFromSuperview];
+            if (!visible) { [view removeFromSuperview]; NSLog(@"Harness startup cover dismissed"); }
             return;
         }
     }

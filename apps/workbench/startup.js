@@ -19,9 +19,15 @@ function failed() {
 // Give the skeleton its own frame before removing the AppKit cover. No
 // dependency on the CLI, task count, network, or module initialization.
 if (window.__TAURI__?.core && !window.__TAURI__.phone) {
-  requestAnimationFrame(() => requestAnimationFrame(() => {
-    window.__TAURI__.core.invoke('startup_painted').catch(() => {})
-  }))
+  // WebKit may suspend animation frames for an occluded window.
+  let sent = false
+  function handoff() {
+    if (sent) return
+    sent = true
+    window.__TAURI__.core.invoke('startup_painted').catch(() => { sent = false })
+  }
+  requestAnimationFrame(() => requestAnimationFrame(handoff))
+  setTimeout(handoff, 750)
 }
 if (location.protocol === 'tauri:' && !window.__TAURI__) {
   failed()

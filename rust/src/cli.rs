@@ -1709,6 +1709,14 @@ fn specs() -> &'static Vec<CmdSpec> {
         );
         entry(
             &mut all,
+            "auth replay",
+            "Replay earlier human decisions as local, read-only predictions (JSON).",
+            false,
+            vec![flag("everywhere", "aggregate all projects, keeping histories separate")],
+            vec![],
+        );
+        entry(
+            &mut all,
             "auth grants",
             "Standing grants, and the counts towards new ones.",
             false,

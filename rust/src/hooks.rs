@@ -2394,6 +2394,17 @@ fn refuse_until_answered(
         run.refuse(&lines.join("\n"));
         return Ok(());
     }
+    if let Some(wait) = run
+        .project
+        .as_ref()
+        .and_then(|p| crate::distillation::approval::quiet_wait(p, request))
+    {
+        run.refuse(&format!(
+            "{MARK} Not run: {}. Request {ident} is pending. {wait}",
+            decision.reason
+        ));
+        return Ok(());
+    }
     let told = if truthy(request.get("notified")) {
         "they have been notified".to_string()
     } else {

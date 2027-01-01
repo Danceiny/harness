@@ -945,6 +945,22 @@ pub(crate) fn approval_help(request: &Value) {
         return plan_help(request);
     }
     say(&format!("Waiting for the human: {}", request_line(request)));
+    if approval_agent() {
+        if let Some(project) = maybe_project() {
+            if let Some(hint) = crate::distillation::approval::quiet_wait(&project, request) {
+                say(&hint);
+                return;
+            }
+            if request["state"] == auth::PENDING && request["origin"] == "declared" {
+                approval_advice(
+                    &project,
+                    &text_of(request, "scenario"),
+                    &text_of(request, "scope"),
+                    &text_of(request, "task"),
+                );
+            }
+        }
+    }
     if !field_is_true(request, "notified") && text_of(request, "origin") != "native" {
         say("  nobody was notified (no notification channel is set up): say in your reply that it is waiting");
     }
@@ -987,6 +1003,24 @@ fn report_wait(request: &Value) -> i32 {
         )),
     }
     auth::exit_code(&state)
+}
+
+// Advice is scoped to the agent's plain text output. Never append it to a
+// request record, notification, decision card or machine-readable answer.
+fn approval_agent() -> bool {
+    crate::commands::is_agent() || !auth::agent_origin().is_empty()
+}
+
+fn approval_advice(project: &Project, scenario: &str, scope: &str, task_id: &str) {
+    if let Some(hint) = crate::distillation::approval::advice(project, scenario, scope, task_id) {
+        say(&hint);
+    }
+}
+
+fn cmd_auth_replay(args: &Args) -> Result<i32> {
+    let report = crate::distillation::approval::report(&project()?, args.flag("everywhere"))?;
+    say(&util::json_text(&report)?);
+    Ok(EXIT_OK)
 }
 
 pub fn cmd_auth_request(args: &Args) -> Result<i32> {
@@ -1906,6 +1940,11 @@ pub fn cmd_auth_check(args: &Args) -> Result<i32> {
             "ask — {} (scenario {}, scope {}, rule {})",
             decision.reason, decision.scenario, decision.scope, decision.rule
         ));
+        if approval_agent() {
+            if let Some(project) = project.as_ref() {
+                approval_advice(project, &decision.scenario, &decision.scope, "");
+            }
+        }
     } else {
         say(&format!("deny — {}", decision.reason));
     }
@@ -5707,6 +5746,7 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
         "auth deny" => cmd_auth_deny,
         "auth plan" => cmd_auth_plan,
         "auth withdraw" => cmd_auth_withdraw,
+        "auth replay" => cmd_auth_replay,
         "auth grants" => cmd_auth_grants,
         "auth grant" => cmd_auth_grant,
         "auth revoke" => cmd_auth_revoke,
@@ -6425,6 +6465,121 @@ mod command_tests {
         sandbox
             .run("auth show", &[&id], &[])
             .ends_with("auth show after deny", auth::EXIT_DENY);
+    }
+
+    #[test]
+    fn approval_replay_avoids_a_second_prompt_but_never_approves() {
+        let mut sandbox = Sandbox::new("learned-notification-");
+        sandbox.home.set_more("HARNESS_DISTILL", "on");
+        config::set_value(
+            &paths::engineer_config(),
+            "notify",
+            "command",
+            &json!("cat >/dev/null"),
+        )
+        .unwrap();
+        let project_key = auth::project_key(Some(&sandbox.project()));
+        let mut state = json!({"requests": {}, "agents": [], "streaks": {}, "grants": []});
+        for minute in [1, 2] {
+            let id = format!("R-20261218-{minute:06}");
+            state["requests"][&id] = json!({
+              "id":id,"project":project_key,"scenario":"shared-change","scope":"docs","origin":"declared",
+              "state":"used","via":"channel:test","once":true,"notified":true,
+              "created":format!("2026-12-18T09:0{minute}:00Z"),
+              "decided":format!("2026-12-18T09:0{minute}:20Z")
+            });
+        }
+        fs::write(paths::auth_state(), serde_json::to_vec(&state).unwrap()).unwrap();
+        let args = ["shared-change", "--what", "publish an example"];
+        let run = |s: &mut Sandbox, now: &str| {
+            s.run(
+                "auth request",
+                &args,
+                &[("HARNESS_DRIVEN", "1"), ("HARNESS_NOW", now)],
+            )
+            .ends_with("still waiting", auth::EXIT_ASK)
+        };
+        let first = run(&mut sandbox, "2026-12-18T09:03:00Z");
+        assert!(first.out.contains("Avoid a second prompt"), "{}", first.out);
+        assert!(!first.out.contains("approve R-"));
+        let later = run(&mut sandbox, "2026-12-18T09:03:31Z");
+        assert!(
+            !later.out.contains("Avoid a second prompt"),
+            "{}",
+            later.out
+        );
+        assert!(later.out.contains("approve R-"), "{}", later.out);
+    }
+
+    #[test]
+    fn approval_replay_leaves_authority_and_machine_answers_intact() {
+        let mut sandbox = Sandbox::new("gates-approval-replay-");
+        sandbox.home.set_more("HARNESS_DISTILL", "on");
+        let agent = &[("HARNESS_DRIVEN", "1")];
+        let argv = ["--json", "--", "git", "push", "--force", "origin", "main"];
+        let check = sandbox
+            .run("auth check", &argv, agent)
+            .ends_with("agent check", auth::EXIT_ASK);
+        let decision: Value = serde_json::from_str(&check.out).unwrap();
+        assert_eq!(decision["action"], auth::ASK);
+        let project_key = auth::project_key(Some(&project().unwrap()));
+        let mut state = json!({"requests": {}, "agents": [], "streaks": {}, "grants": []});
+        for minute in [1, 2] {
+            let id = format!("R-20261218-{minute:06}");
+            state["requests"][&id] = json!({
+                "id": id, "project": project_key, "what": "private example",
+                "scenario": decision["scenario"], "scope": decision["scope"],
+                "origin": "hook", "once": true, "via": "tty", "state": "used",
+                "created": format!("2026-12-18T09:0{minute}:00Z"),
+                "decided": format!("2026-12-18T09:0{minute}:01Z")
+            });
+        }
+        let before = serde_json::to_vec(&state).unwrap();
+        fs::write(paths::auth_state(), &before).unwrap();
+        for options in [&[][..], &["--everywhere"][..]] {
+            let out = sandbox.ok("auth replay", options).out;
+            assert_eq!(serde_json::from_str::<Value>(&out).unwrap()["labeled"], 2);
+            assert!(!out.contains("private example"));
+        }
+        let plain = &argv[1..];
+        sandbox
+            .run("auth check", plain, agent)
+            .ends_with("history is advisory", auth::EXIT_ASK)
+            .says("Repeated question");
+        let human = sandbox
+            .run("auth check", plain, &[])
+            .ends_with("human check", auth::EXIT_ASK);
+        assert!(!human.out.contains("Repeated question"));
+        let paused = sandbox
+            .run(
+                "auth check",
+                plain,
+                &[("HARNESS_DRIVEN", "1"), ("HARNESS_DISTILL", "off")],
+            )
+            .ends_with("paused", auth::EXIT_ASK);
+        assert_eq!(paused.out, human.out);
+        assert_eq!(sandbox.run("auth check", &argv, agent).out, check.out);
+        sandbox.ok(
+            "task new",
+            &[
+                "Review delivery",
+                "--layer",
+                "system",
+                "--dod",
+                "check target",
+            ],
+        );
+        let high = tasks::focused().unwrap();
+        tasks::clear_focus_for(&high).unwrap();
+        let hint = crate::distillation::approval::advice(
+            &sandbox.project(),
+            &text_of(&decision, "scenario"),
+            &text_of(&decision, "scope"),
+            &high.id,
+        )
+        .unwrap();
+        assert!(hint.contains("High-bar review"), "{hint}");
+        assert_eq!(fs::read(paths::auth_state()).unwrap(), before);
     }
 
     #[test]

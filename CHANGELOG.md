@@ -7,6 +7,23 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- Submit one idempotent batch for the selected project or explicitly include all authorized projects. <!-- cli feature batch-project-scope -->
+- Run background governance when capacity remains after user work, or use scheduled and manual modes. <!-- cli feature spare-capacity -->
+- Bind permission to a named scribe and allow project overrides without granting model access on local scans. <!-- cli feature scribe-consent -->
+- Reserve daily usage before dispatch and enforce a separate ceiling for verification. <!-- cli feature governance-budget -->
+- Recover interrupted work without blindly resending calls whose outcome is unknown. <!-- cli feature governance-recovery -->
+- Record explicit reuse of a governance result separately from recall and display. <!-- cli feature governance-citation -->
+- Estimate net savings from cited, price-matched comparisons after governance costs. <!-- cli feature governance-estimates -->
+- Sample independently by project, output type and redacted source length. <!-- cli feature governance-strata -->
+- Compare requirements extracted from the original and the summary without executing the task. <!-- cli feature governance-replay -->
+- Exclude confirmed omissions from future recall and recheck ambiguous cases. <!-- cli feature governance-withdrawal -->
+- Generate a replacement for a withdrawn result and require verification before reuse. <!-- cli feature governance-repair -->
+- Show batch progress and completion counts after submission, including skipped and uncertain items. <!-- desktop feature batch-report -->
+- Compare an individual compact result with the matching source version. <!-- desktop feature batch-diff -->
+- Pause, resume, cancel or force-stop a selected batch without stopping other projects. <!-- desktop feature batch-control -->
+- Inspect usage, reuse and estimated savings over time. <!-- desktop feature governance-trends -->
+- Request a targeted quality check and inspect its verdict. <!-- desktop feature governance-recheck -->
+- Configure inherited scheduling policies and budget overrides in the workbench. <!-- desktop feature governance-settings -->
 
 ## [0.2.24] - 2027-01-01
 - Inspect individual registered operations, including update actions and hook events, without recording arguments. <!-- cli feature operation-counters -->

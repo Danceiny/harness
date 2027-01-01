@@ -675,31 +675,33 @@ fn capture_checked(
     if !valid("features", f) {
         return Ok(());
     }
-    let transition = f == "followup"
+    let receipt = f == "followup"
         && metrics.iter().any(|(m, _)| {
             matches!(
                 *m,
-                "bind_ok"
-                    | "bind_error"
-                    | "queued"
-                    | "accepted"
+                "accepted"
                     | "shown"
+                    | "receipt_retry"
+                    | "offline"
                     | "merged"
                     | "denied"
-                    | "offline"
-                    | "receipt_retry"
                     | "verify_retry"
             )
         });
-    let Some(lock) = util::locked_within(
-        &file,
-        Duration::from_millis(if transition || expected.is_some() || f == "mission" {
-            200
-        } else {
-            10
-        }),
-    )?
-    else {
+    let binding = f == "followup"
+        && metrics
+            .iter()
+            .any(|(m, _)| matches!(*m, "bind_ok" | "bind_error" | "queued"));
+    // Stream writers and receipt workers run outside the response path.
+    // Only these can wait through extended disk contention.
+    let budget = if expected.is_some() || receipt {
+        2000
+    } else if binding || f == "mission" {
+        200
+    } else {
+        10
+    };
+    let Some(lock) = util::locked_within(&file, Duration::from_millis(budget))? else {
         if expected.is_some() {
             LOCK_LOST.with(|n| n.set(n.get().saturating_add(1)));
         }

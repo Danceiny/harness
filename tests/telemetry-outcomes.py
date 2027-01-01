@@ -31,7 +31,7 @@ with tempfile.TemporaryDirectory() as tmp:
                   'op_followup_stream/attempts':1,'mcp/request_error':1}.items():
         assert counters.get(key)==n,(key,counters)
     # A concurrent snapshot owns the statistics lock longer than the old
-    # 10 ms timeout. A bind still replies immediately and is counted on drain.
+    # 200 ms timeout. A bind still replies immediately and is counted on drain.
     with (home/'private/telemetry/personal.json.lock').open('a') as lock:
         fcntl.flock(lock,fcntl.LOCK_EX)
         with subprocess.Popen([binary,'followup','stream'],cwd=home,env=env,
@@ -39,7 +39,7 @@ with tempfile.TemporaryDirectory() as tmp:
             proc.stdin.write('{"op":"bind"}\n')
             proc.stdin.flush()
             assert not json.loads(proc.stdout.readline())['ok']
-            time.sleep(.055)
+            time.sleep(.4)
             fcntl.flock(lock,fcntl.LOCK_UN)
             proc.stdin.close()
             assert proc.wait(timeout=20)==0

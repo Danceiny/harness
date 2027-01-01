@@ -945,12 +945,14 @@ pub(crate) fn approval_help(request: &Value) {
         return plan_help(request);
     }
     say(&format!("Waiting for the human: {}", request_line(request)));
-    if let Some(through) = auth::shared_notice(request) {
-        say(&crate::contract::shared_wait(
-            &text_of(request, "id"),
-            through,
-        ));
-        return;
+    if request["origin"] == "contract" {
+        if let Some(through) = maybe_project().and_then(|p| auth::shared_notice(&p, request)) {
+            say(&crate::contract::shared_wait(
+                &text_of(request, "id"),
+                through,
+            ));
+            return;
+        }
     }
     if approval_agent() {
         if let Some(project) = maybe_project() {

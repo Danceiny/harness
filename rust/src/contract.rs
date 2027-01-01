@@ -1569,7 +1569,7 @@ pub fn review(project: &Project, task: &str, session: &str) -> Result<Terms> {
         return Ok(Value::Object(verdict));
     }
     put(&mut verdict, "state", Value::String("pending".into()));
-    if let Some(through) = crate::auth::shared_notice(&request) {
+    if let Some(through) = crate::auth::shared_notice(project, &request) {
         put(&mut verdict, "told_with", Value::String(through.into()));
     }
     put(
@@ -3759,6 +3759,46 @@ mod tests {
         assert_eq!(messages().len(), 2);
         assert_eq!(state_of(&retry), "pending");
         assert_eq!(gate_of(&roots[1]), "test -f app.txt");
+    }
+
+    #[test]
+    fn a_reverted_carrier_cannot_silence_a_sibling_with_the_old_terms() {
+        let mut home = Home::new("contract-reverted-");
+        let _messages = messages(&home);
+        let (_dir, roots) = place_with(&mut home, "contract-reverted-", &["second"]);
+        let first = wants(&roots[0], "true");
+        assert!(describe(&wants(&roots[1], "true")).contains("Do not ask again"));
+        set_verify(&roots[0], "test -f app.txt");
+        // There was no review of the first checkout after the edit.
+        assert_eq!(
+            auth::get_request(&request_of(&first)).unwrap()["state"],
+            "pending"
+        );
+        assert!(describe(&wants(&roots[1], "true")).contains("present_request"));
+        assert_eq!(gate_of(&roots[1]), "test -f app.txt");
+    }
+
+    #[test]
+    fn the_last_withdrawal_closes_the_replacement_even_without_a_refresh() {
+        let mut home = Home::new("contract-replacement-");
+        let messages = messages(&home);
+        let (_dir, roots) = place_with(&mut home, "contract-replacement-", &["second", "third"]);
+        let ids: Vec<_> = roots
+            .iter()
+            .map(|root| request_of(&wants(root, "true")))
+            .collect();
+        auth::withdraw(&ids[0], "first reverted").unwrap();
+        assert!(describe(&wants(&roots[1], "true")).contains("present_request"));
+        auth::withdraw(&ids[1], "second reverted").unwrap();
+        auth::withdraw(&ids[2], "third reverted without a refresh").unwrap();
+        assert_eq!(
+            messages(),
+            [
+                format!("Approval needed: {}", ids[0]),
+                format!("Approval needed: {}", ids[1]),
+                format!("No longer needed: {}", ids[1]),
+            ]
+        );
     }
 
     #[test]

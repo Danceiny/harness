@@ -1,3 +1,4 @@
+import { feedback } from './feedback.js'
 // The acceptance desk. It draws what the harness CLI answered, and passes on the human's yes or no. Text from a
 // record only ever becomes a text node: a task title is not markup.
 import { icon } from './symbols.js'
@@ -66,7 +67,7 @@ function receive(reading, force=false) {
     // without switching filters or interrupting a draft.
     if (!onPhone && !state.demo && selected.startsWith('open:')) {
       const moved = reading.board.closed.find(t => t.state === 'integrated' && selected === 'open:' + t.id)
-      if (moved) say(tr(`「${moved.title}」已合并关单，可在「已结束」查看。`, `${moved.title} merged and closed. See Closed.`))
+      if (moved) say(tr(`「${moved.title}」已合并关单，可在「已结束」查看。`, `${moved.title} merged and closed. See Closed.`), 'success')
     }
     state.board = reading.board
     // A failed first connection also leaves the team snapshot unavailable.
@@ -124,7 +125,7 @@ async function phones(command = 'phones', given = {}) {
   try {
     state.phones = await tauri.core.invoke(command, given)
   } catch (error) {
-    say(wrong(error))
+    say(wrong(error), 'error')
   }
   draw()
 }
@@ -171,9 +172,9 @@ async function decide(one, approve) {
   draw()
   try {
     await tauri.core.invoke('decide', { id: one.id, digest: one.digest, what: one.what, approve, target: approve ? (state.typed[one.digest] ?? '').trim() : '' })
-    say(!approve ? w.denied(one.what) : holds(one) ? w.approvedTerms(one.what) : w.approved(one.what))
+    say(!approve ? w.denied(one.what) : holds(one) ? w.approvedTerms(one.what) : w.approved(one.what), 'success')
   } catch (error) {
-    say(wrong(error))
+    say(wrong(error), 'error')
   }
   state.deciding = ''
   await refresh('write')
@@ -183,7 +184,7 @@ async function example() {
   try {
     state.demo = await (await fetch('demo.json')).json()
   } catch (error) {
-    return say(wrong(error))
+    return say(wrong(error), 'error')
   }
   resetDesk()
   forget()
@@ -273,12 +274,32 @@ function stands(task) {
   return words().standing[standing(task)](passed, total)
 }
 
-let quiet
-function say(text) {
+const message = document.getElementById('said')
+// Android shares this module but has only the status text in phone.html.
+const notices = onPhone ? null : desktopNotices()
+function desktopNotices() {
+  const closeNotice = document.getElementById('dismiss-feedback')
+  const notices = feedback((text, kind, remaining) => {
+    message.textContent = text
+    message.dataset.kind = kind
+    message.scrollTop = 0
+    message.tabIndex = text ? 0 : -1
+    document.getElementById('remaining').textContent = remaining
+      ? tr('还有 ' + remaining + ' 条错误', remaining + (remaining === 1 ? ' more error' : ' more errors')) : ''
+    closeNotice.hidden = !text
+    closeNotice.setAttribute('aria-label',tr('关闭当前提示','Dismiss notification'))
+  })
+  closeNotice.onclick = notices.dismiss
+  return notices
+}
+
+let phoneTimer
+function say(text, kind) {
   if (panel?.expired) return
-  document.getElementById('said').textContent = text
-  clearTimeout(quiet)
-  if (text) quiet = setTimeout(() => say(''), 12_000)
+  if (!onPhone) return notices.show(text, kind)
+  message.textContent = text
+  clearTimeout(phoneTimer)
+  if (text) phoneTimer = setTimeout(() => say(''), 12_000)
 }
 
 function answers(one) {
@@ -290,7 +311,7 @@ function answers(one) {
         try {
           await tauri.core.invoke('setup_approvals')
           await refresh()
-        } catch (error) { say(wrong(error)) }
+        } catch (error) { say(wrong(error), 'error') }
       }),
     ]
     return []
@@ -1129,7 +1150,7 @@ function inspector(row) {
     el('div',{class:'paper','data-row':row.key},el('div',{class:'sheet'},
       kind!=='initiative' && el('div',{class:'eyebrow'},txt([statusIcon(row),labels[kind]],'tag '+kind),
         id && section!=='blocked' && button('copy-id',[cut(id),icon('copy',13)],async()=>{
-          try { await navigator.clipboard.writeText(id); say(tr('编号已复制','ID copied')) } catch { say(id) }
+          try { await navigator.clipboard.writeText(id); say(tr('编号已复制','ID copied'), 'success') } catch { say(id) }
         },{class:'copy-id',title:tr('复制编号','Copy ID')})),
       el('h1',{},row.title || row.what),
       isTask && row.queue_action && el('p',{class:'next-hint'},queueStep(row,tr,clock)),
@@ -1220,7 +1241,7 @@ function workspaceChanged() {
   }
   document.body.className = 'desktop single switched'
   document.getElementById('bar').replaceChildren()
-  document.getElementById('said').replaceChildren()
+  notices.reset()
   document.getElementById('view').replaceChildren(el('div',{class:'landing'},
     el('section',{role:'alert'},
       el('h1',{},tr('工作区已切换','Workspace changed')),
@@ -1262,7 +1283,7 @@ function handleKey(event) {
     choose(selected)
     return
   }
-  if (event.target.closest('.batchbar,.blocktools')) return
+  if (event.target.closest('.batchbar,.blocktools,#feedback')) return
   if (state.page===PHONES || drawer || event.target.closest('input,textarea,select,summary,pre') || event.metaKey || event.ctrlKey || event.altKey) return
   if (['ArrowDown','ArrowUp'].includes(event.key)) {
     event.preventDefault()
@@ -1333,11 +1354,9 @@ const accepting = !onPhone ? (await import('./accept.js')).acceptPanel({
   context:()=>({demo:Boolean(state.demo),board:board(),stale:Boolean(state.problem),pretend:words().pretend,staleText:words().stale,orca}),
   review:id=>{select('waiting');choose('request:'+id)},
   settled:async(id,closed)=>{
-    const said = document.getElementById('said').textContent
     await refresh('write')
     if (closed && state.board?.closed.some(t=>t.id===id)) openTask(id)
     draw()
-    if (said) say(said)
   },
 }) : null
 const attention = !onPhone ? await import('./attention.js') : null

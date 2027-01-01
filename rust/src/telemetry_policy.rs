@@ -81,7 +81,7 @@ enum Mode {
 
 // Deliberately narrow HTTPS contract: no credentials, arbitrary path, query,
 // fragment, template, redirect target, or secret in a management profile.
-fn valid_endpoint(url: &str) -> bool {
+pub(crate) fn valid_endpoint(url: &str) -> bool {
     let Some(authority) = url
         .strip_prefix("https://")
         .and_then(|s| s.strip_suffix("/v1/aggregates"))

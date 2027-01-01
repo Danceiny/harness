@@ -135,7 +135,7 @@ export function teamDesk({el,button,tr,invoke,board,draw,say,wrong,refresh,openT
   async function write(action,data) {
     if (!team?.enabled && !board()?.channels?.includes('desktop')) await invoke('setup_approvals')
     const result = await call(action,{...data,confirmed:true})
-    if (result.issues?.length) say(result.issues.join(' · '))
+    if (result.issues?.length) say(result.issues.join(' · '), 'error')
     // Personal writes do not change the team. Never keep a capture
     // dialog waiting on a remote claim list.
     if (action!=='capture' && action!=='checkpoint') reload(true)
@@ -176,7 +176,7 @@ export function teamDesk({el,button,tr,invoke,board,draw,say,wrong,refresh,openT
         show(tr('Compact · 接续简报','Compact · Resume brief'),
           tr('包含本机路径、授权和验收信息。仅供本人接续，复制前请核对。','Includes local paths, authorization and checks. Review before copying for personal use.'),
           resumeText(t,{...doc,path:r.path},r.brief,tr))
-      } catch(e) { say(wrong(e)) }
+      } catch(e) { say(wrong(e), 'error') }
     }
     const next=t.blocked?.need || !canRunNext(t) ? '' : c.next
     const context=[c.decisions,c.checkpoint || c.current,c.plan].filter(Boolean)
@@ -351,6 +351,8 @@ export function teamDesk({el,button,tr,invoke,board,draw,say,wrong,refresh,openT
         team.pending.map(p=>note('@',p.name,' · ',tr('等待加入，邀请到期','Invited until'),' ',date(p.expires)))),
       card(title(tr('共享范围','Sharing')),
         note(tr('仅发布进展摘要。停止后不再发送新摘要，其他人已收到的内容可能仍在本机。','Share progress summaries. Stopping prevents new updates. Earlier copies may remain on other devices.')),
+        team.publish && team.sharing?.pending>0 && note(tr('等待自动重试','Pending automatic retry'),' · ',String(team.sharing.pending),' / ',String(team.sharing.total)),
+        (team.progress.sources||[]).filter(s=>s.compact).map(s=>note('@',s.engineer.id,' · ',tr('摘要已精简，省略任务','Shortened summary, omitted tasks'),' ',String(s.compact.tasks),' · ',tr('省略待决事项','Omitted decisions'),' ',String(s.compact.decisions))),
         act('publish',team.publish?tr('停止共享','Stop sharing'):tr('共享进展摘要','Share progress'),team.team,[],{enabled:!team.publish})),
       w && card(title(tr('Agent 自动唤醒','Agent wake-up')),
         note(w.enabled?tr('核实答复到达后，可在授权范围内继续。','Continue within permissions on a verified reply.'):tr('当前关闭。启用后，仅新收到的核实答复可触发检查。','Off. Only new replies can trigger checks once enabled.')),

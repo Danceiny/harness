@@ -652,6 +652,9 @@ fn specs() -> &'static Vec<CmdSpec> {
             flag("tick", "Retry delivery and refresh eligible advice."),
         ], vec![]);
         entry(&mut all, "telemetry", "Manage optional aggregate diagnostics.", true, vec![], vec![]);
+        entry(&mut all, "telemetry organizations", "List local organization settings without contacting GitHub.", false, vec![], vec![]);
+        entry(&mut all, "telemetry disconnect", "Stop all voluntary organization uploads on this machine.", false, vec![], vec![]);
+        entry(&mut all, "telemetry check", "Verify the current team route without sending statistics.", false, vec![], vec![]);
         entry(&mut all, "telemetry status", "Show current policy and mode.", false, vec![], vec![]);
         entry(&mut all, "telemetry preview", "Inspect local counters and the pending batch.", false, vec![], vec![]);
         entry(&mut all, "telemetry local", "Keep local statistics only.", false, vec![], vec![]);
@@ -4288,7 +4291,7 @@ Work
   brief        where things stand: task, clock, open items, what waits for the human
   distill      archive approved originals and validate advisory skills · --tick retries delivery
   followup     expand a previous answer or verify a new observation: request · stream · tick · serve
-  telemetry    optional statistics: status · preview · local · enable · disable · off · purge · flush
+  telemetry    optional statistics: status · preview · local · enable · disable · off · purge · flush · organizations · disconnect · check
   task         new · fork · inquire · relate · watch · suggest-context · writeback · move · transfer · export · import · list · show · focus · pause · block · unblock · cancel · due · edit
   task-recall  semantic task recall: bridge (called by harness for [task_recall], not by hand)
   plan         one reviewed Markdown plan per task: show · save · review · check

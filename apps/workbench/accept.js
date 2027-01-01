@@ -69,7 +69,7 @@ export function acceptPanel({ el, button, tr, icon, invoke, draw, say, wrong, co
         checkpoint: tr('已补写交接记录', 'Handoff updated'),
         check: ok ? tr('全部检查通过', 'Every check passed') : tr('检查完成，仍有未通过项', 'Checked. Some items are still open.'),
         done: tr('任务已验收并关闭', 'Task accepted and closed'),
-      }[action])
+      }[action], ok ? 'success' : 'info')
     } catch (error) {
       outcomes.set(task.id, { text: wrong(error), bad: true })
     }
@@ -183,7 +183,7 @@ export function acceptPanel({ el, button, tr, icon, invoke, draw, say, wrong, co
         try {
           await invoke('setup_approvals')
           await refresh()
-        } catch (error) { say(wrong(error)) }
+        } catch (error) { say(wrong(error), 'error') }
       }, { class: 'primary' })))
     const off = locked(task)
     const ready = closable(task)

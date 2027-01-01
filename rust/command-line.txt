@@ -359,11 +359,14 @@ team unoffer
 team use	--port
 team wake	--check --daily-limit --task -t
 telemetry	
+telemetry check	
 telemetry disable	
+telemetry disconnect	
 telemetry enable	
 telemetry flush	
 telemetry local	
 telemetry off	
+telemetry organizations	
 telemetry preview	
 telemetry purge	
 telemetry status	

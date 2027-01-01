@@ -174,5 +174,6 @@ pub mod worker;
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 pub mod telemetry;
+mod telemetry_org;
 mod telemetry_policy;
 mod telemetry_wire;

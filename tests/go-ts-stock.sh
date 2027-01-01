@@ -33,7 +33,9 @@ touch -t 200101010101 tsconfig.tsbuildinfo
 "$bin" resource prune --go --ts >plan.json
 node -e 'const p=require("./plan.json"); if(p.removed||!["go","ts"].every(k=>p.entries.some(e=>e.kind===k)))throw Error(JSON.stringify(p).slice(0,250));console.log("cold entries",p.entries.length,"logical bytes",p.logical_bytes)'
 test -s tsconfig.tsbuildinfo
-HARNESS_RESOURCE_AUTOCLEAN=go,ts "$bin" resource run -- sh -c 'exit 0'
+"$bin" resource run -- go env GOCACHE >/dev/null
+test -s tsconfig.tsbuildinfo
+"$bin" resource run -- "$tsc" --showConfig >/dev/null
 node -e 'const fs=require("fs");for(const e of require("./plan.json").entries) if(fs.existsSync(e.path)) throw Error("retained "+e.path)'
 test -s "$hot"
 test -s "$GOCACHE/README"

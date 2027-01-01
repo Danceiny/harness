@@ -11,8 +11,8 @@
 //! release they all vouch for, and hears when they take that back. Their word names one of the published
 //! releases and nothing else, so whoever can write it cannot put another binary here.
 //!
-//! Only what `install.sh` downloaded is replaced. A checkout, a source build or a test binary has no
-//! receipt that says `source=release`, and is never touched.
+//! Background checks replace releases only. An explicit update can migrate a copied source
+//! installation to the release channel. In-place checkouts and loose binaries stay untouched.
 use std::fs;
 use std::io::IsTerminal;
 use std::path::{Path, PathBuf};
@@ -99,13 +99,42 @@ impl Install {
         reported(&self.binary)
     }
 
-    /// The receipt as it is, naming another version.
-    fn write_receipt(&self, version: Version) -> Result<()> {
+    /// Keep the build origin with the binary it describes, including on rollback.
+    fn write_receipt(&self, version: Version, reverting: bool) -> Result<()> {
         let mut lines = vec![format!("version={}", show(version))];
+        let restore = reverting && self.recorded("previous-source") == "source";
+        lines.push(if restore {
+            "source=source".into()
+        } else {
+            "source=release".into()
+        });
+        if restore {
+            let revision = self.recorded("previous-revision");
+            if !revision.is_empty() {
+                lines.push(format!("revision={revision}"));
+            }
+        } else if !reverting && self.recorded("source") == "source" {
+            lines.push("previous-source=source".into());
+            let revision = self.recorded("revision");
+            if !revision.is_empty() {
+                lines.push(format!("previous-revision={revision}"));
+            }
+        }
         lines.extend(
             self.receipt
                 .lines()
-                .filter(|line| !line.starts_with("version="))
+                .filter(|line| {
+                    !matches!(
+                        line.split_once('=').map(|pair| pair.0),
+                        Some(
+                            "version"
+                                | "source"
+                                | "revision"
+                                | "previous-source"
+                                | "previous-revision"
+                        )
+                    )
+                })
                 .map(str::to_string),
         );
         util::atomic_write(
@@ -411,7 +440,7 @@ fn install_release(install: &Install, repo: &str, from: Version, to: Version) ->
     fs::copy(&install.binary, &kept)?;
     fs::rename(&kept, install.previous())?;
     fs::rename(&fresh, &install.binary)?;
-    install.write_receipt(to)?;
+    install.write_receipt(to, false)?;
     install.remember(vec![
         ("from", json!(show(from))),
         ("to", json!(show(to))),
@@ -527,7 +556,13 @@ fn update_now(install: &Install, asked: bool, say: &mut dyn FnMut(&str)) -> Resu
         say(&format!("harness {} is the latest release.", show(current)));
         return Ok(());
     }
-    if !install.is_release() {
+    let migrating = asked
+        && install.recorded("source") == "source"
+        && Path::new(install.recorded("binary")) == install.binary;
+    if !install.is_release() && !migrating {
+        if asked {
+            bail!("not a managed binary copy; use the release installer or rebuild this checkout");
+        }
         say(&format!(
             "harness {} is out; this is {}, built from source: update it the way you built it, or run \
              the installer with --release to have it kept current.",
@@ -547,6 +582,9 @@ fn update_now(install: &Install, asked: bool, say: &mut dyn FnMut(&str)) -> Resu
         return Ok(());
     }
     install_release(install, &repo, current, found)?;
+    if migrating {
+        say("Switched this source installation to verified releases. Use `harness self rollback` to restore the previous build.");
+    }
     install.remember(vec![
         (
             "vouched",
@@ -602,7 +640,7 @@ pub fn rollback(install: &Install, say: &mut dyn FnMut(&str)) -> Result<()> {
     let earlier = reported(&install.previous())?;
     install.still_ours()?;
     fs::rename(install.previous(), &install.binary)?;
-    install.write_receipt(earlier)?;
+    install.write_receipt(earlier, true)?;
     install.remember(vec![
         ("skip", json!(show(current))),
         ("notice", json!(false)),
@@ -661,12 +699,12 @@ pub fn take_notice() -> Option<String> {
     if let Some(available) = state["available"].as_str() {
         return Some(if chinese() {
             format!(
-                "harness {available} 已发布，当前是 {}。这份是从源码构建的，不会自动升级。",
+                "harness {available} 已发布，当前是 {}。源码安装不会自动升级。运行 `harness self update` 切换到正式版。",
                 crate::VERSION
             )
         } else {
             format!(
-                "harness {available} is out; this is {}. It was built from source, so it does not update itself.",
+                "harness {available} is out; this is {}. Run `harness self update` to switch this source installation to releases.",
                 crate::VERSION
             )
         });

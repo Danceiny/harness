@@ -168,6 +168,7 @@ pub fn guard(task: &Task, named: &str) -> Result<()> {
     if named != task.id {
         crate::bail!("Name the task by its full id.");
     }
+    task.require_unarchived()?;
     if !tasks::OPEN_STATES.contains(&task.state.as_str()) || task.closed.is_some() {
         return Err(HarnessError::refused(format!(
             "{} is already {}. Refresh and read it again.",

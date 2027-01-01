@@ -662,6 +662,7 @@ fn specs() -> &'static Vec<CmdSpec> {
         entry(&mut all, "telemetry disable", "Stop sending, keep local statistics.", false, vec![], vec![]);
         entry(&mut all, "telemetry off", "Stop all voluntary statistics.", false, vec![], vec![]);
         entry(&mut all, "telemetry purge", "Erase local telemetry and turn voluntary statistics off.", false, vec![], vec![]);
+        entry(&mut all, "telemetry send-now", "Submit one organization batch including current counters.", false, vec![], vec![]);
         entry(&mut all, "telemetry flush", "Send due reports only, subject to current policy.", false, vec![], vec![]);
         entry(&mut all, "followup", "Answer from versioned evidence and deliver updates.", true, vec![], vec![]);
         entry(&mut all, "followup request", "Read one JSON request from stdin.", false, vec![], vec![]);
@@ -1706,6 +1707,14 @@ fn specs() -> &'static Vec<CmdSpec> {
             false,
             vec![flag("remove", "stop accepting answers through it")],
             vec![text("name", "the name it answers under; `desktop` is the desktop app")],
+        );
+        entry(
+            &mut all,
+            "auth replay",
+            "Replay earlier human decisions as local, read-only predictions (JSON).",
+            false,
+            vec![flag("everywhere", "aggregate all projects, keeping histories separate")],
+            vec![],
         );
         entry(
             &mut all,
@@ -3090,6 +3099,9 @@ fn specs() -> &'static Vec<CmdSpec> {
                 flag("release_all", "release every lease, expired or not").with_long("release-all"),
                 flag("dry_run", "").with_long("dry-run"),
                 flag("auto", "only what is due without anybody asking, as the hooks do"),
+                flag("tasks", "review missing project tasks only, across this engineer’s projects"),
+                opt("runtime", "task review runtime: auto, claude, codex or none"),
+                opt("archived", "show a merged archive by original task id"),
                 task_opt(),
             ],
             vec![],
@@ -4288,7 +4300,7 @@ Work
   brief        where things stand: task, clock, open items, what waits for the human
   distill      archive approved originals and validate advisory skills · --tick retries delivery
   followup     expand a previous answer or verify a new observation: request · stream · tick · serve
-  telemetry    optional statistics: status · preview · local · enable · disable · off · purge · flush · organizations · disconnect · check
+  telemetry    optional statistics: status · preview · local · enable · disable · off · purge · flush · send-now · organizations · disconnect · check
   task         new · fork · inquire · relate · watch · suggest-context · writeback · move · transfer · export · import · list · show · focus · pause · block · unblock · cancel · due · edit
   task-recall  semantic task recall: bridge (called by harness for [task_recall], not by hand)
   plan         one reviewed Markdown plan per task: show · save · review · check
@@ -4438,7 +4450,13 @@ fn dispatch_main(argv: &mut Vec<String>) -> Outcome {
     if is_hook_path(&argv) {
         let start = std::time::Instant::now();
         let code = hook_entry(&argv[1..]);
-        crate::telemetry::completed("hook", code, start.elapsed());
+        let (event, _) = hook_args(&argv[1..]);
+        let path = if HOOK_EVENTS.contains(&event.as_str()) {
+            format!("hook {event}")
+        } else {
+            "hook".to_owned()
+        };
+        crate::telemetry::completed(&path, code, start.elapsed());
         return Outcome::code(code);
     }
     if argv.is_empty() || matches!(argv[0].as_str(), "help" | "-h" | "--help") {
@@ -4474,11 +4492,14 @@ fn dispatch_main(argv: &mut Vec<String>) -> Outcome {
                 },
             }
         }
-        Parsed::Usage(error) => Outcome {
-            code: 2,
-            stderr: error.render().to_string(),
-            ..Outcome::default()
-        },
+        Parsed::Usage(error) => {
+            crate::telemetry::record("quality", "usage_error", 1);
+            Outcome {
+                code: 2,
+                stderr: error.render().to_string(),
+                ..Outcome::default()
+            }
+        }
         Parsed::Args(args) => {
             if args.path.is_empty() {
                 return Outcome {
@@ -4491,7 +4512,12 @@ fn dispatch_main(argv: &mut Vec<String>) -> Outcome {
             if let Some(result) = crate::commands::dispatch(&args.path, &args) {
                 let outcome = finish(result);
                 if !args.path.starts_with("telemetry ") {
-                    crate::telemetry::completed(&args.path, outcome.code, start.elapsed());
+                    let name = if args.path == "self" {
+                        format!("self {}", args.first(""))
+                    } else {
+                        args.path.clone()
+                    };
+                    crate::telemetry::completed(&name, outcome.code, start.elapsed());
                 }
                 return outcome;
             }

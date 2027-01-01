@@ -141,7 +141,7 @@ fn ids(v: &Value) -> Result<Vec<String>> {
     Ok(list)
 }
 fn active(t: &Task) -> bool {
-    tasks::OPEN_STATES.contains(&t.state.as_str())
+    t.archived_into.is_empty() && tasks::OPEN_STATES.contains(&t.state.as_str())
 }
 fn members(names: &[String]) -> Result<Vec<Task>> {
     names

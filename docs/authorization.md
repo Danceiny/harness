@@ -862,3 +862,40 @@ A form-capable client displays the stored action and one required field: the dec
 target to type. Accept with that field filled grants once; an accept without it decides nothing, because a client set to
 ask nobody may send one by itself. Decline and cancellation leave the request pending. Submit Deny in the form to refuse. To reverse a fresh denial once, review it with `harness auth show <id>` and run `harness auth approve <id> <target> --reconsider` in your own terminal. The original denial stays in the record. Re-read the receipt before retrying. Ordinary question
 replies cannot be imported. CI uses simulated client events and isolated accounts.
+
+## Learning from answers
+
+Run `harness auth replay` for a read-only JSON report on the retained project ledger.
+`--everywhere` aggregates results across projects but never pools their training examples.
+Pausing local distillation disables replay and agent hints. No request text leaves the ledger.
+
+Each prediction sees only decisions earlier than the opening of the question. One answer covering
+multiple copies of a contract counts once. An unused approval that expired is still an answer.
+Withdrawals, unanswered expiry and unconfirmed actions are unknown. A one-time answer can inform
+advice but cannot earn a grant. The report compares exact scope, scope without the fingerprint,
+scenario majority, a conservative combination and an always-yes baseline. Scores include
+abstentions. The last fifth by opening time also gets a frozen evaluation. All-positive history
+cannot demonstrate the ability to recognize a refusal. Saved interruptions remain unknown without
+observation of human attention.
+
+An agent checking a command sees related refusals and repeat patterns. At system level and above,
+or when the project requires interrogation, challenge the precedent against the new target.
+When the configured notification command accepted a pending request and the latest response and a majority of the last three outcomes in seven days
+used the same registered channel without an intervening refusal, the agent may see a short receipt check before a second prompt. This is bounded by
+the existing wait budget and fifteen minutes. Delivery never authorizes an action.
+
+The first recorded denial remains a counterexample even after reconsideration. A tie in
+timestamps cannot teach a prediction. The exact model requires a unanimous prior answer.
+The adaptive model checks for family refusals first, then exact agreement, two related
+approvals, or three unanimous answers in the same scenario. An unseen scenario abstains.
+Read `holdout_perfect_with_both_classes` for the frozen test and `full_history_perfect` for
+the harder all-history measure, which includes cold starts. With no prior data the first
+question necessarily abstains. `routing_estimate` counts channel opportunities only, before
+applying live task budgets and review requirements. Neither a predicted approval nor a
+successful notification command proves the human saw a prompt.
+
+The `observed_routing` section joins recorded deferrals to retained requests. Each request
+counts once, against the earliest wait window. A reply in the same second has ambiguous
+order. A late, missing or ambiguous reply does not count as an answer inside the window.
+These are agent instructions, not measurements of human attention. For an expired approval,
+check the actual result before asking again. The old approval cannot authorize another attempt.

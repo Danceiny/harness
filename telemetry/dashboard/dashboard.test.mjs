@@ -1,0 +1,226 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import worker, { render } from './index.mjs';
+test('unconfigured and signed out do not query D1', async () => {
+    const r = await worker.fetch(new Request('https://example.org/'), {});
+    assert.equal(r.status, 403);
+    assert.match(r.headers.get('cache-control'), /no-store/);
+});
+test('gaps, lookup and command bands, reuse', () => {
+    const html = render(
+        [
+            {
+                period: '2027-01-01',
+                feature: 'followup',
+                reports: 1,
+                metrics: JSON.stringify({
+                    attempts: 20,
+                    success: 10,
+                    latency_le_1000: 20,
+                    lookup_le_10ms: 20,
+                    l1_hit: 10,
+                    l2_miss: 20,
+                    returned_7d: 5,
+                    eligible_7d: 20,
+                }),
+            },
+        ],
+        '2027-01-01',
+    );
+    for (const s of ['1 / 30', '≤1000', '≤10ms', '50.0%', '33.3%', '25.0%'])
+        assert.ok(html.includes(s));
+    assert.ok(render([], '2027-01-01').includes('未上报'));
+});
+import { companyEmail } from './index.mjs';
+test('only exact verified company domain', () => {
+    assert.ok(companyEmail('member@HOTELBYTE.COM', 'hotelbyte.com'));
+    for (const input of [
+        undefined,
+        '@hotelbyte.com',
+        'someone@other@hotelbyte.com',
+        'member@sub.hotelbyte.com',
+        'member@hotelbyte.com.example',
+        'member@gmail.com',
+    ]) {
+        assert.equal(companyEmail(input, 'hotelbyte.com'), false);
+    }
+});
+test('Access identity gates aggregate reads', async () => {
+    const req = new Request('https://example.org/');
+    let reads = 0;
+    const env = {
+        EMAIL_DOMAIN: 'hotelbyte.com',
+        DB: {
+            prepare: () => ({
+                bind: () => ({
+                    all: () => {
+                        reads++;
+                        return { results: [] };
+                    },
+                }),
+            }),
+        },
+    };
+    const fetch = (email) =>
+        worker.fetch(req, env, { access: { getIdentity: async () => ({ email }) } });
+    assert.equal((await fetch('visitor@example.org')).status, 403);
+    assert.equal(reads, 0);
+    assert.equal((await fetch('staff@hotelbyte.com')).status, 200);
+    assert.equal(reads, 1);
+});
+
+import { windowFor } from './report.mjs';
+import { dailySQL, operationsSQL } from './index.mjs';
+
+const today = '2027-01-01';
+const row = (feature, metrics, period = today) => ({
+    feature,
+    period,
+    metrics: JSON.stringify(metrics),
+    reports: 1,
+});
+const windowWith = (query) => windowFor(today, new URLSearchParams(query));
+test('closed UTC weeks and months including leap day', () => {
+    const { start, end } = windowWith('period=week');
+    assert.deepEqual([start, end], ['2026-12-21', '2026-12-27']);
+    assert.equal(windowFor('2024-03-03', new URLSearchParams('period=month')).end, '2024-02-29');
+    assert.equal(windowWith('days=7').start, '2026-12-26');
+    assert.equal(windowWith('days=-99999').start, '2026-12-03');
+});
+test('mission uses joint score, coverage and decisions; requests differ from exits', () => {
+    const html = render(
+        [
+            row('mission', {
+                task_closed: 25,
+                closure_scored: 20,
+                closure_qualified: 12,
+                decision_count: 30,
+            }),
+            row('followup', {
+                request_ok: 3,
+                request_error: 9,
+                attempts: 10,
+                success: 10,
+                lookup_le_5ms: 24,
+            }),
+            row('mcp', { request_ok: 9, request_error: 1 }),
+        ],
+        today,
+    );
+    for (const text of ['60.0%', '80.0%', '40.0', '25.0%', '100.0%', '≤5ms', '90.0%'])
+        assert.ok(html.includes(text), text);
+});
+test('do not reveal sub-threshold operation names, low latency samples or arbitrary values', () => {
+    const html = render(
+        [
+            row('op_task_list', { attempts: 4 }),
+            row('op_task_new', { attempts: 20, success: 17 }),
+            row('op_untrusted', { attempts: 50 }),
+        ],
+        today,
+        windowWith('view=ops'),
+    );
+    assert.ok(html.includes('task_new'));
+    assert.doesNotMatch(html, /task_list|untrusted/);
+    const sparse = render(
+        [
+            row('version', { attempts: 1, latency_le_1000: 1, success: 1 }),
+            row('<script>', { attempts: 10 }),
+        ],
+        today,
+    );
+    assert.doesNotMatch(sparse, /version|≤1000|100\.0%|<script>/);
+    assert.match(sparse, /命令样本<\/span><strong>1</);
+});
+test('raw and weighted rates use matched denominators, omit op duplicates and nonwindow data', () => {
+    const rows = [
+        row('task', { attempts: 20, success: 5, estimate_attempts: 80, estimate_success: 40 }),
+        row('op_task_new', { attempts: 20, success: 5 }),
+        row('task', { attempts: 20 }, '2024-05-05'),
+    ];
+    const weighted = render(rows, today, windowWith('mode=weighted'));
+    assert.match(weighted, /<td>task<\/td><td>20<\/td><td>80<\/td><td>50\.0%/);
+    assert.match(render(rows, today), /<td>task<\/td><td>20<\/td><td>20<\/td><td>25\.0%/);
+});
+test('daily and operation SQL remain bounded, exclude breakdowns and merge observed dates', async (t) => {
+    if (Number(process.versions.node.split('.')[0]) < 22) return t.skip('Node SQLite unavailable');
+    const { DatabaseSync } = await import('node:sqlite');
+    const db = new DatabaseSync(':memory:');
+    db.exec(
+        'CREATE TABLE totals(period TEXT,feature TEXT,dimension TEXT,category TEXT,reports INTEGER,metrics TEXT)',
+    );
+    const insert = db.prepare('INSERT INTO totals VALUES(?,?,?,?,1,?)');
+    for (const date of ['2026-12-31', today, '2020-01-01']) {
+        for (const feature of ['op_task_new', 'task']) {
+            for (const dim of ['all', 'host'])
+                insert.run(
+                    date,
+                    feature,
+                    dim,
+                    'all',
+                    '{"attempts":7,"estimate_attempts":10.5,"delay_1d":1}',
+                );
+        }
+    }
+    const ops = db.prepare(operationsSQL).all('2026-12-30', today);
+    assert.equal(ops.length, 1);
+    assert.equal(ops[0].reports, 2);
+    assert.equal(JSON.parse(ops[0].metrics).estimate_attempts, 21);
+    assert.equal(JSON.parse(ops[0].metrics).delay_1d, 2);
+    const summary = db.prepare(dailySQL).all('2026-12-30', today);
+    assert.equal(summary.length, 2);
+    assert.equal(summary[0].feature, 'task');
+    for (const sql of [operationsSQL, dailySQL]) assert.match(sql, /LIMIT [0-9]+/);
+    db.close();
+});
+test('post-authorization cache cannot grant other domains access or reveal truncated totals', async () => {
+    let reads = 0;
+    const env = {
+        EMAIL_DOMAIN: 'hotelbyte.com',
+        DB: {
+            prepare: () => ({
+                bind: () => ({
+                    all: async () => {
+                        reads++;
+                        return { results: [] };
+                    },
+                }),
+            }),
+        },
+    };
+    const run = (email, path = '') =>
+        worker.fetch(new Request('https://example.org/' + path), env, {
+            access: { getIdentity: async () => ({ email }) },
+        });
+    assert.equal((await run('staff@hotelbyte.com')).status, 200);
+    assert.equal((await run('staff@hotelbyte.com', '?mode=weighted')).status, 200);
+    assert.equal((await run('staff@example.org')).status, 403);
+    assert.equal(reads, 1);
+    env.DB = {
+        prepare: () => ({ bind: () => ({ all: async () => ({ results: new Array(3201) }) }) }),
+    };
+    assert.equal((await run('staff@hotelbyte.com')).status, 503);
+});
+test('diagnostics, legacy day labels and cost buckets', () => {
+    const r = row('mission', {
+        usage_unknown: 7,
+        usage_le_10k: 8,
+        approval_denied: 9,
+        delay_1d: 1,
+    });
+    const html = render(
+        [
+            { ...r, reports: 5 },
+            row('quality', { queue_drop: 23, lock_drop: 14, usage_error: 13, delay_0d: 1 }),
+        ],
+        today,
+    );
+    for (const label of [
+        '66.7%',
+        '队列丢弃次数为 23',
+        '命令解析错误为 13',
+        '<td>8</td>',
+        '<td>7</td>',
+    ])
+        assert.ok(html.includes(label), label);
+});

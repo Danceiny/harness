@@ -5259,6 +5259,7 @@ pub(crate) fn decide_checked(
         )?;
     }
     let (scenario, scope, project) = recorded.expect("the state edit ran");
+    crate::mission::approval(&project, approve);
     let emergency = outcome
         .request
         .get("emergency")

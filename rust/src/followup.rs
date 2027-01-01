@@ -93,6 +93,7 @@ fn serve_lines(
                 Some("ask") => ask(root, &q),
                 _ => local(root, &q),
             });
+        crate::telemetry::request_result(result.is_ok());
         let response = match result {
             Ok(value) => json!({"ok":true,"result":value}),
             Err(message) => json!({"ok":false,"error":message}),
@@ -123,6 +124,7 @@ fn run(q: Value, server: bool) -> util::Result<i32> {
     } else {
         local(&d, &q)
     };
+    crate::telemetry::request_result(response.is_ok());
     commands::say(&response.map_err(HarnessError::new)?.to_string());
     Ok(0)
 }
@@ -157,7 +159,13 @@ fn file(d: &Path, kind: &str, key: &[&str]) -> PathBuf {
     d.join(kind).join(name)
 }
 fn read(path: &Path) -> Reply {
-    let bytes = fs::read(path).map_err(|_| "cache miss")?;
+    let bytes = fs::read(path).map_err(|e| {
+        if e.kind() == std::io::ErrorKind::NotFound {
+            "cache miss"
+        } else {
+            "cache read error"
+        }
+    })?;
     serde_json::from_slice(&bytes).map_err(|_| "invalid cache entry".into())
 }
 fn write(path: &Path, value: &Value) -> Result<(), String> {
@@ -295,7 +303,9 @@ fn lookup_metric(scope: Scope, reply: &Reply) -> &'static str {
 // when a model answered or whether the user saw a response.
 fn latency_bucket(elapsed: Duration) -> &'static str {
     match elapsed.as_nanos() {
-        0..=10_000_000 => "lookup_le_10ms",
+        0..=1_000_000 => "lookup_le_1ms",
+        ..=5_000_000 => "lookup_le_5ms",
+        ..=10_000_000 => "lookup_le_10ms",
         ..=100_000_000 => "lookup_le_100ms",
         ..=1_000_000_000 => "lookup_le_1s",
         ..=2_000_000_000 => "lookup_le_2s",

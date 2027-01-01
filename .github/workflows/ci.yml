@@ -30,7 +30,10 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22.x }
       - name: Verify aggregate telemetry and disclosure controls
-        run: node --test telemetry/worker.test.mjs
+        run: |
+          python3 telemetry/coverage.py
+          npm ci --prefix telemetry/dashboard --ignore-scripts --no-audit --no-fund
+          node --test telemetry/worker.test.mjs telemetry/dashboard/dashboard.test.mjs
       - name: Check team setup with a fake CLI and isolated terminal
         run: |
           python3 -B tests/team-skill.py
@@ -53,6 +56,7 @@ jobs:
         run: make verify
       - name: Follow-up binding, project isolation and delivery
         run: |
+          python3 tests/telemetry-outcomes.py
           python3 tests/followup-local.py
           python3 tests/followup-team.py
           python3 tests/followup-host-test.py

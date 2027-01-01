@@ -5,6 +5,20 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- **任务启动的东西，从任何目录登记的都找得到，也能归还。** <!-- cli fix leases-by-task -->
+  从别的项目、或不在任何项目里为任务登记的租约，以前任务的 `leases` 项和 `harness gc --task` 都看不到：服务还在运行，这一项却判
+  `PASS`，任务可以完成。现在两者都按任务查找。只归还登记给这个任务的；属于别的任务的、没有登记给任何任务的、hook 在别的项目里发现的，
+  一律不动。不带 `--task` 的 `harness gc` 和以前一样。没有项目的地方也能用 `harness gc --task`，在那里用
+  `harness lease add` 登记的东西算到手头任务名下。租约的 `--cleanup` 命令现在在登记时所在的工作区执行（当时没有项目的，
+  就在当时的目录），不再在你归还它时所在的项目里执行。那个地方已经不在时，`harness gc` 在一个空目录里执行它，并写明这一点，
+  因为换一个检出，同样的名字指的是别的东西；`harness lease release <id>` 则在你所在的目录执行。换过检出的任务不再需要 `gc --all`。
+- **凡是用到 `--task` 的命令，都可以只写任务编号的一部分，和帮助里说的一致；任务不存在时拒绝执行。** <!-- cli fix task-option-names-a-task -->
+  `prove`、`auth request`、`worker use`、`worker deliver`、`evidence list` 和 `archive` 以前把传入的文字原样使用：为 `load-test`
+  证明的运行记在 `load-test` 名下，任务自己的证据里看不到它。对不上任务的名字也照常通过，没有任何提示；`verify` 和 `report` 同样放行，
+  只是不再理会这个任务。现在先换成完整编号；对不上任务，或对上不止一个时报错，什么也不执行、不记录。已经移交给别人的任务，
+  它的完整编号同样被拒绝，哪怕另一个任务的编号正好以它开头。`team wake` 和 `decision propose` 以前拒绝部分编号，现在接受；
+  `harness clock --task` 在项目之外也能用。不给 `--task` 时一切照旧。
+  已经不在这里的任务，仍可按完整编号列出它的证据，列表会写明这一点。以前按部分编号记下的内容保留原名，用 `harness evidence list` 可以看到。
 - **清理测试留下的文件时，不会再删到还在跑的那一次，也不用任何人等。** <!-- test gate-leaves-nothing-behind -->
   `scripts/rust-test.sh` 会删除被强制杀掉的运行留下的目录，并用 `ps` 判断那次运行是否已经结束。但在 Mac 的沙箱里 `ps` 启动不了，换了时区或语言，
   `ps` 给出的启动时间又不一样：这时还在跑的那一次会被当成已经结束，目录连同测试文件一起被删。现在 `ps` 必须同时查得到发问的这次运行；

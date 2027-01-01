@@ -7,6 +7,26 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **What a task started is found and given back from any directory.** <!-- cli fix leases-by-task -->
+  A lease registered for a task from another project, or from outside any project, was invisible to the task's `leases`
+  item and to `harness gc --task`: the server still ran, the item said `PASS` and the task could be finished. Both now go
+  by the task. Only what is registered for that task is given back; what belongs to another task, to none, or was found by
+  a hook in another project, stays. Without `--task`, `harness gc` does what it did. `harness gc --task` works where there
+  is no project, and there `harness lease add` counts what it registers for the task in hand. The `--cleanup` command of a
+  lease now runs in the workspace the lease was registered in, or in that directory when there was no project, and no
+  longer in the project you give it back from. When that place is gone, `harness gc` runs it in an empty directory, because
+  in another checkout the same names are other things, and says so; `harness lease release <id>` runs it where you are. A
+  task that moved to another checkout no longer needs `gc --all`.
+- **`--task` takes a part of a task id in every command that uses it, as its help says, and refuses a task that does not exist.** <!-- cli fix task-option-names-a-task -->
+  `prove`, `auth request`, `worker use`, `worker deliver`, `evidence list` and `archive` took the words as typed: a run
+  proven for `load-test` was kept under `load-test`, and the evidence of the task did not show it. A name that fitted no
+  task went through without a word, also in `verify` and `report`, which then went on without the task. A part of an id
+  now becomes the whole id. A name that fits no task, or more than one, is an error: nothing runs and nothing is
+  recorded. The whole id of a task that was handed to somebody else is refused too, also when another id begins with it.
+  `team wake` and `decision propose` refused a part of an id and take it now, and `harness clock --task` works outside a
+  project. Without `--task` nothing changes. The evidence of a task that is no longer here is still listed under its
+  whole id, and the list says so. What was recorded earlier under a part of an id keeps that name;
+  `harness evidence list` shows it.
 - **Cleaning up after the tests no longer hits a run that is still going, and nobody waits for it.** <!-- test gate-leaves-nothing-behind -->
   `scripts/rust-test.sh` deletes what a killed run left behind, and asks `ps` whether that run is over. In a sandbox on a
   Mac `ps` cannot start, and in another time zone or language it tells another start time: then a run that was still going

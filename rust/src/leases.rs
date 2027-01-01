@@ -48,7 +48,8 @@ pub struct Lease {
     pub reference: String,
     pub task: String,
     pub project: String,
-    /// The workspace the lease belongs to; the one place `gc` may look for it.
+    /// The workspace the lease belongs to; the one place `gc` may look for it. For one registered outside any
+    /// project, the directory its cleanup command runs in, or nothing when it has none.
     pub root: String,
     pub created: String,
     pub expires: String,
@@ -405,9 +406,15 @@ fn build(
         reference: reference.to_string(),
         task: task.to_string(),
         project: project.map(|project| project.id()).unwrap_or_default(),
-        root: project
-            .map(|project| project.root.to_string_lossy().into_owned())
-            .unwrap_or_default(),
+        root: match project {
+            Some(project) => project.root.to_string_lossy().into_owned(),
+            // Without a cleanup command it would be a place harness may delete in, and nobody said so.
+            None if cleanup.trim().is_empty() => String::new(),
+            None => std::env::current_dir().map_or_else(
+                |_| String::new(),
+                |here| here.to_string_lossy().into_owned(),
+            ),
+        },
         created: util::iso(moment),
         expires: util::iso(expires_at),
         cleanup: cleanup.trim().to_string(),
@@ -563,12 +570,13 @@ pub(crate) fn put_off(id: &str, why: &str) -> Result<()> {
     })
 }
 
-/// Every lease, oldest first, of this project (when given) and this task (when named).
+/// Every lease, oldest first: those of a named task, wherever they were registered, or else of this project (when
+/// given). What a hook found goes with its session, so another project's stays out for a named task too.
 pub fn all_leases(project: Option<&Project>, task: &str) -> Result<Vec<Lease>> {
     let mut out = Vec::new();
     for (_id, record) in load()? {
         let lease = decode(record)?;
-        if let Some(project) = project {
+        if let Some(project) = project.filter(|_| task.is_empty() || lease.auto) {
             if lease.project != project.id() {
                 continue;
             }
@@ -881,50 +889,68 @@ fn stop_process(lease: &Lease, mut nap: impl FnMut(Duration)) -> (bool, String) 
     (false, outcome)
 }
 
-/// Run the lease's own cleanup command, recording it as evidence when the workspace is there.
-fn cleanup_command(lease: &Lease, project: Option<&Project>) -> Result<(bool, String)> {
-    let owned;
-    let owner: Option<&Project> = match project {
-        Some(project) => Some(project),
-        None if !lease.root.is_empty() => {
-            owned = Project::new(Path::new(&lease.root));
-            Some(&owned)
-        }
-        _ => None,
+/// Run the lease's own cleanup command where the lease was registered, recording it as evidence when there is a
+/// project to keep that for. When that directory is gone or not known, it runs where somebody stands who names this
+/// lease (`stands`). A sweep has no such place: the command may say `rm -r build` or `kill $(cat server.pid)`, and in
+/// another checkout, of the same project too, that hits another's. It runs in an empty directory then. What is said
+/// names the place when it is not the lease's own.
+fn cleanup_command(
+    lease: &Lease,
+    project: Option<&Project>,
+    stands: Option<&Path>,
+) -> Result<(bool, String)> {
+    let registered = Project::new(Path::new(&lease.root));
+    let empty;
+    let (place, named) = if registered.root.is_dir() {
+        (registered.root.as_path(), None)
+    } else if let Some(here) = stands {
+        (here, Some(here.display().to_string()))
+    } else {
+        empty = util::TempDir::new("lease-cleanup-")?;
+        (empty.path(), Some("an empty directory".to_string()))
     };
-    if let Some(owner) = owner {
-        if owner.root.is_dir() {
-            let meta = evidence::run_recorded(
-                &owner,
-                &CommandSpec::Shell(lease.cleanup.clone()),
-                "lease-cleanup",
-                &lease.task,
-                Some(CLEANUP_TIMEOUT.as_secs_f64()),
-                &[],
-                false,
-                None,
-            )?;
-            let ok = meta.exit_code == 0;
-            let message = format!(
-                "cleanup `{}` {} ({})",
-                util::one_line(&lease.cleanup, 80),
-                if ok { "ran" } else { "failed" },
-                meta.id
-            );
-            return Ok((ok, message));
-        }
+    let away = named.map_or_else(String::new, |place| {
+        let why = if lease.root.is_empty() {
+            "not known"
+        } else {
+            "gone"
+        };
+        format!(" in {place}, as the one it was registered in is {why}")
+    });
+    let owner = project.or(Some(&registered).filter(|_| !lease.project.is_empty()));
+    if let Some(owner) = owner.filter(|owner| owner.root.is_dir()) {
+        let meta = evidence::run_recorded(
+            owner,
+            &CommandSpec::Shell(lease.cleanup.clone()),
+            "lease-cleanup",
+            &lease.task,
+            Some(CLEANUP_TIMEOUT.as_secs_f64()),
+            &[],
+            false,
+            Some(place),
+        )?;
+        let ok = meta.exit_code == 0;
+        let message = format!(
+            "cleanup `{}` {}{away} ({})",
+            util::one_line(&lease.cleanup, 80),
+            if ok { "ran" } else { "failed" },
+            meta.id
+        );
+        return Ok((ok, message));
     }
-    let here = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
     let (code, _, _) = util::capture(
         &util::strings(&["sh", "-c", &lease.cleanup]),
-        &here,
+        place,
         CLEANUP_TIMEOUT,
         &[],
     );
     let ok = code == 0;
     Ok((
         ok,
-        format!("cleanup command {}", if ok { "ran" } else { "failed" }),
+        format!(
+            "cleanup command {}{away}",
+            if ok { "ran" } else { "failed" }
+        ),
     ))
 }
 
@@ -1562,13 +1588,24 @@ pub fn refusals(due: &[Due]) -> Vec<Option<String>> {
 /// A lease of a task that ran its own cleanup command is given back by that
 /// command; a path is removed only where [`may_delete`] allows it.
 pub fn release(lease_id: &str, project: Option<&Project>) -> Result<(bool, String, Option<u64>)> {
-    release_napping(lease_id, project, std::thread::sleep)
+    release_napping(lease_id, project, None, std::thread::sleep)
+}
+
+/// [`release`] for somebody who names this lease: `stands` is where its cleanup command runs when the directory it was
+/// registered in is gone or not known.
+pub fn release_from(
+    stands: Option<&Path>,
+    lease_id: &str,
+    project: Option<&Project>,
+) -> Result<(bool, String, Option<u64>)> {
+    release_napping(lease_id, project, stands, std::thread::sleep)
 }
 
 /// [`release`] with the sleep the poll takes between two looks at a process handed to the caller; see [`stop_process`].
 fn release_napping(
     lease_id: &str,
     project: Option<&Project>,
+    stands: Option<&Path>,
     nap: impl FnMut(Duration),
 ) -> Result<(bool, String, Option<u64>)> {
     let lease = get(lease_id)?;
@@ -1578,7 +1615,7 @@ fn release_napping(
     let mut freed = 0u64;
     let (ok, message) = if !lease.cleanup.is_empty() {
         let before = on_disk.map_or(0, util::dir_size);
-        let (ran, said) = cleanup_command(&lease, project)?;
+        let (ran, said) = cleanup_command(&lease, project, stands)?;
         freed = before.saturating_sub(on_disk.map_or(0, util::dir_size));
         // A cleanup command written for a path or a worktree can outlive what it was written for:
         // the tree is removed by hand, or by the command on an earlier try that then failed on
@@ -1588,6 +1625,11 @@ fn release_napping(
         // process or a container, "it is not there" is not a fact the filesystem can settle.
         if !ran && matches!(kind.as_str(), "path" | "worktree") && !here(&reference) {
             (true, format!("{said}, and nothing is there to give back"))
+        } else if !ran && stands.is_none() && !Path::new(&lease.root).is_dir() {
+            (
+                false,
+                format!("{said}; `harness lease release {lease_id}` runs it where you are"),
+            )
         } else {
             (ran, said)
         }
@@ -1641,12 +1683,14 @@ pub fn held_for(project: &Project, task_id: &str) -> Result<Vec<Lease>> {
         .collect())
 }
 
-/// Drop the records of leases whose thing no longer exists.
+/// Drop the records of this project's leases whose thing no longer exists. Another project's is left to `gc`: it may
+/// have a cleanup command to run, or name a place that only cannot be seen from here just now.
 pub fn forget_gone(project: &Project, task_id: &str) -> Result<()> {
     let seen = Processes::default();
+    let own = project.id();
     let stale: Vec<String> = all_leases(Some(project), task_id)?
         .into_iter()
-        .filter(|lease| !alive(lease, &seen))
+        .filter(|lease| lease.project == own && !alive(lease, &seen))
         .map(|lease| lease.id)
         .collect();
     if stale.is_empty() {
@@ -2164,6 +2208,48 @@ mod tests {
         at("");
     }
 
+    #[test]
+    fn a_named_task_has_what_was_registered_for_it_anywhere_and_a_project_only_its_own() {
+        let (home, repo, project) = sandbox("leases-");
+        let other = home.dir.path().join("other");
+        std::fs::create_dir_all(other.join(".harness")).unwrap();
+        std::fs::write(
+            other.join(".harness/project.toml"),
+            "[project]\nid = \"other\"\n",
+        )
+        .unwrap();
+        let other = Project::new(&other);
+        let of = |project: &Project, task: &str| {
+            let mut found: Vec<String> = all_leases(Some(project), task)
+                .unwrap()
+                .into_iter()
+                .map(|lease| lease.reference)
+                .collect();
+            found.sort();
+            found
+        };
+        let paths = ["a-here", "b-there", "c-nowhere", "d-found"]
+            .map(|name| tree(&repo, name, 10).to_string_lossy().into_owned());
+        let [here, there, nowhere, found] = paths.each_ref().map(String::as_str);
+        add(Some(&project), "path", here, "", "T-1", "", "").unwrap();
+        add(Some(&other), "path", there, "", "T-1", "", "").unwrap();
+        add(None, "path", nowhere, "", "T-1", "", "").unwrap();
+        // What a hook found goes with its session: another project's is not this one's to give back.
+        add_found(&other, "path", found, "T-1", "", "S1", "", None, None).unwrap();
+        assert_eq!(of(&project, "T-1"), [here, there, nowhere]);
+        assert_eq!(of(&other, "T-1"), [here, there, nowhere, found]);
+        assert_eq!(of(&project, ""), [here]);
+        assert_eq!(of(&other, ""), [there, found]);
+        // What is gone holds no task open. Only the project it was registered in forgets it: there may be a cleanup
+        // command to run.
+        for gone in [here, there] {
+            std::fs::remove_dir_all(gone).unwrap();
+        }
+        assert_eq!(held_for(&project, "T-1").unwrap().len(), 1);
+        forget_gone(&project, "T-1").unwrap();
+        assert_eq!(of(&project, "T-1"), [there, nowhere]);
+    }
+
     // --- giving paths back ---------------------------------------------------------------------
 
     #[test]
@@ -2500,7 +2586,7 @@ mod tests {
         // is every sleep the stop takes: the step it is on, and never more of them than half the grace of one signal
         // allows — a stop that slept through more of it than that is not looking for a process that is already gone.
         let mut naps: Vec<StdDuration> = Vec::new();
-        let (ok, message, _freed) = release_napping(&lease.id, None, |nap| {
+        let (ok, message, _freed) = release_napping(&lease.id, None, None, |nap| {
             naps.push(nap);
             std::thread::sleep(nap);
         })

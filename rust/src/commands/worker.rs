@@ -112,10 +112,10 @@ pub fn cmd_worker_use(args: &Args) -> Result<i32> {
     {
         record.round = round.to_string();
     }
-    let task = args
-        .given("task")
-        .map(str::to_string)
-        .unwrap_or_else(|| crate::tasks::get_focus());
+    let task = match args.given("task") {
+        Some(_) => crate::commands::task_arg(args)?,
+        None => crate::tasks::get_focus(),
+    };
     let (session, session_source) = resolve_session();
     let outcome = worker::use_tool(
         &mut record,
@@ -254,7 +254,7 @@ pub fn cmd_worker_deliver(args: &Args) -> Result<i32> {
     if file.is_empty() {
         bail!("name the file delivered: `harness worker deliver <path> --delivery <key>`");
     }
-    let task = args.given("task").map(str::to_string).unwrap_or_default();
+    let task = crate::commands::task_arg(args)?;
     let root = workspace_root(args, &task);
     let outcome = worker::deliver(
         &mut record,
@@ -1026,6 +1026,90 @@ mod tests {
             out.contains("deliverable D1 (client.py) changed on disk"),
             "{out}"
         );
+    }
+
+    #[test]
+    fn an_execution_and_a_delivery_name_the_whole_id_of_their_task_or_are_not_recorded() {
+        let home = scratch_home("cmd-worker-task-");
+        let root = home.dir.path().join("repo");
+        crate::testutil::repository(&root);
+        fs::write(root.join("client.py"), "def retry():\n    return 1\n").unwrap();
+        let task = |title| {
+            crate::tasks::create(
+                &root,
+                None,
+                title,
+                "",
+                "",
+                None,
+                true,
+                &["x"],
+                &[],
+                &[],
+                None,
+            )
+            .unwrap()
+            .id
+        };
+        let (checkout, _search) = (task("Load-test the checkout"), task("Load-test the search"));
+        let call = |words: &[&str]| run_in(&root, || cli(words)).0;
+        let (code, _, err) = call(&["worker", "init", "--org", "harness-rd"]);
+        assert_eq!(code, 0, "{err}");
+        let used = |version, task| {
+            call(&[
+                "worker",
+                "use",
+                "claude",
+                "--version",
+                version,
+                "--task",
+                task,
+            ])
+        };
+        let delivered = |key, task| {
+            call(&[
+                "worker",
+                "deliver",
+                "client.py",
+                "--delivery",
+                key,
+                "--task",
+                task,
+            ])
+        };
+        for (code, _, err) in [
+            used("1", "checkout"),
+            delivered("a", "checkout"),
+            used("2", ""),
+        ] {
+            assert_eq!(code, 0, "{err}");
+        }
+        for (name, why) in [
+            ("no-such-task", "no task matches"),
+            ("load-test", "matches 2 tasks"),
+        ] {
+            for (code, out, err) in [used("3", name), delivered(name, name)] {
+                assert_ne!(code, 0, "{name}: {out}");
+                assert!(err.contains(why), "{name}: {err}");
+            }
+        }
+        let record = worker::load().unwrap().unwrap();
+        let used_for: Vec<&str> = record
+            .executions
+            .iter()
+            .map(|one| one.task.as_str())
+            .collect();
+        assert_eq!(
+            used_for,
+            [checkout.as_str(), ""],
+            "an empty name says there is no task"
+        );
+        let delivered_for: Vec<&str> = record
+            .deliverables
+            .iter()
+            .map(|one| one.task.as_str())
+            .collect();
+        assert_eq!(delivered_for, [checkout.as_str()]);
     }
 
     #[test]

@@ -3532,7 +3532,7 @@ fn specs() -> &'static Vec<CmdSpec> {
             "Offer a business choice for this task's owner. Repeating the question updates a pending offer.",
             false,
             vec![
-                required("task", "open task id"),
+                required("task", "open task id or a unique part of it"),
                 required("question", "decision the owner needs to make"),
                 append("option", "TEXT", "one option (repeat for each choice)"),
                 required("evidence", "why this decision is needed"),
@@ -3961,6 +3961,37 @@ pub fn destinations(path: &str) -> Option<Vec<&'static str>> {
             .chain(spec.positionals.iter().map(|positional| positional.id))
             .collect(),
     )
+}
+
+/// Every command that takes `--<option>`, with the fewest other words it parses with.
+#[cfg(test)]
+pub(crate) fn calls_with(option: &str) -> Vec<(&'static str, Vec<String>)> {
+    let any = |choices: &[&str]| choices.first().unwrap_or(&"1").to_string();
+    let mut calls = Vec::new();
+    for spec in specs()
+        .iter()
+        .filter(|spec| spec.args.iter().any(|arg| arg.id == option))
+    {
+        let needed = spec
+            .positionals
+            .iter()
+            .filter(|one| matches!(one.kind, PosKind::One | PosKind::Many1));
+        let mut words: Vec<String> = needed.map(|one| any(one.choices)).collect();
+        for arg in spec
+            .args
+            .iter()
+            .filter(|arg| arg.required && arg.id != option)
+        {
+            let long = if arg.long.is_empty() {
+                arg.id.replace('_', "-")
+            } else {
+                arg.long.to_string()
+            };
+            words.extend([format!("--{long}"), any(arg.choices)]);
+        }
+        calls.push((spec.path, words));
+    }
+    calls
 }
 
 fn clap_arg(spec: &ArgSpec) -> Arg {

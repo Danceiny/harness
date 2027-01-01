@@ -196,9 +196,13 @@ pub fn adopted_project() -> Result<Project> {
     Ok(project)
 }
 
-/// The first positional or `--task`, as the id of the task a command is about.
-pub fn task_arg(args: &Args) -> String {
-    args.given("task").unwrap_or_default().to_string()
+/// The whole id of the task `--task` names; empty when it names none. What is kept or looked up under the words as
+/// typed belongs to no task, and nothing says so.
+pub fn task_arg(args: &Args) -> Result<String> {
+    match args.given("task").unwrap_or_default() {
+        "" => Ok(String::new()),
+        named => Ok(crate::tasks::resolve(named)?.id),
+    }
 }
 
 /// A session harness delegated to, or drives turn by turn: neither is the human.

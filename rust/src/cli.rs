@@ -4450,7 +4450,13 @@ fn dispatch_main(argv: &mut Vec<String>) -> Outcome {
     if is_hook_path(&argv) {
         let start = std::time::Instant::now();
         let code = hook_entry(&argv[1..]);
-        crate::telemetry::completed("hook", code, start.elapsed());
+        let (event, _) = hook_args(&argv[1..]);
+        let path = if HOOK_EVENTS.contains(&event.as_str()) {
+            format!("hook {event}")
+        } else {
+            "hook".to_owned()
+        };
+        crate::telemetry::completed(&path, code, start.elapsed());
         return Outcome::code(code);
     }
     if argv.is_empty() || matches!(argv[0].as_str(), "help" | "-h" | "--help") {
@@ -4486,11 +4492,14 @@ fn dispatch_main(argv: &mut Vec<String>) -> Outcome {
                 },
             }
         }
-        Parsed::Usage(error) => Outcome {
-            code: 2,
-            stderr: error.render().to_string(),
-            ..Outcome::default()
-        },
+        Parsed::Usage(error) => {
+            crate::telemetry::record("quality", "usage_error", 1);
+            Outcome {
+                code: 2,
+                stderr: error.render().to_string(),
+                ..Outcome::default()
+            }
+        }
         Parsed::Args(args) => {
             if args.path.is_empty() {
                 return Outcome {
@@ -4503,7 +4512,12 @@ fn dispatch_main(argv: &mut Vec<String>) -> Outcome {
             if let Some(result) = crate::commands::dispatch(&args.path, &args) {
                 let outcome = finish(result);
                 if !args.path.starts_with("telemetry ") {
-                    crate::telemetry::completed(&args.path, outcome.code, start.elapsed());
+                    let name = if args.path == "self" {
+                        format!("self {}", args.first(""))
+                    } else {
+                        args.path.clone()
+                    };
+                    crate::telemetry::completed(&name, outcome.code, start.elapsed());
                 }
                 return outcome;
             }

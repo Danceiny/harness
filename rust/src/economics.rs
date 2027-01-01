@@ -381,10 +381,17 @@ pub fn clock_verdict(task: &Task, end: Moment, reachable: TimeDelta) -> Result<C
 pub fn score(task: &Task, moment: Option<Moment>) -> Result<Score> {
     let moment = moment.unwrap_or_else(util::now);
     let root = PathBuf::from(&task.root);
-    let project = Project::new(&root);
-
     let results = tasks::evaluate(&root, task, false)?;
-    let open = tasks::gaps(&results);
+    score_from_results(task, moment, &results)
+}
+
+pub(crate) fn score_from_results(
+    task: &Task,
+    moment: Moment,
+    results: &[tasks::ItemResult],
+) -> Result<Score> {
+    let project = Project::new(Path::new(&task.root));
+    let open = tasks::gaps(results);
     let dod_ok = open.is_empty();
     let dod_open: Vec<String> = open
         .iter()
@@ -1171,6 +1178,22 @@ mod tests {
             dod_open: Vec::new(),
             ask_problems: Vec::new(),
         }
+    }
+
+    #[test]
+    fn mission_uses_joint_outcomes_without_task_identity() {
+        let mut score = bare_score("private task", indicators(true), 3);
+        let metrics = crate::mission::closure_metrics(Some(&score));
+        assert!(metrics.contains(&("closure_qualified", 1)));
+        assert!(metrics.contains(&("decision_count", 3)));
+        assert!(metrics
+            .iter()
+            .all(|(name, _)| crate::telemetry::valid("metrics", name)));
+        score.indicators.clock_ok = false;
+        let metrics = crate::mission::closure_metrics(Some(&score));
+        assert!(metrics.contains(&("closure_qualified", 0)));
+        assert!(metrics.contains(&("closure_scored", 1)));
+        assert!(metrics.contains(&("dod_ok", 1)));
     }
 
     #[test]

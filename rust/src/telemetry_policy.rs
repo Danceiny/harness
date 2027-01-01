@@ -10,6 +10,7 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
+#[derive(Clone)]
 pub(crate) struct Policy {
     pub expires_at: Option<u64>,
     pub initial_rate: u64,

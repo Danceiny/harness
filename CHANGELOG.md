@@ -7,6 +7,16 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+
+## [0.2.24] - 2027-01-01
+- Inspect individual registered operations, including update actions and hook events, without recording arguments. <!-- cli feature operation-counters -->
+- Count individual follow-up frames and MCP tool outcomes independently of process exit. <!-- cli fix stream-request-outcomes -->
+- Distinguish missing cache files from unreadable files, and measure reads down to a millisecond. <!-- cli fix lookup-read-errors -->
+- Measure task closure against the four existing economic checks jointly, with unknown scores kept separate. <!-- cli feature closure-outcomes -->
+- Report coarse token bands for explicit task usage reports and keep unknown usage distinct. <!-- cli feature usage-bands -->
+- Keep the original UTC day of delayed reports and preserve ratios across batch splits. Update self-hosted receivers first. <!-- cli fix observed-day -->
+- Surface queue and writer-lock loss on graceful stream shutdown. <!-- cli feature stream-loss -->
+- Preserve the original sharing scope on upgrade. Voluntary users can explicitly opt into expanded aggregate reporting. <!-- cli feature scoped-outcomes -->
 - Recognize organization origins in large Git configs while rejecting ambiguous origins. <!-- cli fix large-organization-config -->
 - Enrolled organizations can send eligible aggregates immediately with `harness telemetry send-now`. <!-- cli feature organization-send-now -->
 - An explicit `harness self update` can now move a copied source installation to a newer verified release. Background checks leave it alone and rollback restores the build origin. <!-- cli fix source-explicit-update -->
@@ -3414,7 +3424,8 @@ The first release: the engineer kernel.
   `AGENTS.md` reader; bridges to LoopX and OpenViking; coexistence with Orca and CC Switch; a Key channel.
 - **One-command install** and uninstall (`install.sh`), and `harness doctor`.
 
-[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.23...HEAD
+[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.24...HEAD
+[0.2.24]: https://github.com/Danceiny/harness/compare/v0.2.23...v0.2.24
 [0.2.23]: https://github.com/Danceiny/harness/compare/v0.2.22...v0.2.23
 [0.2.22]: https://github.com/Danceiny/harness/compare/v0.2.21...v0.2.22
 [0.2.21]: https://github.com/Danceiny/harness/compare/v0.2.20...v0.2.21

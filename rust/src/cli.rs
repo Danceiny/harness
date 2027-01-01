@@ -1710,6 +1710,14 @@ fn specs() -> &'static Vec<CmdSpec> {
         );
         entry(
             &mut all,
+            "auth replay",
+            "Replay earlier human decisions as local, read-only predictions (JSON).",
+            false,
+            vec![flag("everywhere", "aggregate all projects, keeping histories separate")],
+            vec![],
+        );
+        entry(
+            &mut all,
             "auth grants",
             "Standing grants, and the counts towards new ones.",
             false,
@@ -3091,6 +3099,9 @@ fn specs() -> &'static Vec<CmdSpec> {
                 flag("release_all", "release every lease, expired or not").with_long("release-all"),
                 flag("dry_run", "").with_long("dry-run"),
                 flag("auto", "only what is due without anybody asking, as the hooks do"),
+                flag("tasks", "review missing project tasks only, across this engineer’s projects"),
+                opt("runtime", "task review runtime: auto, claude, codex or none"),
+                opt("archived", "show a merged archive by original task id"),
                 task_opt(),
             ],
             vec![],

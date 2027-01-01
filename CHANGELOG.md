@@ -10,6 +10,7 @@ All notable changes to this project are recorded here. The format follows
 - Recognize organization origins in large Git configs while rejecting ambiguous origins. <!-- cli fix large-organization-config -->
 - Enrolled organizations can send eligible aggregates immediately with `harness telemetry send-now`. <!-- cli feature organization-send-now -->
 - An explicit `harness self update` can now move a copied source installation to a newer verified release. Background checks leave it alone and rollback restores the build origin. <!-- cli fix source-explicit-update -->
+- Review missing project tasks with `harness gc --tasks`, confirm groups and look up preserved verdicts by original ID. <!-- cli feature task-gc-archive -->
 
 ## [0.2.23] - 2026-12-31
 - Inspect all saved team settings offline. <!-- cli feature organization-list -->

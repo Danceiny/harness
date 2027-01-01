@@ -196,7 +196,8 @@ impl Queue {
     }
 
     pub(crate) fn eligible(&self, t: &Task, all: &[Task]) -> bool {
-        matches!(t.state.as_str(), "queued" | "paused")
+        t.archived_into.is_empty()
+            && matches!(t.state.as_str(), "queued" | "paused")
             && (crate::priority::legacy_mode() || tasks::priority(t, Some(self.now)) != "P3")
             && matches!(self.action(t, all), Action::Execute | Action::Observe)
     }
@@ -248,6 +249,7 @@ impl Queue {
 // Background launchers must recheck after selection. An explicit manual focus
 // remains available for an engineer to inspect, correct or close an old record.
 pub(super) fn check_worker(t: &Task) -> Result<()> {
+    t.require_unarchived()?;
     if matches!(t.state.as_str(), "queued" | "paused" | "active") {
         let queue = Queue::load(util::now());
         let all = tasks::all_tasks()?;

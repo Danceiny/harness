@@ -8152,13 +8152,18 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
                             &format!(
                                 "waiting for the human: {} — took a route that does not need it? `harness auth withdraw <id> \
                                  --why \"<what you did instead>\"`; cannot finish without it? `harness task block --reason \
-                                 \"<fact>\" --need \"approve <id>\" --ask <id>`",
+                                 \"<fact>\" --need {} --ask <ask-id>`",
                                 pending
                                     .iter()
                                     .take(8)
                                     .filter_map(|request| request.get("id").and_then(Value::as_str))
                                     .collect::<Vec<_>>()
-                                    .join(", ")
+                                    .join(", "),
+                                if pending.len() == 1 {
+                                    crate::waits::block_need(pending[0])
+                                } else {
+                                    "'review each pending request in harness auth list'".to_string()
+                                }
                             ),
                             "",
                         )
@@ -14071,8 +14076,8 @@ mod tests {
         let key = format!("{}@{}", Project::new(&root).id(), paths::place(&root));
         util::write_json(
             &paths::auth_state(),
-            &json!({"requests": {"R-1": {
-                "id": "R-1", "state": "pending", "scenario": "publish", "scope": "publish",
+            &json!({"requests": {"R-20270101-123456": {
+                "id": "R-20270101-123456", "state": "pending", "scenario": "publish", "scope": "publish#fixture", "level":"red",
                 "project": key, "task": "", "created": util::iso(util::now()),
             }}}),
             util::DEFAULT_MODE,
@@ -14081,7 +14086,13 @@ mod tests {
         let results = evaluate(&root, &task, true).unwrap();
         let approvals = verdicts(&results, "approvals");
         assert_eq!(approvals.status, "fail");
-        assert!(approvals.detail.contains("R-"), "{}", approvals.detail);
+        assert!(
+            approvals
+                .detail
+                .contains("approve R-20270101-123456 publish once"),
+            "{}",
+            approvals.detail
+        );
     }
 
     #[test]

@@ -893,3 +893,9 @@ the harder all-history measure, which includes cold starts. With no prior data t
 question necessarily abstains. `routing_estimate` counts channel opportunities only, before
 applying live task budgets and review requirements. Neither a predicted approval nor a
 successful notification command proves the human saw a prompt.
+
+The `observed_routing` section joins recorded deferrals to retained requests. Each request
+counts once, against the earliest wait window. A reply in the same second has ambiguous
+order. A late, missing or ambiguous reply does not count as an answer inside the window.
+These are agent instructions, not measurements of human attention. For an expired approval,
+check the actual result before asking again. The old approval cannot authorize another attempt.

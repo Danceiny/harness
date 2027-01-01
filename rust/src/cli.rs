@@ -2552,6 +2552,8 @@ fn specs() -> &'static Vec<CmdSpec> {
                     )
                     .with_value_name("PERIOD")
                 },
+                opt("deliveries", "read one offline delivery cohort and its evidence instead of the closure periods")
+                    .with_value_name("FILE"),
                 opt("project", "only this project id (default: every project in the record)")
                     .with_value_name("ID"),
                 flag("json", ""),

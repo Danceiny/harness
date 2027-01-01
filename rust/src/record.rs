@@ -319,7 +319,7 @@ fn nested_count(record: &Value, key: &str, inner: &str) -> usize {
         .unwrap_or(0) as usize
 }
 
-fn closure_from_line(record: &Value) -> Closure {
+pub(crate) fn closure_from_line(record: &Value) -> Closure {
     let dod: Vec<DodFact> = record
         .get("dod")
         .and_then(Value::as_array)

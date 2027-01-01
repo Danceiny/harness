@@ -228,7 +228,7 @@ prove	--artifact --check --jobs --label --on --on-read --task --timeout -t
 queue	
 queue run	--label
 queue status	
-record	--json --period --project
+record	--deliveries --json --period --project
 relation	
 relation access	--member --mode --target
 relation assess	--environment --evidence --goal --id --outcome --step --task --version -t

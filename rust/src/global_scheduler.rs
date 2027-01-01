@@ -409,6 +409,7 @@ fn start(
             &passes.to_string(),
         ])
         .env("HARNESS_SCHEDULED", "1")
+        .env("HARNESS_EXECUTION_ENTRY", "scheduled")
         .env("HARNESS_ENGINEER", engineer)
         .env("HARNESS_HOME", util::realpath(&machine::machine_home()))
         // A scheduled drive is independent of both session attribution paths.

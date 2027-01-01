@@ -5,6 +5,8 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- **手动 drive、后台 lane 与调度派发共用同一份执行权。** <!-- cli fix unified-execution-claim -->
+  `harness drive`、`harness lane start` 与 `harness schedule --once`/`--watch` 在写入开始前对每个任务和检出申请同一份执行权，两个入口不会同时写同一任务，两个并发申请只会留下一个持有者。交接只在存活判定确认旧持有者结束后发生：活着的 pid 永不被抢占，驱动消失后仍在运行的执行器进程组继续持有，读不到状态或未记录 pid 的持有者作为「状态未知」报告并拒绝，过期租约只被点名而不算退出证明。每个持有者记录代次，只有当前代次可以记录结果，旧代次的迟到结果会被拒（见[全局调度](docs/global-scheduler.zh-CN.md#统一执行权)）。
 - **清理测试留下的文件时，不会再删到还在跑的那一次，也不用任何人等。** <!-- test gate-leaves-nothing-behind -->
   `scripts/rust-test.sh` 会删除被强制杀掉的运行留下的目录，并用 `ps` 判断那次运行是否已经结束。但在 Mac 的沙箱里 `ps` 启动不了，换了时区或语言，
   `ps` 给出的启动时间又不一样：这时还在跑的那一次会被当成已经结束，目录连同测试文件一起被删。现在 `ps` 必须同时查得到发问的这次运行；

@@ -515,6 +515,8 @@ pub fn start(project: &Project, task: &Task, orders: &Orders) -> Result<String> 
         });
         bail!("{who}: a second worker beside it would undo its work. End it first");
     }
+    let exec_keys = crate::execution::drive_keys(&front, &task.id, &task.root);
+    crate::execution::check(&task.id, &exec_keys)?;
     forget_old()?;
     let mut lane = Lane {
         task: task.id.clone(),
@@ -1202,6 +1204,7 @@ fn work(lane: &Lane, say: &mut dyn FnMut(&str)) -> Result<String> {
     }
     tasks::focus_in(&project.root, &mut task, "")?;
     let limit = (lane.max_iterations > 0).then_some(lane.max_iterations);
+    std::env::set_var("HARNESS_EXECUTION_ENTRY", "background");
     Ok(route::drive(
         &project,
         &task,
@@ -1433,6 +1436,7 @@ pub fn stop(lane: &Lane) -> Result<String> {
         }
         if message == "stopped" {
             crate::drive_guard::stopped_lane(&lane.root(), &lane.task, lane.pid)?;
+            crate::execution::release_pid(&lane.task, lane.pid)?;
         }
     }
     let open = tasks::load(&lane.task)

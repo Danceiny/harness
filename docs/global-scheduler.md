@@ -23,6 +23,14 @@ The pass ceiling is daily per engineer in UTC. A pass is a runner invocation, wh
 
 Ready time is estimated from the most recent task update and dependency completion times. Waiting time has a capped effect within a level. Even after four hours it cannot move ordinary work ahead of a ready P0. A prerequisite can inherit the priority of an urgent intervention or a commitment it blocks. The scheduler skips occupied workspaces, manual pauses, pending questions and unmet dependencies. It never approves actions. Do not enable execution for a roster containing projects you would not entrust to your configured runner.
 
+## One execution claim
+
+Manual `harness drive`, background `harness lane start` and scheduled `harness schedule --once` / `--watch` dispatches take the same execution claim before a runner writes anything: one claim per task and per checkout (`<machine home>/execution/claims.json`, guarded by a file lock). A second applicant for the same task or checkout is refused with the holder's generation, entry, pid and run. Two processes applying at the same moment leave exactly one holder.
+
+A grant and a handover follow the liveness rules: a live pid is never preempted, the runner's process group counts as part of the writer when the driver is gone, and a holder whose state cannot be read (or was recorded without a pid) is reported as unknown and refused — never taken for exited. An expired lease on the task is named in the refusal but is not proof the old writer exited. Only a confirmed exit (the recorded process and its group are gone) hands the claim over, at the next generation.
+
+Every holder records its generation; only the active generation may record an outcome, and a late result of an older generation is refused. Releasing a claim is idempotent, and a repeated handover never leaves two active writers.
+
 ## Cooperative interruption
 
 On contention, the watcher can request a lower-priority drive to yield. An ordinary runner reaches L1 at the end of its pass. An L2 runner watches the file named by `HARNESS_YIELD_REQUEST`. After recording progress and settling outstanding effects, copy the current request token to `HARNESS_YIELD_ACK` and exit successfully. An acknowledgement alone cannot release the workspace. The runner group must have exited and evidence and the checkpoint must be durable.

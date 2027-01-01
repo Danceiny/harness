@@ -1,4 +1,4 @@
-//! One fixed prompt, one version-pinned task or validation sample, no tools.
+//! One fixed prompt, one version-pinned task or validation sample, shell and MCP disabled.
 //! The batch owns the policy, lease, estimate and commit. Nothing in the
 //! model's answer selects a task, writes an operation or authorizes a tool.
 use super::*;

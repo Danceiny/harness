@@ -257,6 +257,9 @@ pub(crate) fn idle() {
     if cfg!(test) || !enabled() || !read().is_ok_and(|l| !l.paused) {
         return;
     }
+    if let Ok(l) = read() {
+        let _ = jobs::restart(&l);
+    }
     let Ok(binary) = std::env::current_exe() else {
         return;
     };

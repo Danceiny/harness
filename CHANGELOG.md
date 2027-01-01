@@ -15,6 +15,52 @@ All notable changes to this project are recorded here. The format follows
   where the task began. The task stays where it was while its folder is there, in another repository, and in a checkout
   that lacks some of its commits, which are then named. When harness gives a worktree back, it names the open tasks
   that were checked there ([how](docs/concepts.md#task)).
+- **Cleaning up after the tests no longer hits a run that is still going, and nobody waits for it.** <!-- test gate-leaves-nothing-behind -->
+  `scripts/rust-test.sh` deletes what a killed run left behind, and asks `ps` whether that run is over. In a sandbox on a
+  Mac `ps` cannot start, and in another time zone or language it tells another start time: then a run that was still going
+  lost its directory, tests and all. Now `ps` has to find the run that asks as well, and a process of that number that runs
+  the script counts as that run. Where nobody can tell, or something that a test started still names the directory, it goes
+  after two days without anything new. The removal goes on in the background, the big files first. Before, the next run
+  waited for it, with its slot and its time limit running, and a run that was stopped had a few seconds for it: a busy Mac
+  whose security software looks at every file removes as few as eight in a second. What another user's run left stays, and
+  so does what does not say whose it is.
+- **Work that another session hands out no longer counts as something you said.** <!-- cli fix given-is-not-said -->
+  Where one session starts another in Claude's desktop app, and where Orca dispatches work, the instructions stand where a person types. `harness session distill` sent them to the model as your words, so a proposal could quote them as what you want, and `harness govern` counted them among your requests. Both now go by who began the turn and by how such instructions open. The sessions stay in `harness session list` under the same titles; one in which nobody but a program spoke is not read. Where a tool does not say who wrote a message, it still counts as yours ([what is sent](docs/sessions.md#what-they-are-worth-remembering)). Proposals from before keep their mark: read the quote before you keep one. In `harness govern`, sessions with such work come up for review once more: what you decided stays decided, and what was open waits for that review.
+- **What you type while Qoder is at work counts as yours.** <!-- cli fix typed-while-qoder-works -->
+  It was left out of digests and of the review of past requests. Sessions that hold such words come up for review once more.
+
+## [0.2.26] - 2027-01-01
+- Record desktop workbench action outcomes separately from CLI exits. <!-- cli feature desktop-observations -->
+- Track Orca panel and workbench interactions without passing work content. <!-- cli feature orca-observations -->
+- Distinguish plugin panel opens, refreshes and drafts. <!-- cli feature plugin-panel-observations -->
+- Count integration tool results separately by fixed action. <!-- cli feature plugin-mcp-observations -->
+- Measure qualified delivery without nudges and without decisions using matched denominators. <!-- cli feature autonomous-closure -->
+- Accept declared idea, delivery, trial, sale and feedback milestones without customer data. <!-- cli feature reported-milestones -->
+- Record measured human effort in four bands independently from decision counts. <!-- cli feature measured-attention -->
+- Separate observed seven-day rework and explicitly stable deliveries from missing follow-up. <!-- cli feature seven-day-observations -->
+- Report explicit helpfulness with an observed feedback denominator. <!-- cli feature feedback-observations -->
+- Keep statistics available during interactive consent and respect concurrent withdrawal. <!-- cli fix consent-writer-lock -->
+- Combine one-shot cache read, request outcome and command counters into one update. <!-- cli fix lookup-write-coalescing -->
+- Read organization settings from the private GitHub profile with legacy compatibility. <!-- cli feature private-org-settings -->
+
+## [0.2.25] - 2027-01-01
+- Submit one idempotent batch for the selected project or explicitly include all authorized projects. <!-- cli feature batch-project-scope -->
+- Run background governance when capacity remains after user work, or use scheduled and manual modes. <!-- cli feature spare-capacity -->
+- Bind permission to a named scribe and allow project overrides without granting model access on local scans. <!-- cli feature scribe-consent -->
+- Reserve daily usage before dispatch and enforce a separate ceiling for verification. <!-- cli feature governance-budget -->
+- Recover interrupted work without blindly resending calls whose outcome is unknown. <!-- cli feature governance-recovery -->
+- Record explicit reuse of a governance result separately from recall and display. <!-- cli feature governance-citation -->
+- Estimate net savings from cited, price-matched comparisons after governance costs. <!-- cli feature governance-estimates -->
+- Sample independently by project, output type and redacted source length. <!-- cli feature governance-strata -->
+- Compare requirements extracted from the original and the summary without executing the task. <!-- cli feature governance-replay -->
+- Exclude confirmed omissions from future recall and recheck ambiguous cases. <!-- cli feature governance-withdrawal -->
+- Generate a replacement for a withdrawn result and require verification before reuse. <!-- cli feature governance-repair -->
+- Show batch progress and completion counts after submission, including skipped and uncertain items. <!-- desktop feature batch-report -->
+- Compare an individual compact result with the matching source version. <!-- desktop feature batch-diff -->
+- Pause, resume, cancel or force-stop a selected batch without stopping other projects. <!-- desktop feature batch-control -->
+- Inspect usage, reuse and estimated savings over time. <!-- desktop feature governance-trends -->
+- Request a targeted quality check and inspect its verdict. <!-- desktop feature governance-recheck -->
+- Configure inherited scheduling policies and budget overrides in the workbench. <!-- desktop feature governance-settings -->
 
 ## [0.2.24] - 2027-01-01
 - Inspect individual registered operations, including update actions and hook events, without recording arguments. <!-- cli feature operation-counters -->
@@ -3432,7 +3478,8 @@ The first release: the engineer kernel.
   `AGENTS.md` reader; bridges to LoopX and OpenViking; coexistence with Orca and CC Switch; a Key channel.
 - **One-command install** and uninstall (`install.sh`), and `harness doctor`.
 
-[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.24...HEAD
+[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.25...HEAD
+[0.2.25]: https://github.com/Danceiny/harness/compare/v0.2.24...v0.2.25
 [0.2.24]: https://github.com/Danceiny/harness/compare/v0.2.23...v0.2.24
 [0.2.23]: https://github.com/Danceiny/harness/compare/v0.2.22...v0.2.23
 [0.2.22]: https://github.com/Danceiny/harness/compare/v0.2.21...v0.2.22

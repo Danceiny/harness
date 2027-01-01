@@ -655,6 +655,11 @@ fn specs() -> &'static Vec<CmdSpec> {
         entry(&mut all, "telemetry organizations", "List local organization settings without contacting GitHub.", false, vec![], vec![]);
         entry(&mut all, "telemetry disconnect", "Stop all voluntary organization uploads on this machine.", false, vec![], vec![]);
         entry(&mut all, "telemetry check", "Verify the current team route without sending statistics.", false, vec![], vec![]);
+        entry(&mut all, "telemetry surface", "Count one workbench or panel outcome under the current telemetry policy.", false, vec![
+            opt("action", "Fixed surface action."),
+            opt("result", "success or failure."),
+        ], vec![]);
+        entry(&mut all, "telemetry outcome", "Record one explicit aggregate milestone or measured human effort band.", false, vec![opt("kind", "Fixed milestone or effort band. See telemetry documentation.")], vec![]);
         entry(&mut all, "telemetry status", "Show current policy and mode.", false, vec![], vec![]);
         entry(&mut all, "telemetry preview", "Inspect local counters and the pending batch.", false, vec![], vec![]);
         entry(&mut all, "telemetry local", "Keep local statistics only.", false, vec![], vec![]);
@@ -4062,33 +4067,38 @@ fn leaf_command(spec: &CmdSpec) -> Command {
 
 fn tree() -> &'static Command {
     static TREE: OnceLock<Command> = OnceLock::new();
-    TREE.get_or_init(|| {
-        let mut root = Command::new("harness")
-            .version(crate::VERSION)
-            .about("An engineer that finishes the job.")
-            .after_help("Run `harness` with no arguments for the list of commands.")
-            .color(ColorChoice::Never)
-            .no_binary_name(true)
-            // no_binary_name leaves the display name unset; the usage lines say `harness …` again.
-            .bin_name("harness");
-        for spec in specs().iter().filter(|spec| !spec.path.contains(' ')) {
-            let mut command = leaf_command(spec);
-            if spec.group {
-                // `<COMMAND>` in the usage line, and `harness task` alone a usage error.
-                command = command.subcommand_required(true);
-            }
-            // `harness playbook <name>` is a command of its own beside its actions.
-            let prefix = format!("{} ", spec.path);
-            for child in specs()
-                .iter()
-                .filter(|child| child.path.starts_with(&prefix))
-            {
-                command = command.subcommand(leaf_command(child));
-            }
-            root = root.subcommand(command);
+    TREE.get_or_init(|| build_tree(None))
+}
+
+fn build_tree(branch: Option<&str>) -> Command {
+    let mut root = Command::new("harness")
+        .version(crate::VERSION)
+        .about("An engineer that finishes the job.")
+        .after_help("Run `harness` with no arguments for the list of commands.")
+        .color(ColorChoice::Never)
+        .no_binary_name(true)
+        // no_binary_name leaves the display name unset; the usage lines say `harness …` again.
+        .bin_name("harness");
+    for spec in specs()
+        .iter()
+        .filter(|spec| !spec.path.contains(' ') && branch.is_none_or(|name| name == spec.path))
+    {
+        let mut command = leaf_command(spec);
+        if spec.group {
+            // `<COMMAND>` in the usage line, and `harness task` alone a usage error.
+            command = command.subcommand_required(true);
         }
-        root
-    })
+        // `harness playbook <name>` is a command of its own beside its actions.
+        let prefix = format!("{} ", spec.path);
+        for child in specs()
+            .iter()
+            .filter(|child| child.path.starts_with(&prefix))
+        {
+            command = command.subcommand(leaf_command(child));
+        }
+        root = root.subcommand(command);
+    }
+    root
 }
 
 /// The command line as a reader sees it: one line per command — its path, a tab, the options it
@@ -4179,8 +4189,16 @@ pub fn parse_full(argv: &[String]) -> Parsed {
         }
         argv.remove(0);
     }
-    let command = tree().clone();
-    let matches = match command.try_get_matches_from(argv) {
+    // A known branch needs no sibling commands for successful parsing.
+    // Preserve the complete grammar for help, diagnostics and typo suggestions.
+    let parsed = if argv.first().is_some_and(|arg| arg == "testbed") {
+        build_tree(Some("testbed"))
+            .try_get_matches_from(&argv)
+            .or_else(|_| tree().clone().try_get_matches_from(argv))
+    } else {
+        tree().clone().try_get_matches_from(argv)
+    };
+    let matches = match parsed {
         Ok(matches) => matches,
         Err(error) => {
             return match error.kind() {
@@ -5339,6 +5357,23 @@ mod tests {
                     );
                 }
             }
+        }
+    }
+
+    #[test]
+    fn testbed_branch_keeps_the_complete_command_grammar() {
+        let branch = build_tree(Some("testbed"));
+        assert_eq!(branch.get_subcommands().count(), 1);
+        for spec in specs().iter().filter(|s| s.path.starts_with("testbed ")) {
+            let mut args: Vec<_> = spec.path.split(' ').collect();
+            args.push("--help");
+            let help = |tree: Command| {
+                tree.try_get_matches_from(&args)
+                    .unwrap_err()
+                    .render()
+                    .to_string()
+            };
+            assert_eq!(help(branch.clone()), help(tree().clone()));
         }
     }
 

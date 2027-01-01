@@ -155,7 +155,7 @@ test('upgrade invalidates early drafts while keeping approved snapshots immutabl
 });
 
 test('operation and outcome families never accept diagnostic dimensions', () => {
-    for (const feature of ['mission', 'quality', 'op_archive_check']) {
+    for (const feature of ['mission', 'quality', 'op_archive_check', 'ui_desktop_section']) {
         const rows = [{ ...row, feature }];
         assert.ok(groups({ ...sample, rows }));
         assert.equal(groups({ ...sample, rows: [{ ...rows[0], dimension:'os', value:'linux' }] }), null);

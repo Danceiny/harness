@@ -2,8 +2,9 @@
 
 [简体中文](architecture.zh-CN.md)
 
-harness is a command-line program and a set of plain files. There is no database, and no daemon or network
-service unless the human starts one: `harness peer serve` ([your own machines](concepts.md#your-own-machines), [team network](team-network.md)). An installed release looks for a newer one while it is used, in a process that ends when it has
+harness is a command-line program and a set of plain files. The default CLI requires no database or daemon.
+Opting into [conditional testbed reads](testbed-ownership.md) can start a short-lived local cache.
+A human can start a network service with `harness peer serve` ([your own machines](concepts.md#your-own-machines), [team network](team-network.md)). An installed release looks for a newer one while it is used, in a process that ends when it has
 (→ [updates](updates.md)). This page explains how the parts fit and why they are built this way.
 
 See [global scheduling](global-scheduler.md) for the optional cross-project execution loop.

@@ -215,8 +215,11 @@ mod tests {
     use super::*;
     use crate::team::seal::Keys;
     use crate::team::tests::{member, scratch, summary_of};
+    use crate::testutil::Env;
 
-    fn team(n: usize) -> (PathBuf, State, Roster) {
+    /// With the environment held: another test may pin the clock that these read twice.
+    fn team(n: usize) -> (Env, PathBuf, State, Roster) {
+        let env = Env::none();
         let home = scratch(&format!("progress-{}", util::random_hex(6).unwrap()));
         let keys = Keys::new().unwrap();
         let state = State {
@@ -240,12 +243,12 @@ mod tests {
             exchange: String::new(),
         };
         take_roster(&home, &state, &roster.signed(&state.keys).unwrap()).unwrap();
-        (home, state, roster)
+        (env, home, state, roster)
     }
 
     #[test]
     fn wire_boundary_is_measured_after_json_escaping() {
-        let (home, state, roster) = team(1);
+        let (_env, home, state, roster) = team(1);
         let mut e = Envelope::new("test", "owner", "person1", "summary", Value::Null).unwrap();
         e.order = u64::MAX;
         let budget = limit_of("summary") - (size(&e).unwrap() - 4);
@@ -280,7 +283,7 @@ mod tests {
 
     #[test]
     fn only_failed_recipient_retries_with_current_data() {
-        let (home, state, _) = team(10);
+        let (_env, home, state, _) = team(10);
         let mut v = summary_of("owner");
         v["items"] = json!([{"id":"now-done"}]);
         let mut attempts = 0;
@@ -320,7 +323,7 @@ mod tests {
 
     #[test]
     fn retry_checks_identity_and_does_not_starve_the_next_round() {
-        let (home, state, roster) = team(2);
+        let (_env, home, state, roster) = team(2);
         let mut r = Retry {
             total: 2,
             started: now(),
@@ -350,7 +353,7 @@ mod tests {
 
     #[test]
     fn failures_do_not_advance_success_or_survive_stop() {
-        let (home, state, _) = team(1);
+        let (_env, home, state, _) = team(1);
         save(&file(&home, "published.json"), &1i64).unwrap();
         for first in [true, false] {
             assert!(

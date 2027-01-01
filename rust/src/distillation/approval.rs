@@ -1,5 +1,7 @@
 //! Local, advisory only. Rebuild from retained answers so withdrawal and
 //! retention take effect without a second copy of the authorization ledger.
+pub(crate) mod preflight;
+pub(crate) mod shadow;
 use super::evaluation::Rule;
 use crate::{auth, interrogate, levels::Layer, paths::Project, tasks, util};
 use serde::Serialize;
@@ -298,6 +300,7 @@ fn replay(rows: &[Value], now: util::Moment) -> Value {
         "cold_start":cold,"adaptive":adaptive,
         "holdout":{"start":cutoff.map(util::iso),"total":tested,"denied":validation_denied,"adaptive":frozen},
         "routing_estimate":routing(rows,now),
+        "preflight_estimate":preflight::estimate(rows,now),
         "full_history_perfect":!data.is_empty() && adaptive.correct==data.len(),
         "target_met": validation_denied>0 && validation_denied<tested && frozen.correct==tested && adaptive.wrong==0 && adaptive.abstained==0,
         "holdout_perfect_with_both_classes":validation_denied>0 && validation_denied<tested && frozen.correct==tested,
@@ -311,6 +314,9 @@ fn observed(rows: &[Value], events: &[Value], now: util::Moment) -> Value {
     let index: BTreeMap<_, _> = rows.iter().map(|r| (field(r, "id"), r)).collect();
     let mut first_wait = BTreeMap::new();
     for e in events {
+        if e["kind"] == "auth.request" {
+            continue;
+        }
         let id = field(e, "request");
         let Some(row) = index.get(id) else { continue };
         let (Ok(opened), Ok(at), Some(span)) = (
@@ -358,8 +364,10 @@ pub(crate) fn report(project: &Project, everywhere: bool) -> util::Result<Value>
     let rows = auth::requests((!everywhere).then_some(project), &[])?;
     let now = util::now();
     let mut result = replay(&rows, now);
-    let events = crate::journal::tail(usize::MAX, &["auth.prompt_deferred"], "");
+    let events = crate::journal::tail(usize::MAX, &["auth.prompt_deferred", "auth.request"], "");
+    result["shadow"] = shadow::report(&rows, &events, now);
     result["observed_routing"] = observed(&rows, &events, now);
+    result["observed_preflight"] = preflight::observations(project, everywhere, &rows, now);
     Ok(result)
 }
 
@@ -423,16 +431,18 @@ pub(crate) fn advice(
     }
 }
 
+fn may_wait(request: &Value) -> bool {
+    request["state"] == auth::PENDING
+        && !auth::red(request)
+        && request.get("freeze").is_none()
+        && auth::remote_of(request).is_empty()
+        && request["origin"] != "native"
+}
+
 // Preserve the original channel on first contact, after a refusal, on a
 // missed latest delivery, or when there is no time left to wait.
 fn grace(rows: &[Value], request: &Value, now: util::Moment) -> Option<i64> {
-    if request["notified"] != true
-        || request["state"] != auth::PENDING
-        || auth::red(request)
-        || request.get("freeze").is_some()
-        || !auth::remote_of(request).is_empty()
-        || request["origin"] == "native"
-    {
+    if request["notified"] != true || !may_wait(request) {
         return None;
     }
     let start = util::parse_iso(field(request, "created")).ok()?;
@@ -478,8 +488,11 @@ fn grace(rows: &[Value], request: &Value, now: util::Moment) -> Option<i64> {
             continue;
         }
         let via = field(first(row), "via");
-        let outcome = (label(row) == Some(true) && via.starts_with("channel:"))
-            .then_some((via, (answered - opened).num_seconds()));
+        // A Codex form is opened by the agent. Its reply is not evidence
+        // that the notification alone could have reached the human.
+        let outcome =
+            (label(row) == Some(true) && via.starts_with("channel:") && via != "channel:codex")
+                .then_some((via, (answered - opened).num_seconds()));
         // A single answer may cover several checkouts. Keep a tied negative.
         outcomes
             .entry(answered)
@@ -505,23 +518,99 @@ fn grace(rows: &[Value], request: &Value, now: util::Moment) -> Option<i64> {
     (remaining > 0).then_some(remaining)
 }
 
+// Sending a form instruction does not prove a person saw it. Serialize the
+// first suggestion with receipt writes, and let normal guidance recover if
+// its presenter disappeared. Neither a retry nor a new session buys more time.
+fn repeat_offer(project: &Project, request: &Value, budget: i64) -> Option<String> {
+    if !matches!(
+        field(request, "origin"),
+        "declared" | "tripwire" | "contract"
+    ) || crate::hooks::chat_unavailable().is_some()
+    {
+        return None;
+    }
+    let id = field(request, "id");
+    let path = crate::paths::auth_state();
+    let guard = util::locked(&path, util::LOCK_TIMEOUT).ok()?;
+    let current = auth::get_request(id).ok()?;
+    if [
+        "id",
+        "state",
+        "project",
+        "checkout",
+        "task",
+        "scenario",
+        "scope",
+        "origin",
+        "created",
+        "fingerprint",
+        "level",
+        "freeze",
+        "remote",
+    ]
+    .iter()
+    .any(|&key| current.get(key) != request.get(key))
+    {
+        return Some(format!("The request changed. Check `harness auth show {id}`. Do not prompt or proceed on this stale result."));
+    }
+    let now = util::now();
+    let opened = util::parse_iso(field(&current, "created")).ok()?;
+    if now < opened {
+        return None;
+    }
+    // Keep the complete displayed snapshot intact. This private cache is
+    // written only under the auth lock and contains no request text or IDs.
+    let cache = crate::paths::home().join("approval-forms.json");
+    let mut offers = util::read_json_or(&cache, json!({})).ok()?;
+    let map = offers.as_object_mut()?;
+    let key = util::digest(&format!("{id}|{opened}"), 64);
+    let Some(at) = map.get(&key) else {
+        map.retain(|_, v| {
+            v.as_i64()
+                .is_some_and(|t| t <= now.timestamp() && t > now.timestamp() - 90)
+        });
+        if map.len() < 256 {
+            map.insert(key, json!(now.timestamp()));
+            util::write_json(&cache, &offers, util::PRIVATE_MODE).ok()?;
+        }
+        return None;
+    };
+    let first = util::Moment::from_timestamp(at.as_i64()?, 0)?;
+    let seconds = (90 - (now - first).num_seconds()).min(budget);
+    if first < opened || first > now || seconds <= 0 {
+        return None;
+    }
+    drop(guard);
+    crate::journal::log(
+        "auth.form_repeat",
+        Some(project),
+        vec![("request", json!(id)), ("wait_seconds", json!(seconds))],
+    );
+    Some(format!("A form was already suggested. Do not prompt again. Continue independent work. Check `harness auth wait {id} --timeout {seconds}s`. Respect cancellation. Never proceed without approval."))
+}
+
 pub(crate) fn quiet_wait(project: &Project, request: &Value) -> Option<String> {
-    if request["notified"] != true
+    static ID: std::sync::LazyLock<regex::Regex> =
+        std::sync::LazyLock::new(|| regex::Regex::new(r"^R-[0-9]{8}-[0-9a-f]{6}$").unwrap());
+    if !ID.is_match(field(request, "id"))
+        || !may_wait(request)
         || request["project"] != auth::project_key(Some(project))
         || high_bar(project, field(request, "task"))
         || !super::permits_local_recall(project)
     {
         return None;
     }
-    let rows = auth::requests(Some(project), &[]).ok()?;
-    let remaining = grace(&rows, request, util::now())?.min(
-        crate::waits::left(Some(project), request)
-            .ok()?
-            .num_seconds(),
-    );
-    if remaining <= 0 {
+    let budget = crate::waits::left(Some(project), request)
+        .ok()?
+        .num_seconds();
+    if budget <= 0 {
         return None;
     }
+    let rows = auth::requests(Some(project), &[]).ok()?;
+    let Some(remaining) = grace(&rows, request, util::now()) else {
+        return repeat_offer(project, request, budget);
+    };
+    let remaining = remaining.min(budget);
     let id = field(request, "id");
     // Count a deferred instruction, never a saved human interruption. The
     // request ID lets retro deduplicate retries and join the eventual reply.
@@ -577,6 +666,18 @@ mod tests {
         assert_eq!(grace(&past, &r, now), None);
     }
     #[test]
+    fn a_codex_form_does_not_predict_an_external_notification_reply() {
+        let mut r = question(120);
+        r["state"] = json!("pending");
+        let now = util::parse_iso(field(&r, "created")).unwrap();
+        let mut past = [question(0), question(60)];
+        for row in &mut past {
+            row["via"] = json!("channel:codex");
+        }
+        assert_eq!(grace(&past, &r, now), None);
+    }
+
+    #[test]
     fn channel_recovers_after_one_miss_but_not_after_a_refusal() {
         let mut r = question(240);
         r["state"] = json!("pending");
@@ -592,6 +693,77 @@ mod tests {
         assert_eq!(grace(&past, &r, now), None);
         past[1]["origin"] = json!("tripwire");
         assert_eq!(grace(&past, &r, now), None);
+    }
+
+    #[test]
+    fn a_retry_checks_the_receipt_without_renewing_the_first_offer() {
+        use crate::{config, paths, testutil::Home};
+        let mut home = Home::new("approval-offer-");
+        home.set_more("HARNESS_DISTILL", "on");
+        home.set_more("HARNESS_NOW", "2026-12-01T12:00:00Z");
+        config::forget();
+        let project = Project::new(home.dir.path().join("repo"));
+        std::fs::create_dir_all(project.dir()).unwrap();
+        std::fs::write(
+            project.config_path(),
+            config::project_toml("demo", "Demo", "true", "", ""),
+        )
+        .unwrap();
+        let id = "R-20261201-abcdef";
+        let r = json!({"id":id, "project":auth::project_key(Some(&project)), "scenario":"shared-change",
+            "scope":"docs", "origin":"tripwire", "created":util::iso(util::now()), "state":"pending", "notified":false});
+        let save = |row: &Value| {
+            util::write_json(
+                &paths::auth_state(),
+                &json!({"requests":{id:row}}),
+                util::PRIVATE_MODE,
+            )
+            .unwrap();
+        };
+        for (key, value) in [
+            ("level", json!("red")),
+            ("origin", json!("native")),
+            ("remote", json!("host")),
+            ("freeze", json!({})),
+            ("task", json!("T-unknown")),
+            ("state", json!("needs-plan")),
+        ] {
+            let mut changed = r.clone();
+            changed[key] = value;
+            save(&changed);
+            assert!(quiet_wait(&project, &changed).is_none());
+            assert_eq!(auth::get_request(id).unwrap(), changed);
+        }
+        save(&r);
+        home.set_more("HARNESS_DISTILL", "off");
+        assert!(quiet_wait(&project, &r).is_none());
+        assert_eq!(auth::get_request(id).unwrap(), r);
+        home.set_more("HARNESS_DISTILL", "on");
+        assert!(quiet_wait(&project, &r).is_none());
+        let repeat = quiet_wait(&project, &r).unwrap();
+        assert!(
+            repeat.contains("auth wait R-20261201-abcdef --timeout 90s"),
+            "{repeat}"
+        );
+        assert!(!repeat.contains("approve ") && !repeat.contains("present_request"));
+        home.set_more("HARNESS_NOW", "2026-12-01T12:01:29Z");
+        assert!(quiet_wait(&project, &r).unwrap().contains("--timeout 1s"));
+        home.set_more("HARNESS_NOW", "2026-12-01T12:01:30Z");
+        assert!(quiet_wait(&project, &r).is_none());
+        let mut saved = auth::get_request(id).unwrap();
+        let cache = std::fs::read_to_string(paths::home().join("approval-forms.json")).unwrap();
+        assert!(!cache.contains(id));
+        assert_eq!(saved, r);
+        for state in ["approved", "denied", "used", "withdrawn"] {
+            saved["state"] = json!(state);
+            save(&saved);
+            let stale = quiet_wait(&project, &r).unwrap();
+            assert!(
+                stale.contains("auth show") && !stale.contains("approve "),
+                "{stale}"
+            );
+            assert_eq!(auth::get_request(id).unwrap(), saved);
+        }
     }
 
     #[test]

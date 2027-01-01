@@ -1569,6 +1569,9 @@ pub fn review(project: &Project, task: &str, session: &str) -> Result<Terms> {
         return Ok(Value::Object(verdict));
     }
     put(&mut verdict, "state", Value::String("pending".into()));
+    if let Some(through) = crate::auth::shared_notice(project, &request) {
+        put(&mut verdict, "told_with", Value::String(through.into()));
+    }
     put(
         &mut verdict,
         "changes",
@@ -1632,6 +1635,14 @@ pub fn describe(verdict: &Value) -> String {
             verdict.get("problem").and_then(Value::as_str).unwrap_or("")
         );
     }
+    if state == "pending" {
+        if let Some(through) = verdict["told_with"].as_str() {
+            return format!(
+                "{}. The accepted contract remains in force. Revert the change or wait ({changes})",
+                shared_wait(request, through)
+            );
+        }
+    }
     if state == "pending" && changes == UNIDENTIFIED {
         return format!(
             "{} and the human has not accepted the file: request {} — make `layerfs workspace list` \
@@ -1663,6 +1674,13 @@ pub fn describe(verdict: &Value) -> String {
         );
     }
     String::new()
+}
+
+pub(crate) fn shared_wait(request: &str, through: &str) -> String {
+    format!(
+        "Do not ask again. The same contract change was sent for review ({through}). \
+         Check this checkout's own receipt ({request}) before retrying"
+    )
 }
 
 #[cfg(test)]
@@ -3690,7 +3708,9 @@ mod tests {
             "cat > /dev/null".to_string(),
             format!("[ ! -e '{}' ] || exit 1", down.display()),
             "case \"$HARNESS_EVENT_TITLE\" in".to_string(),
-            format!("No*) echo \"$HARNESS_EVENT_TITLE\" >> '{to}' ;;"),
+            format!(
+                "No*) [ \"$HARNESS_EVENT_TITLE\" = \"No longer needed: $HARNESS_EVENT_REQUEST\" ] || exit 1; echo \"$HARNESS_EVENT_TITLE\" >> '{to}' ;;"
+            ),
             format!(
                 "*) echo \"${{HARNESS_EVENT_TITLE%%:*}}: $HARNESS_EVENT_REQUEST\" >> '{to}' ;;"
             ),
@@ -3707,6 +3727,78 @@ mod tests {
                 .map(str::to_string)
                 .collect()
         }
+    }
+
+    #[test]
+    fn a_sibling_waits_for_the_live_notice_without_prompting_a_second_time() {
+        let mut home = Home::new("contract-notice-");
+        let messages = messages(&home);
+        let (_dir, roots) = place_with(&mut home, "contract-notice-", &["second", "other"]);
+        let first = wants(&roots[0], "true");
+        let second = wants(&roots[1], "true");
+        let again = wants(&roots[1], "true");
+        assert_ne!(request_of(&first), request_of(&second));
+        assert_eq!(messages().len(), 1);
+        assert!(describe(&first).contains("present_request"));
+        for verdict in [&second, &again] {
+            let hint = describe(verdict);
+            assert!(hint.contains("Do not ask again"), "{hint}");
+            assert!(hint.contains(&request_of(&first)) && hint.contains(&request_of(&second)));
+            assert!(!hint.contains("present_request") && !hint.contains("approve "));
+        }
+        assert_eq!(gate_of(&roots[1]), "test -f app.txt");
+        assert!(describe(&wants(&roots[2], "echo different")).contains("present_request"));
+        assert_eq!(messages().len(), 2);
+
+        // A stale pointer survives a failed delivery. It must not silence the fallback.
+        auth::withdraw(&request_of(&first), "reverted in the first checkout").unwrap();
+        fs::write(home.engineer().join("down"), "").unwrap();
+        let retry = wants(&roots[1], "true");
+        assert_eq!(request_of(&retry), request_of(&second));
+        assert!(describe(&retry).contains("present_request"));
+        assert_eq!(messages().len(), 2);
+        assert_eq!(state_of(&retry), "pending");
+        assert_eq!(gate_of(&roots[1]), "test -f app.txt");
+    }
+
+    #[test]
+    fn a_reverted_carrier_cannot_silence_a_sibling_with_the_old_terms() {
+        let mut home = Home::new("contract-reverted-");
+        let _messages = messages(&home);
+        let (_dir, roots) = place_with(&mut home, "contract-reverted-", &["second"]);
+        let first = wants(&roots[0], "true");
+        assert!(describe(&wants(&roots[1], "true")).contains("Do not ask again"));
+        set_verify(&roots[0], "test -f app.txt");
+        // There was no review of the first checkout after the edit.
+        assert_eq!(
+            auth::get_request(&request_of(&first)).unwrap()["state"],
+            "pending"
+        );
+        assert!(describe(&wants(&roots[1], "true")).contains("present_request"));
+        assert_eq!(gate_of(&roots[1]), "test -f app.txt");
+    }
+
+    #[test]
+    fn the_last_withdrawal_closes_the_replacement_even_without_a_refresh() {
+        let mut home = Home::new("contract-replacement-");
+        let messages = messages(&home);
+        let (_dir, roots) = place_with(&mut home, "contract-replacement-", &["second", "third"]);
+        let ids: Vec<_> = roots
+            .iter()
+            .map(|root| request_of(&wants(root, "true")))
+            .collect();
+        auth::withdraw(&ids[0], "first reverted").unwrap();
+        assert!(describe(&wants(&roots[1], "true")).contains("present_request"));
+        auth::withdraw(&ids[1], "second reverted").unwrap();
+        auth::withdraw(&ids[2], "third reverted without a refresh").unwrap();
+        assert_eq!(
+            messages(),
+            [
+                format!("Approval needed: {}", ids[0]),
+                format!("Approval needed: {}", ids[1]),
+                format!("No longer needed: {}", ids[1]),
+            ]
+        );
     }
 
     #[test]

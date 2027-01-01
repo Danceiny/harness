@@ -218,10 +218,10 @@ fn client(dir: &Path, req: &Value) -> Result<Value, String> {
         &client.transport,
         payload.into_bytes(),
         // Publishing and review run outside the interactive lookup budget.
-        Duration::from_secs(match request["op"].as_str() {
+        util::patience(Duration::from_secs(match request["op"].as_str() {
             Some("team.submit" | "team.review") => 10,
             _ => 2,
-        }),
+        })),
     )
 }
 
@@ -485,7 +485,7 @@ mod tests {
         };
         script(
             r#"test -z "$HARNESS_TEAM_PRINCIPAL" || exit 2
-# Copy the entire JSON stream without starting another process in the lookup budget.
+sleep 3 # longer than a lookup waits: how fast this machine starts a program is not the point
 while IFS= read -r line || test -n "$line"; do
     printf '%s\n' "$line"
 done >sent

@@ -28,6 +28,10 @@ impl Home {
     }
 
     fn run(&self, program: &str, args: &[&str]) -> Vec<u8> {
+        self.run_at(program, args, "2027-01-02T00:00:00Z", 0)
+    }
+
+    fn run_at(&self, program: &str, args: &[&str], at: &str, code: i32) -> Vec<u8> {
         let out = Command::new(program)
             .args(args)
             .current_dir(self.0.join("user/repo"))
@@ -36,16 +40,124 @@ impl Home {
             .env("PATH", std::env::var_os("PATH").unwrap())
             .env("HOME", self.0.join("user"))
             .env("HARNESS_HOME", self.0.join("home"))
-            .env("HARNESS_NOW", "2027-01-02T00:00:00Z")
+            .env("HARNESS_NOW", at)
+            .env("HARNESS_UPDATE", "off")
             .env("HARNESS_DISTILL", "on")
             .env("GIT_CONFIG_GLOBAL", "/dev/null")
             .env("GIT_CONFIG_NOSYSTEM", "1")
             .output()
             .unwrap();
-        assert!(out.status.success(), "{args:?}: {out:?}");
+        assert_eq!(out.status.code(), Some(code), "{args:?}: {out:?}");
         assert!(!String::from_utf8_lossy(&out.stderr).contains("private-fixture"));
         out.stdout
     }
+}
+
+#[test]
+fn approval_shadow_learns_without_changing_authorization() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let home = Home::new();
+    let bin = env!("CARGO_BIN_EXE_harness");
+    let engineer = home.0.join("home/engineers/default");
+    let project = format!("demo@{}", harness::paths::place(&home.0.join("user/repo")));
+    let mut ledger = json!({"requests": {}, "grants": [], "streaks": {}, "agents": []});
+    for i in 0..10 {
+        let id = format!("R-20270101-{i:06x}");
+        // The withdrawal exactly 30 seconds after filing is outside the window.
+        let second = if i % 3 == 0 { 30 } else { 10 };
+        ledger["requests"][&id] = json!({
+            "id": id, "project": project, "scenario": "shared-change", "level": "scenario",
+            "scope": format!("protected-push:demo-{i}"), "what":"private-fixture",
+            "origin":"declared", "command":format!("git push origin branch-{i}"),
+            "created":format!("2027-01-01T23:{i:02}:00Z"),
+            "decided":format!("2027-01-01T23:{i:02}:{second:02}Z"),
+            "state":"withdrawn", "via":"asker"
+        });
+    }
+    let file = engineer.join("auth.json");
+    let original = serde_json::to_vec(&ledger).unwrap();
+    fs::write(&file, &original).unwrap();
+    home.run(bin, &["distill", "--tick"]);
+    assert_eq!(fs::read(&file).unwrap(), original);
+    let snapshot = fs::read_dir(engineer.join("distillation/local"))
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path()
+        .join("approval.box");
+    assert_eq!(
+        fs::metadata(&snapshot).unwrap().permissions().mode() & 0o077,
+        0
+    );
+    let request = |branch: &str| {
+        let out = home.run_at(
+            bin,
+            &[
+                "auth",
+                "request",
+                "shared-change",
+                "--scope",
+                &format!("protected-push:{branch}"),
+                "--what",
+                "push fixture",
+                "--command",
+                &format!("git push origin {branch}"),
+            ],
+            "2027-01-02T00:00:01Z",
+            3,
+        );
+        let text = String::from_utf8(out).unwrap();
+        assert!(
+            text.contains("Waiting for the human") && !text.contains("shadow"),
+            "{text}"
+        );
+        text
+    };
+    let events = || {
+        harness::journal::all_in(&engineer)
+            .into_iter()
+            .filter(|e| e["kind"] == "auth.request")
+            .collect::<Vec<_>>()
+    };
+    let prompt = request("new");
+    let retry = request("new");
+    let logged = events();
+    assert_eq!(logged.len(), 1);
+    let id = logged[0]["request"].as_str().unwrap();
+    assert!(prompt.contains(id) && retry.contains(id));
+    let prediction = &logged[0]["approval_shadow"];
+    assert_eq!(prediction["version"], 1);
+    assert!(prediction["score_bp"].as_u64().unwrap() <= 10_000);
+    assert_eq!(prediction["action"], "check_first");
+    let actual: Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+    assert_eq!(actual["requests"][id]["state"], "pending");
+    assert!(actual["requests"][id].get("approval_shadow").is_none());
+    assert_eq!(actual["grants"], json!([]));
+
+    let replay = home.run_at(bin, &["auth", "replay"], "2027-01-02T00:00:02Z", 0);
+    assert!(!String::from_utf8_lossy(&replay).contains("private-fixture"));
+    let report: Value = serde_json::from_slice(&replay).unwrap();
+    let shadow = &report["shadow"];
+    assert_eq!(shadow["rolling"]["total"], 10);
+    assert_eq!(shadow["rolling"]["scored"], 6);
+    assert_eq!(shadow["rolling"]["positives"], 6);
+    assert_eq!(shadow["frozen"]["total"], 2);
+    assert_eq!(shadow["observed"]["scored"], 1);
+    assert!(report["interruptions_saved"].is_null());
+
+    let intact = fs::read(&snapshot).unwrap();
+    fs::write(&snapshot, "broken").unwrap();
+    request("damaged");
+    fs::write(&snapshot, intact).unwrap();
+    home.run(bin, &["distill", "--off"]);
+    request("paused");
+    let logged = events();
+    assert_eq!(logged.len(), 3);
+    assert_eq!(logged[1]["approval_shadow"]["action"], "unknown");
+    assert!(logged[1]["approval_shadow"]["score_bp"].is_null());
+    assert!(logged[2].get("approval_shadow").is_none());
 }
 
 #[test]

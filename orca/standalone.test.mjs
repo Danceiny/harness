@@ -87,6 +87,14 @@ async function run() {
   let stop=registerPanel(orca)
   try {
     assert.deepEqual((await call('board')).board.open,[])
+    // A real isolated plugin distribution, worker, CLI and local store.
+    const {execFileSync}=await import('node:child_process')
+    const stats=(...args)=>execFileSync(join(process.env.HOME,'.local/share/harness/orca/bin/harness'),
+      ['telemetry',...args],{cwd:'/',encoding:'utf8'})
+    stats('local')
+    await call('surface',{root:'',action:'section',result:'success'})
+    assert.equal(JSON.parse(stats('preview')).local['ui_orca_section/success'],1)
+    stats('purge')
     assert.equal((await team({action:'snapshot'})).joined,false)
     stop()
     // Same disposable test account as rust/tests/desktop_team.rs. No approval is submitted.
@@ -118,7 +126,6 @@ async function run() {
     assert.equal((await govern('overview')).enabled,false)
     await govern('enable',{confirmed:true})
     await call('board')
-    const {execFileSync}=await import('node:child_process')
     const {HOME,HARNESS_HOME,HARNESS_UPDATE,PATH}=process.env
     const cli=join(HOME,'.local/share/harness/orca/bin/harness')
     const review = (action,input)=>JSON.parse(execFileSync(cli,['govern',action,'--request','-','--json'],

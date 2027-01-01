@@ -2,7 +2,7 @@
 
 [English](architecture.md)
 
-harness 是一个命令行程序和一组普通文件。没有数据库；除非人类自己启动 `harness peer serve`（[你自己的几台机器](concepts.zh-CN.md#你自己的几台机器)、[团队网络](team-network.zh-CN.md)），也没有常驻服务和网络服务。安装好的发布版在使用期间会查找新版本，用的是一个查完就结束的进程（→ [自动升级](updates.zh-CN.md)）。本页解释各部分如何衔接，以及为什么这样构建。
+harness 是一个命令行程序和一组普通文件。默认不依赖数据库或常驻进程。主动启用 [Testbed 条件读取](testbed-ownership.zh-CN.md)后，程序可以按需启动短时本地缓存。用户可通过 `harness peer serve`（[你自己的几台机器](concepts.zh-CN.md#你自己的几台机器)、[团队网络](team-network.zh-CN.md)）启动网络服务。安装好的发布版在使用期间会查找新版本，用的是一个查完就结束的进程（→ [自动升级](updates.zh-CN.md)）。本页解释各部分如何衔接，以及为什么这样构建。
 
 可选的跨项目执行循环见[全局调度](global-scheduler.zh-CN.md)。
 

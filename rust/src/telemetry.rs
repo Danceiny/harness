@@ -21,6 +21,7 @@ const OFFICIAL: Option<&str> = None; // Pin a verified deployment in a reviewed 
 #[serde(default)]
 struct State {
     extended_consent: bool,
+    surface_consent: bool,
     mode: String,
     organization_url: Option<String>,
     generation: String,
@@ -226,6 +227,7 @@ pub fn manage(cmd: &str) -> util::Result<i32> {
         "telemetry status" | "telemetry preview" => {
             let mut data = json!({"mode":mode,"organization":organization(&p),"destination":destination(&p,&s),"sending":active(&p,&s),"pending":s.pending.len(),"policy_expires_at":p.expires_at,"last_ack_at":s.last_ack,"retry_at":s.retry,"aggregate_only":p.aggregate_only,"sample_basis_points":if s.expires < now()/86400 {p.initial_rate} else {s.rate}});
             data["extended_sharing"] = json!(active(&p, &s) && (p.mandatory || s.extended_consent));
+            data["surface_sharing"] = json!(active(&p, &s) && (p.mandatory || s.surface_consent));
             if cmd.ends_with("preview") {
                 data["local"] = json!(s.totals);
                 data["queued"] = json!(s.pending);
@@ -262,7 +264,7 @@ pub fn manage(cmd: &str) -> util::Result<i32> {
 
             let org = organization(&p);
             let target = endpoint(&p);
-            eprintln!("Optional statistics: command and operation counts, task outcomes, approvals, decision counts, token usage bands from explicit reports, UTC day, timing buckets, repeat usage, coarse version, OS or host. No text, accounts or persistent IDs. Off by default. Local keeps statistics on this machine.");
+            eprintln!("Optional statistics: desktop, Orca and plugin actions, explicit business milestones, feedback and human effort bands, command and operation counts, task outcomes, approvals, decision counts, token usage bands from explicit reports, UTC day, timing buckets, repeat usage, coarse version, OS or host. No text, accounts or persistent IDs. Off by default. Local keeps statistics on this machine.");
             if let Some(name) = org {
                 eprintln!("GitHub workspace {name}. Type team to check membership and view the private destination using GitHub CLI. No statistics sent yet.");
             } else if let Some(url) = target {
@@ -277,6 +279,9 @@ pub fn manage(cmd: &str) -> util::Result<i32> {
                 s.mode = "off".into();
                 save(&file, &s)?;
             }
+            // Never hold the writer lock while a person reads the consent disclosure.
+            let generation = s.generation.clone();
+            drop(_lock);
             let mut input = String::new();
             io::stdin().read_line(&mut input)?;
             match input.trim() {
@@ -285,7 +290,7 @@ pub fn manage(cmd: &str) -> util::Result<i32> {
                     let name = org.unwrap();
                     let profile = telemetry_org::fetch(name).map_err(HarnessError::new)?;
                     check_profile(name, &profile, None)?;
-                    eprint!("Share daily operation counts, task outcomes, decision counts, explicit report token bands and latency buckets by UTC day for {name} with {} until disabled? No breakdowns. Network providers see IPs. Merged totals cannot be withdrawn. Stop with 'harness telemetry disable'. Type send: ",profile.endpoint);
+                    eprint!("Share daily UI actions, explicit business milestones, feedback, human effort bands, operation counts, task outcomes, decision counts, explicit report token bands and latency buckets by UTC day for {name} with {} until disabled? No breakdowns. Network providers see IPs. Merged totals cannot be withdrawn. Stop with 'harness telemetry disable'. Type send: ",profile.endpoint);
                     io::stderr().flush()?;
                     input.clear();
                     io::stdin().read_line(&mut input)?;
@@ -306,17 +311,49 @@ pub fn manage(cmd: &str) -> util::Result<i32> {
                 _ if cmd.ends_with("invite") => s.mode = "off".into(),
                 _ => return Ok(1),
             }
+            let _guard = util::locked(&file, Duration::from_secs(6))?;
+            let mut latest = load(&file)?;
+            let current = resolve_for(true);
+            if latest.generation != generation
+                || current.scope != p.scope
+                || current.deny
+                || current.mandatory
+                || current.endpoint != p.endpoint
+            {
+                return Err(HarnessError::new(
+                    "telemetry settings changed during consent; retry",
+                ));
+            }
+            latest.mode = s.mode;
+            latest.organization_url = s.organization_url;
+            s = latest;
             if s.mode != "send" {
                 s.organization_url = None;
             }
             s.extended_consent = s.mode == "send";
-            s.reset_upload(true)
+            s.surface_consent = s.extended_consent;
+            s.reset_upload(true);
+            s.generation = util::random_hex(16)?;
+            save(&file, &s)?;
+            crate::commands::say(&format!("Telemetry: {}", s.mode));
+            return Ok(0);
         }
         _ => return Err(HarnessError::new("unknown telemetry operation")),
     }
     s.generation = util::random_hex(16)?;
     save(&file, &s)?;
     crate::commands::say(&format!("Telemetry: {}", s.mode));
+    Ok(0)
+}
+/// Explicit, source-attested observations only. Never infer outcomes from command exits.
+pub(crate) fn outcome(kind: &str) -> util::Result<i32> {
+    let key = format!("outcome_{kind}");
+    if !valid("metrics", &key) {
+        return Err(HarnessError::new(
+            "unknown outcome; use a registered milestone or effort band",
+        ));
+    }
+    capture("mission", &[(&key, 1)])?;
     Ok(0)
 }
 pub(crate) fn valid(group: &str, item: &str) -> bool {
@@ -461,6 +498,13 @@ impl State {
     }
     fn count(&mut self, f: &str, m: &str, n: u64, send: bool) {
         add(&mut self.totals, format!("{f}/{m}"), n);
+        if send
+            && self.mode == "send"
+            && !self.surface_consent
+            && (f.starts_with("ui_") || m.starts_with("outcome_"))
+        {
+            return;
+        }
         // Existing voluntary agreements cover the original v1 categories only.
         if send
             && self.mode == "send"
@@ -482,7 +526,10 @@ impl State {
         };
         if send {
             add(&mut self.daily, format!("{f}/{m}/all/all"), n);
-            if self.detail_rate > 0 && !f.starts_with("op_") && !matches!(f, "mission" | "quality")
+            if self.detail_rate > 0
+                && !f.starts_with("op_")
+                && !f.starts_with("ui_")
+                && !matches!(f, "mission" | "quality")
             {
                 let (d, v) = dimension(self.angle);
                 add(&mut self.detail, format!("{f}/{m}/{d}/{v}"), n)
@@ -552,16 +599,38 @@ pub fn completed(path: &str, code: i32, elapsed: Duration) {
         5001..=10000 => "latency_le_10000",
         _ => "latency_gt_10000",
     };
-    let _ = capture_checked(
-        f,
-        &[
-            ("attempts", 1),
-            (if code == 0 { "success" } else { "failure" }, 1),
-            (bucket, 1),
-        ],
-        None,
-        Some(path),
-    );
+    let command = [
+        ("attempts", 1),
+        (if code == 0 { "success" } else { "failure" }, 1),
+        (bucket, 1),
+    ];
+    if let Some((metrics, ok)) = FINISHED_LOOKUP
+        .take()
+        .filter(|_| path == "followup request")
+    {
+        let combined = [
+            command[0],
+            command[1],
+            command[2],
+            metrics[0],
+            metrics[1],
+            metrics[2],
+            (if ok { "request_ok" } else { "request_error" }, 1),
+        ];
+        let _ = capture_checked(f, &combined, None, Some(path));
+    } else {
+        let _ = capture_checked(f, &command, None, Some(path));
+    }
+}
+
+// A one-shot lookup returns directly to CLI completion on the same thread.
+// Keep only fixed counts until then. One policy check, lock and atomic replace
+// cover the entire read, including failed requests, with no extra sender.
+thread_local! {
+    static FINISHED_LOOKUP: std::cell::Cell<Option<(Lookup, bool)>> = const { std::cell::Cell::new(None) };
+}
+pub(crate) fn finish_lookup(metrics: Lookup, ok: bool) {
+    FINISHED_LOOKUP.set(Some((metrics, ok)));
 }
 
 // Bounded stream diagnostics live only for this consent generation.
@@ -576,7 +645,7 @@ pub(crate) fn request_result(ok: bool) {
         ("failure", 0),
     ]);
 }
-type Lookup = [(&'static str, u64); 3];
+pub(crate) type Lookup = [(&'static str, u64); 3];
 type Sender = std::sync::mpsc::SyncSender<Lookup>;
 thread_local! {
     // Outer None means a one-shot command. Inner None means no consent.
@@ -692,11 +761,13 @@ fn capture_checked(
         && metrics
             .iter()
             .any(|(m, _)| matches!(*m, "bind_ok" | "bind_error" | "queued"));
-    // Stream writers and receipt workers run outside the response path.
-    // Only these can wait through extended disk contention.
-    let budget = if expected.is_some() || receipt {
+    // Workbench clicks fire a separate receipt without waiting for it. Board
+    // reloads can hold this same lock during navigation. Plugin hooks, however,
+    // await their receipt and need the shorter foreground bound.
+    let background_ui = f.starts_with("ui_desktop_") || f.starts_with("ui_orca_");
+    let budget = if expected.is_some() || receipt || background_ui {
         2000
-    } else if binding || f == "mission" {
+    } else if binding || f == "mission" || f.starts_with("ui_plugin_") {
         200
     } else {
         10
@@ -724,7 +795,7 @@ fn capture_checked(
     let t = now();
     s.rotate(t / 86400, send, p.initial_rate)?;
     s.mature(send);
-    if !matches!(f, "mission" | "quality") {
+    if !f.starts_with("ui_") && !matches!(f, "mission" | "quality") {
         s.use_feature(f);
     }
     if let Some(path) = command {
@@ -962,6 +1033,14 @@ mod tests {
         assert!(s.pending[0]["body"].get("day").is_none());
         s.extended_consent = true;
         s.detail_rate = 10000;
+        s.count("ui_desktop_section", "attempts", 1, true);
+        s.count("mission", "outcome_sale", 1, true);
+        assert!(s.daily.is_empty());
+        s.surface_consent = true;
+        s.count("ui_desktop_section", "attempts", 1, true);
+        s.count("mission", "outcome_sale", 1, true);
+        assert_eq!(s.daily["mission/outcome_sale/all/all"], 1);
+        assert_eq!(s.daily["ui_desktop_section/attempts/all/all"], 1);
         s.count("op_task_list", "attempts", 1, true);
         assert!(s.detail.is_empty());
         assert_eq!(s.daily["op_task_list/attempts/all/all"], 1);

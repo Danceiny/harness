@@ -25,10 +25,10 @@ jobs:
       # The whole history, not a single commit: rust/tests/changelog.rs reads the release commit's
       # own changelog to see what that release carried, and refuses to answer from a shallow clone
       # rather than compare the file with itself.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with: { fetch-depth: 0 }
-      - uses: actions/setup-node@v4
-        with: { node-version: 22.x }
+      - uses: actions/setup-node@v7
+        with: { node-version: 22.x, package-manager-cache: false }
       - name: Verify aggregate telemetry and disclosure controls
         run: |
           python3 telemetry/coverage.py
@@ -57,6 +57,7 @@ jobs:
       - name: Follow-up binding, project isolation and delivery
         run: |
           python3 tests/telemetry-outcomes.py
+          HARNESS_TEST_BINARY=target/debug/harness node --test tests/telemetry-surfaces.mjs
           python3 tests/followup-local.py
           python3 tests/followup-team.py
           python3 tests/followup-host-test.py
@@ -90,8 +91,8 @@ jobs:
     env:
       MCP_VERSION: "1.30.0"
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - name: Build the harness binary
@@ -120,13 +121,14 @@ jobs:
     env:
       CODEX_VERSION: "0.177.4"
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
+          package-manager-cache: false
       - name: Install the pinned Codex CLI
         run: |
           npm install --prefix "$RUNNER_TEMP/codex" --no-audit --no-fund --ignore-scripts "@openai/codex@${CODEX_VERSION}"
@@ -149,9 +151,10 @@ jobs:
       TLA2TOOLS_URL: https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar
       TLA2TOOLS_SHA256: 936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
         with:
+          problem-matcher: true
           distribution: temurin
           java-version: "17"
       - name: Install pinned TLC (tla2tools.jar) and check its checksum
@@ -190,7 +193,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: tests/installer.sh
         run: |
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
@@ -234,7 +237,7 @@ jobs:
       # The whole history, not a single commit: rust/tests/changelog.rs reads the release commit's
       # own changelog to see what that release carried, and refuses to answer from a shallow clone
       # rather than compare the file with itself.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with: { fetch-depth: 0 }
       - name: make verify
         run: make verify

@@ -488,7 +488,16 @@ fn accept_contract(project: Option<&Project>) -> Result<i32> {
     Ok(EXIT_OK)
 }
 
+#[path = "surface.rs"]
+mod surface;
+
 fn cmd_telemetry(args: &Args) -> Result<i32> {
+    if args.path == "telemetry outcome" {
+        return crate::telemetry::outcome(args.opt("kind"));
+    }
+    if args.path == "telemetry surface" {
+        return surface::record(args.opt("action"), args.opt("result"));
+    }
     crate::telemetry::manage(&args.path)
 }
 
@@ -2090,6 +2099,7 @@ pub fn cmd_task_show(args: &Args) -> Result<i32> {
     let mut task = tasks::resolve(args.positionals.first().map(String::as_str).unwrap_or(""))?;
     crate::priority::refresh(&mut task);
     let context = crate::governance::brief(&task, crate::brief::DEFAULT_MAX_CHARS);
+    crate::governance::metrics::presented(&task, &context, &context);
     if args.flag("json") {
         let mut value =
             serde_json::to_value(&task).map_err(|error| HarnessError::new(error.to_string()))?;
@@ -4236,7 +4246,9 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
         "init" => cmd_init,
         "integrate" => cmd_integrate,
         "uninstall" => cmd_uninstall,
-        "telemetry organizations"
+        "telemetry surface"
+        | "telemetry outcome"
+        | "telemetry organizations"
         | "telemetry disconnect"
         | "telemetry check"
         | "telemetry status"

@@ -450,6 +450,18 @@ fn orca_send(
     orca::send(&session, &tree, &text, direct.then_some(root.as_str()))
 }
 
+// Resolve the project only against the last board. No client-supplied path can
+// select a different organization, and global controls always run outside a repo.
+#[tauri::command(async)]
+fn surface(app: AppHandle, action: String, result: String, root: String) {
+    if !root.is_empty() && !harness::is_task_root(&app.state::<Desk>().lock().board, &root) {
+        return;
+    }
+    if let Ok(file) = binary() {
+        harness::surface(&file, &root, &action, &result);
+    }
+}
+
 fn main() {
     #[cfg(target_os = "macos")]
     install_update::wait_for_previous();
@@ -458,6 +470,7 @@ fn main() {
         .manage(TaskLink::default())
         .invoke_handler(tauri::generate_handler![
             board,
+            surface,
             impact,
             govern,
             orca_chats,

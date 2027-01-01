@@ -55,6 +55,10 @@ The list shows the sessions a person opened. Programs open more: subagents, `cod
 `harness delegate` hands out. They come in too, and `--automated` shows them. Where a tool keeps the transcripts
 of the subagents beside the session that started them, they stay with it and are only counted.
 
+A session that another one started in Claude's desktop app, or that Orca gave its work, is in the list too: you may
+have gone on with it yourself. What it was given to do is its title and its first request, and not
+[something you said](#what-they-are-worth-remembering).
+
 Codex and Grok Build can take over the sessions of other tools. A session one of them took over is left out while
 harness can read the original, in the tool's files or its own. One you went on with in Codex is listed beside its
 original.
@@ -97,6 +101,11 @@ the ones a person opened, that are at rest, and that went on since they were las
   long session is cut to 16 KB. `harness session show <id> --digest` prints exactly what would go out.
 - **Not what others wrote in your name**: what your tool marks as pasted, as selected in the editor or as added by
   itself stays out. A paste it does not mark goes out like what you typed.
+- **Not what another session or a program asked for**: the instructions that another session or Orca started it with,
+  a scheduled prompt in Claude's desktop app, what Cursor says by itself. A session in which nobody else spoke is not
+  read at all. Where a tool does not say who wrote a message, it counts as yours: so does what Orca passes on without
+  its usual opening, and whatever a script sends to Qoder. What you type in Orca is left out where Orca has put notes of
+  its own above it.
 - **Without what looks like a secret**: keys, passwords, cookies, the addresses of chat bots, e-mail addresses,
   payment cards, and the mobile and identity numbers of mainland China are taken out first. Names, postal addresses
   and the numbers of other countries are not. It is a net, not a proof: a password in the middle of a sentence can

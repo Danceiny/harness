@@ -655,6 +655,11 @@ fn specs() -> &'static Vec<CmdSpec> {
         entry(&mut all, "telemetry organizations", "List local organization settings without contacting GitHub.", false, vec![], vec![]);
         entry(&mut all, "telemetry disconnect", "Stop all voluntary organization uploads on this machine.", false, vec![], vec![]);
         entry(&mut all, "telemetry check", "Verify the current team route without sending statistics.", false, vec![], vec![]);
+        entry(&mut all, "telemetry surface", "Count one workbench or panel outcome under the current telemetry policy.", false, vec![
+            opt("action", "Fixed surface action."),
+            opt("result", "success or failure."),
+        ], vec![]);
+        entry(&mut all, "telemetry outcome", "Record one explicit aggregate milestone or measured human effort band.", false, vec![opt("kind", "Fixed milestone or effort band. See telemetry documentation.")], vec![]);
         entry(&mut all, "telemetry status", "Show current policy and mode.", false, vec![], vec![]);
         entry(&mut all, "telemetry preview", "Inspect local counters and the pending batch.", false, vec![], vec![]);
         entry(&mut all, "telemetry local", "Keep local statistics only.", false, vec![], vec![]);

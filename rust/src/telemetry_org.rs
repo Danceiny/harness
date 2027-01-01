@@ -284,10 +284,19 @@ fn verify(org: &str, mut call: impl FnMut(&[&str]) -> Option<Vec<u8>>) -> Result
     {
         return Err("Active organization membership required".into());
     }
-    let repo = format!("{org}/harness-organization");
-    let metadata: Value = call(&["api", "--hostname", "github.com", &format!("repos/{repo}")])
-        .and_then(|b| serde_json::from_slice(&b).ok())
+    // Older clients read a dedicated private repository. Keep that path for
+    // members without access to the org profile, but never downgrade after
+    // receiving metadata, even if the primary repository or asset is invalid.
+    let (repo, bytes) = [".github-private", "harness-organization"]
+        .into_iter()
+        .find_map(|name| {
+            let repo = format!("{org}/{name}");
+            call(&["api", "--hostname", "github.com", &format!("repos/{repo}")])
+                .map(|bytes| (repo, bytes))
+        })
         .ok_or("Cannot access private organization configuration")?;
+    let metadata: Value =
+        serde_json::from_slice(&bytes).map_err(|_| "Invalid organization repository metadata")?;
     if metadata["private"] != true
         || metadata["visibility"] != "private"
         || !metadata["full_name"]
@@ -392,7 +401,7 @@ mod tests {
     fn membership_and_repository_must_match_before_download() {
         let member = json!({"state":"active","organization":{"login":"Team"}});
         let repo =
-            json!({"private":true,"visibility":"private","full_name":"Team/harness-organization"});
+            json!({"private":true,"visibility":"private","full_name":"Team/.github-private"});
         let profile = json!({"org":"team","endpoint":"https://metrics.example.com/v1/aggregates","ingest_key":"a".repeat(64),"initial_rate":10000,"aggregate_only":true});
         let check = |responses: Vec<Value>| {
             let mut responses = responses.into_iter();
@@ -405,7 +414,7 @@ mod tests {
                             "download",
                             "harness-telemetry",
                             "-R",
-                            "github.com/team/harness-organization",
+                            "github.com/team/.github-private",
                             "-p",
                             "telemetry.json",
                             "-O",
@@ -422,6 +431,28 @@ mod tests {
                 )
             })
         };
+        let mut requests = vec![];
+        let legacy = verify("team", |args| {
+            requests.push(args.join(" "));
+            match *args.last().unwrap() {
+                "user/memberships/orgs/team" => Some(member.to_string().into_bytes()),
+                "repos/team/.github-private" => None,
+                "repos/team/harness-organization" => Some(
+                    json!({"private":true,"visibility":"private","full_name":"team/harness-organization"})
+                        .to_string().into_bytes()
+                ),
+                "-" => Some(profile.to_string().into_bytes()),
+                _ => panic!("unexpected GitHub request"),
+            }
+        });
+        assert!(legacy.is_ok());
+        assert_eq!(requests.len(), 4);
+        assert!(requests[3].contains("github.com/team/harness-organization "));
+        assert!(check(vec![
+            member.clone(),
+            json!({"private":true,"visibility":"private","full_name":"team/harness-organization"})
+        ])
+        .is_err());
         assert!(check(vec![json!({"state":"pending"})]).is_err());
         assert!(check(vec![member.clone(), json!({"private":false})]).is_err());
         assert!(check(vec![member.clone(), repo.clone(), profile.clone()]).is_ok());

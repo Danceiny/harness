@@ -79,6 +79,15 @@ pub(crate) fn closure_metrics(score: Option<&economics::Score>) -> Vec<(&'static
         metrics.extend([
             ("closure_scored", 1),
             ("closure_qualified", u64::from(i.all_ok())),
+            ("autonomy_scored", 1),
+            (
+                "qualified_without_nudge",
+                u64::from(i.all_ok() && s.human_attention.nudges == 0),
+            ),
+            (
+                "qualified_without_decision",
+                u64::from(i.all_ok() && s.human_attention.decisions == 0),
+            ),
             ("dod_ok", u64::from(i.dod_ok)),
             ("clock_ok", u64::from(i.clock_ok)),
             ("attention_ok", u64::from(i.attention_ok)),

@@ -58,6 +58,8 @@ function stepArgs(step, root) {
 
 export function workbench(run) {
   let shown, generation = 0
+  // A write invalidates shown. Keep only the last rendered roots for its receipt.
+  let rendered = new Set()
   const continued = new Set()
   const updating = new Map()
   const tasks = () => [...items(shown?.open), ...items(shown?.closed)]
@@ -93,6 +95,7 @@ export function workbench(run) {
       const value = json(result, 'harness.board/v1')
       if (generation !== version) throw failed('The board changed. Refresh to read it again.')
       shown = value
+      rendered = new Set(tasks().map(t => t.root).filter(r => string(r) && isAbsolute(r)))
       continued.clear()
       return {board:value, problem:null}
     } catch (error) {
@@ -210,6 +213,14 @@ export function workbench(run) {
   return async function dispatch(command, args = {}) {
     const {id, root, digest, approve, target = '', revision, days, usage} = args
     switch (command) {
+      case 'surface': {
+        const {action,result} = args
+        if (!['section','select','checks','notes','decide','setup_approvals','accept','continue_task','orca_send','govern','team'].includes(action) ||
+            !['success','failure'].includes(result) || (root !== '' && !rendered.has(root))) throw invalid()
+        await run(['telemetry','surface','--action','orca_'+action,'--result',result],
+          {cwd:root || '/',timeoutMs:3000})
+        return null
+      }
       case 'board': return board()
       case 'check_merge': case 'orca_chats': case 'orca_read': case 'orca_send':
         return links(command,args,shown)

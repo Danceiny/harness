@@ -224,3 +224,20 @@ test('diagnostics, legacy day labels and cost buckets', () => {
     ])
         assert.ok(html.includes(label), label);
 });
+
+test('UI events stay in operations and outcome bands use observed denominators', () => {
+    const rows = [
+        row('ui_desktop_section', { attempts: 27, success: 20 }),
+        row('ui_plugin_open', { attempts: 2 }),
+        row('mission', { autonomy_scored: 10, qualified_without_nudge: 7, closure_scored: 100,
+            outcome_rework_7d: 3, outcome_stable_7d: 5, outcome_trial: 73, outcome_sale: 4 }),
+    ];
+    const overview = render(rows, today, windowWith(''));
+    assert.match(overview, /70.0%/);
+    assert.match(overview, /37.5%/);
+    assert.match(overview, />73<\/td><td>—/);
+    assert.doesNotMatch(overview, /desktop_section/);
+    const ops = render(rows, today, windowWith('view=ops'));
+    assert.match(ops, /界面 · desktop_section/);
+    assert.doesNotMatch(ops, /plugin_open/);
+});

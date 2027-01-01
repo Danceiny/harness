@@ -18,7 +18,7 @@ jobs:
       CARGO_BUILD_TARGET: aarch64-apple-darwin
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with: { fetch-depth: 0 }
       - run: python3 scripts/check-patch.py HEAD desktop
       - run: rustup toolchain install stable --profile minimal && rustup default stable && rustup target add "$CARGO_BUILD_TARGET"
@@ -37,7 +37,7 @@ jobs:
           HARNESS_UPDATE_PUBLIC_KEY: ${{ vars.HARNESS_UPDATE_PUBLIC_KEY }}
           HARNESS_UPDATE_PRIVATE_KEY: ${{ secrets.HARNESS_UPDATE_PRIVATE_KEY }}
         run: apps/desktop/package-macos.sh --sign-update
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: Harness-aarch64-apple-darwin
           path: apps/desktop/dist/*

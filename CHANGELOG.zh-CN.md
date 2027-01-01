@@ -11,6 +11,24 @@
   同一进程号上跑的还是这个脚本，就算那次运行还在。说不准的时候，或者测试启动的东西还在命令行里写着这个目录，就等两天没有新内容再删。
   删除改在后台进行，先删大文件。以前下一次运行要等它删完，占着槽位，也算进自己的时限；被中断的运行只有几秒可以删，而安全软件逐个检查文件的
   Mac 忙起来时，一秒有时只删得了八个。别的用户的运行留下的不删，没写明是谁的也不删。
+- **别的会话派的活，不再算成你说的话。** <!-- cli fix given-is-not-said -->
+  在 Claude 桌面应用里由一个会话开另一个会话，或由 Orca 派活时，任务说明就写在人打字的位置。`harness session distill` 把它当成你的话发给模型，提议就可能引用它来说明你想要什么；`harness govern` 也把它算进你提的要求。现在两者都看这一轮由谁发起，以及这类说明固定的开头。这些会话仍在 `harness session list` 里，标题不变；只有程序说过话的会话不再送给模型读。工具没有标明是谁写的，仍算你的（[发出去什么](docs/sessions.zh-CN.md#提炼出值得记住的)）。以前留下的提议标注不变：保留之前先看引文是谁说的。在 `harness govern` 里，含有这类任务说明的会话会再待审一次：你决定过的不会再问，还没决定的等这次审完再列出来。
+- **Qoder 干活时你打的字，算你说的。** <!-- cli fix typed-while-qoder-works -->
+  以前它们没有进摘录，整理历史要求时也看不到。有这种话的会话会再待审一次。
+
+## [0.2.26] - 2027-01-01
+- 单列桌面工作台动作结果，区分界面与命令执行。 <!-- cli feature desktop-observations -->
+- 统计 Orca 面板与工作台操作，不携带工作内容。 <!-- cli feature orca-observations -->
+- 区分插件面板打开、刷新和草稿操作。 <!-- cli feature plugin-panel-observations -->
+- 按固定动作区分集成工具调用结果。 <!-- cli feature plugin-mcp-observations -->
+- 按同一批评分统计无需催促、无需决策的合格交付。 <!-- cli feature autonomous-closure -->
+- 按枚举填报想法、交付、试用、成交和反馈落实，不接收客户数据。 <!-- cli feature reported-milestones -->
+- 人工用时可按四档填报，独立于决策次数。 <!-- cli feature measured-attention -->
+- 区分七日返工、明确稳定和缺少回访。 <!-- cli feature seven-day-observations -->
+- 以主动反馈为分母统计帮助度。 <!-- cli feature feedback-observations -->
+- 授权等待期间释放写锁，并保留并发撤回。 <!-- cli fix consent-writer-lock -->
+- 将单次缓存查询、请求结果和命令计数合为一次写入。 <!-- cli fix lookup-write-coalescing -->
+- 优先从组织私有 GitHub 配置仓库读取设置，兼容旧版。 <!-- cli feature private-org-settings -->
 
 ## [0.2.25] - 2027-01-01
 - 按选中项目提交整理批次，重复请求只执行一次，也可显式选择所有已授权项目。

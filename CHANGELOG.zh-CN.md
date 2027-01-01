@@ -5,6 +5,8 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- **目录没了的任务又能检查和关闭了。** <!-- cli fix task-folder-gone -->
+  任务还没结束，它的工作树可能已被删掉或归还。此前这样的任务再也检查不了：`harness dod check` 和 `harness done` 以 `cannot tell what project … is` 结束，或者报 `cannot read git status`。现在它们会说明目录没了，以及哪条命令有用。在同一仓库的另一个检出里运行 `harness task focus <id>`，任务就跟着换过来，命令用一行说明，任务日志里也会记下。改动仍从任务开始的地方算起。目录还在、在另一个仓库里，或者这个检出缺它的一部分提交时，任务留在原处，缺的提交会被点名。harness 归还工作树时，会点名在那里检查的未结束任务（[怎么做](docs/concepts.zh-CN.md#任务)）。
 
 ## [0.2.24] - 2027-01-01
 - 区分各项命令操作、自更新动作和钩子事件，不记录参数。 <!-- cli feature operation-counters -->
@@ -19,8 +21,6 @@
 - 已授权的组织可用 `harness telemetry send-now` 立即发送符合条件的汇总。 <!-- cli feature organization-send-now -->
 - 手动运行 `harness self update` 时，安装器复制的源码构建可升级到经校验的新版正式包。后台检查不会替换源码构建，回滚会恢复来源标记。 <!-- cli fix source-explicit-update -->
 - 使用 `harness gc --tasks` 审核目录失联的任务，确认分组并按原 ID 查询验收依据。 <!-- cli feature task-gc-archive -->
-- **目录没了的任务又能检查和关闭了。** <!-- cli fix task-folder-gone -->
-  任务还没结束，它的工作树可能已被删掉或归还。此前这样的任务再也检查不了：`harness dod check` 和 `harness done` 以 `cannot tell what project … is` 结束，或者报 `cannot read git status`。现在它们会说明目录没了，以及哪条命令有用。在同一仓库的另一个检出里运行 `harness task focus <id>`，任务就跟着换过来，命令用一行说明，任务日志里也会记下。改动仍从任务开始的地方算起。目录还在、在另一个仓库里，或者这个检出缺它的一部分提交时，任务留在原处，缺的提交会被点名。harness 归还工作树时，会点名在那里检查的未结束任务（[怎么做](docs/concepts.zh-CN.md#任务)）。
 
 ## [0.2.23] - 2026-12-31
 - 离线查看本机保存的各组织设置。 <!-- cli feature organization-list -->

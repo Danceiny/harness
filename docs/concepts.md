@@ -437,7 +437,9 @@ anew: the change still counts from where the task began, so no reason is asked f
 old folder is lost, and the log says that too. The task stays where it was:
 
 - while its folder is there. Then `harness task move --here` is the way, under the rules above;
-- in another repository, a clone included;
+- in another repository. A clone is one, and so is a repository that was itself moved to another path;
+- when its record does not say which repository it was of, as with a folder below the top of one. Put the folder back
+  first, a worktree with `git worktree add`;
 - in a checkout that lacks some of its work. Its work is what its branch has. Where that branch is gone, it is the
   commits harness ran something of the task on. A checkout that holds the same content from a squash merge does not
   lack it. `harness dod check` names the commits that are missing. Take the task up in a worktree of its branch, or

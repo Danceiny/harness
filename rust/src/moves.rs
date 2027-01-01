@@ -906,7 +906,9 @@ pub fn gone(task: &Task, cwd: &Path) -> Option<String> {
             few(&lacks, 0)
         ),
         None if place_of(task).is_empty() => {
-            "Its record does not say which repository that was of, so only the folder helps: put it back".to_string()
+            "Its record does not say which repository that was of, if any: put the folder back first (a worktree \
+             with `git worktree add`)"
+                .to_string()
         }
         None => format!(
             "Taken up in another checkout of its repository, it moves there: `harness task focus {id}`"
@@ -1304,7 +1306,7 @@ mod tests {
         for task in [&outside, &below] {
             let said = gone(task, &main).unwrap();
             assert!(
-                said.contains("is gone") && said.ends_with("put it back"),
+                said.contains("is gone") && said.ends_with("(`git worktree add`)"),
                 "{said}"
             );
         }

@@ -1959,20 +1959,58 @@ pub fn resolve(reference: &str) -> Result<Task> {
             }
         });
     }
+    find(reference)?.ok_or_else(|| {
+        let now = handed_on(reference).map_or_else(String::new, |how| format!(": {how}"));
+        HarnessError::new(format!(
+            "no task matches {}{now} (see `harness task list`)",
+            repr(reference)
+        ))
+    })
+}
+
+/// What became of the task with that whole id, when another engineer on this machine has it, or when it was handed to
+/// or by a teammate.
+fn handed_on(task_id: &str) -> Option<String> {
+    if !crate::bundle::valid_task_id(task_id) {
+        return None;
+    }
+    let has = |name: &String| {
+        let tasks = crate::machine::engineer_home(name).join("tasks");
+        tasks.join(task_id).join(TASK_FILE).is_file()
+    };
+    if crate::machine::names().iter().any(has) {
+        // Not who: it may be somebody of another organization.
+        return Some("another engineer on this machine has it".to_string());
+    }
+    // The last of them began last.
+    let transfers = crate::team::features::transfers(&paths::home());
+    let one = transfers.iter().rfind(|one| one.task == task_id)?;
+    let way = if one.way == "in" { "by" } else { "to" };
+    Some(format!("it was handed {way} @{}", one.other))
+}
+
+/// The task with that id, or else the only one with `reference` in its id or title; none when nothing matches.
+///
+/// The whole id of a task that was handed on is no part of another one's: `…-ship-it` stays behind in what was
+/// recorded for it, and means neither `…-ship-it-2` nor `…-ship-it-again`.
+pub fn find(reference: &str) -> Result<Option<Task>> {
     // An exact id already names the record. Reading hundreds of unrelated tasks to show
     // one archived verdict can take longer than the check itself on a busy machine.
     if reference.starts_with("T-") && !reference.contains(['/', '\\']) {
         if let Ok(task) = load(reference) {
             if task.id == reference {
-                return Ok(task);
+                return Ok(Some(task));
             }
         }
     }
     let everything = all_tasks()?;
     for task in &everything {
         if task.id == reference {
-            return Ok(task.clone());
+            return Ok(Some(task.clone()));
         }
+    }
+    if handed_on(reference).is_some() {
+        return Ok(None);
     }
     let needle = reference.to_lowercase();
     let matches: Vec<&Task> = everything
@@ -1981,14 +2019,8 @@ pub fn resolve(reference: &str) -> Result<Task> {
             task.id.to_lowercase().contains(&needle) || task.title.to_lowercase().contains(&needle)
         })
         .collect();
-    if matches.len() == 1 {
-        return Ok(matches[0].clone());
-    }
-    if matches.is_empty() {
-        bail!(
-            "no task matches {} (see `harness task list`)",
-            repr(reference)
-        );
+    if matches.len() <= 1 {
+        return Ok(matches.first().map(|task| (*task).clone()));
     }
     bail!(
         "{} matches {} tasks: {}",
@@ -16944,6 +16976,44 @@ verify = "test -s a && test -s b"
             "{}",
             error.message
         );
+    }
+
+    /// What was recorded for it keeps that id, and people go on naming it.
+    #[test]
+    fn the_whole_id_of_a_task_handed_on_is_no_part_of_another_ones() {
+        let (_home, root) = sandbox("tasks-handed-on-");
+        let titled = |title| new_task(&root, title, NewTask::default());
+        let mut first = titled("Ship it");
+        let (second, third) = (titled("Ship it"), titled("Write the guide"));
+        let fourth = titled("Write the guide again");
+        assert_eq!(second.id, format!("{}-2", first.id));
+        assert_eq!(fourth.id, format!("{}-again", third.id));
+        add_engineer("grace", "grace-sre");
+        transfer(&mut first, "grace").unwrap();
+        // The third came from one teammate and went to another, whose machine nobody here can look at.
+        let handed = json!([
+            {"way": "in", "other": "ann", "task": third.id, "stage": "done"},
+            {"way": "out", "other": "lin", "task": third.id, "stage": "done"},
+            {"way": "in", "other": "kim", "task": second.id, "stage": "done"},
+        ]);
+        let transfers = paths::home().join("team/transfers.json");
+        std::fs::create_dir_all(transfers.parent().unwrap()).unwrap();
+        util::write_json(&transfers, &handed, util::DEFAULT_MODE).unwrap();
+        std::fs::remove_dir_all(task_dir(&third.id)).unwrap();
+        let at_grace = "another engineer on this machine has it";
+        for (gone, left, how) in [
+            (&first, &second, at_grace),
+            (&third, &fourth, "it was handed to @lin"),
+        ] {
+            assert!(find(&gone.id).unwrap().is_none(), "{}", gone.id);
+            let why = resolve(&gone.id).unwrap_err().message;
+            let said = format!("no task matches '{}': {how} ", gone.id);
+            assert!(why.starts_with(&said), "{why}");
+            // A part is still one.
+            let part = &gone.id[..gone.id.len() - 1];
+            assert_eq!(resolve(part).unwrap().id, left.id);
+            assert_eq!(resolve(&left.id).unwrap().id, left.id);
+        }
     }
 
     #[test]

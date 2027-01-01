@@ -708,15 +708,11 @@ pub fn cmd_brief(args: &Args) -> Result<i32> {
 
 pub fn cmd_clock(args: &Args) -> Result<i32> {
     let project = commands::maybe_project();
-    let reference = args.opt("task").to_string();
-    let task = if let Some(project) = project.as_ref() {
-        if !reference.is_empty() {
-            Some(tasks::resolve(&reference)?)
-        } else {
-            tasks::focused_in(&project.root)
-        }
-    } else {
-        None
+    let task = match args.opt("task") {
+        "" => project
+            .as_ref()
+            .and_then(|project| tasks::focused_in(&project.root)),
+        named => Some(tasks::resolve(named)?),
     };
     say(&clock::render(
         task.as_ref().map(|found| clock_task(found)).as_ref(),

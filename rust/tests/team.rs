@@ -503,7 +503,8 @@ command = ["sh", "{}", "{{prompt}}"]
     until_seen("early reply", wake, |s| {
         s.contains("Waiting for the original question")
     });
-    ada.does(&["team", "wake", "pause", "--task", &task]);
+    // A part of its id or title names a task here too.
+    ada.does(&["team", "wake", "pause", "--task", "ship"]);
     ada.run(&[
         "checkpoint",
         "-m",

@@ -5,6 +5,13 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- **凡是用到 `--task` 的命令，都可以只写任务编号的一部分，和帮助里说的一致；任务不存在时拒绝执行。** <!-- cli fix task-option-names-a-task -->
+  `prove`、`auth request`、`worker use`、`worker deliver`、`evidence list` 和 `archive` 以前把传入的文字原样使用：为 `load-test`
+  证明的运行记在 `load-test` 名下，任务自己的证据里看不到它。对不上任务的名字也照常通过，没有任何提示；`verify` 和 `report` 同样放行，
+  只是不再理会这个任务。现在先换成完整编号；对不上任务，或对上不止一个时报错，什么也不执行、不记录。已经移交给别人的任务，
+  它的完整编号同样被拒绝，哪怕另一个任务的编号正好以它开头。`team wake` 和 `decision propose` 以前拒绝部分编号，现在接受；
+  `harness clock --task` 在项目之外也能用。不给 `--task` 时一切照旧。
+  已经不在这里的任务，仍可按完整编号列出它的证据，列表会写明这一点。以前按部分编号记下的内容保留原名，用 `harness evidence list` 可以看到。
 - 手动运行 `harness self update` 时，安装器复制的源码构建可升级到经校验的新版正式包。后台检查不会替换源码构建，回滚会恢复来源标记。 <!-- cli fix source-explicit-update -->
 - 使用 `harness gc --tasks` 审核目录失联的任务，确认分组并按原 ID 查询验收依据。 <!-- cli feature task-gc-archive -->
 

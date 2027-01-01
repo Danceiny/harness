@@ -7,6 +7,16 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **`--task` takes a part of a task id in every command that uses it, as its help says, and refuses a task that does not exist.** <!-- cli fix task-option-names-a-task -->
+  `prove`, `auth request`, `worker use`, `worker deliver`, `evidence list` and `archive` took the words as typed: a run
+  proven for `load-test` was kept under `load-test`, and the evidence of the task did not show it. A name that fitted no
+  task went through without a word, also in `verify` and `report`, which then went on without the task. A part of an id
+  now becomes the whole id. A name that fits no task, or more than one, is an error: nothing runs and nothing is
+  recorded. The whole id of a task that was handed to somebody else is refused too, also when another id begins with it.
+  `team wake` and `decision propose` refused a part of an id and take it now, and `harness clock --task` works outside a
+  project. Without `--task` nothing changes. The evidence of a task that is no longer here is still listed under its
+  whole id, and the list says so. What was recorded earlier under a part of an id keeps that name;
+  `harness evidence list` shows it.
 - An explicit `harness self update` can now move a copied source installation to a newer verified release. Background checks leave it alone and rollback restores the build origin. <!-- cli fix source-explicit-update -->
 - Review missing project tasks with `harness gc --tasks`, confirm groups and look up preserved verdicts by original ID. <!-- cli feature task-gc-archive -->
 

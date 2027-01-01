@@ -83,6 +83,14 @@ fn resume_shows_the_last_real_result_and_action_without_exposing_other_tasks_or_
     );
     cli(&["checkpoint", "-m", "Missing entry. Next: fix release notes"]);
     cli(&[
+        "task",
+        "new",
+        "another-task",
+        "--no-focus",
+        "--dod",
+        "signed",
+    ]);
+    cli(&[
         "prove",
         "--task",
         "another-task",

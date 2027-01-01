@@ -49,7 +49,7 @@ function aggregate(rows, opts) {
         if (
             !allowed.has(row.feature) ||
             !/^[-a-z0-9_]+$/.test(row.feature) ||
-            row.feature.startsWith('op_') !== opts.ops
+            /^(op|ui)_/.test(row.feature) !== opts.ops
         )
             continue;
         if (!opts.ops && !(row.period >= opts.start && row.period <= opts.end)) continue;
@@ -113,6 +113,10 @@ function table(columns, rows) {
 }
 function mission(g) {
     const { selected: m, raw } = g;
+    const reported = (keys) => keys.split(' ').map((k) => {
+        const key = 'outcome_' + k;
+        return raw[key] >= threshold ? number(m[key]) : '—';
+    });
     const scored = raw.closure_scored >= threshold;
     const burden =
         scored && raw.decision_count >= threshold
@@ -141,7 +145,7 @@ function mission(g) {
             scored && raw.nudge_count >= threshold
                 ? (m.nudge_count / m.closure_scored).toFixed(2)
                 : '—',
-            '单位为次，人工工时尚未测量',
+            '单位为次，人工时长另按自报区间统计',
         ),
     ])}
  ${
@@ -153,6 +157,17 @@ function mission(g) {
          : '<p>评分样本不足。关闭事件不能代表全部启动任务的交付率。</p>'
  }
  <p>同时达标要求同一次关闭通过全部四项检查。跨期任务、取消和重新激活会影响期间计数。</p>
+ <h3>自主交付</h3>
+ ${grid([
+     card('合格且无需催促', ratio(g,'qualified_without_nudge','autonomy_scored'), '同一次关闭 · 新版评分样本 ' + count(raw.autonomy_scored)),
+     card('合格且无需人工决策',ratio(g,'qualified_without_decision','autonomy_scored'),'需要授权的决策应保留'),
+     card('七日内返工',ratio(g,'outcome_rework_7d',['outcome_rework_7d','outcome_stable_7d']),'仅含明确回访的交付'),
+     card('反馈有帮助',ratio(g,'outcome_helpful',['outcome_helpful','outcome_unhelpful']),'仅含主动反馈'),
+ ])}
+ <h3>业务结果与人工投入</h3>
+ ${table(['想法','已交付','客户试用','成交','反馈已应用'],[reported('idea delivered trial sale feedback_applied')])}
+ ${table(['人工 0 分钟','1–15 分钟','16–60 分钟','超过 60 分钟'],[reported('human_0m human_1_15m human_16_60m human_gt_60m')])}
+ <p>业务里程碑、人工用时、七日回访与帮助度来自主动填报。未关联客户或任务，不能计算销售转化率或节省工时。横线表示未报或样本不足。</p>
  <details><summary>任务流转与持续改进</summary>${table(
      ['创建', '取消', '取消后重开', '外部等待', '纠正记录', '改进准备', '需负责人', '保留', '回滚'],
      [
@@ -273,7 +288,7 @@ function ranking({ features }, ops) {
         .sort(([a, x], [b, y]) => y.selected.attempts - x.selected.attempts || a.localeCompare(b))
         .map(([k, g]) => {
             const base = [
-                ops ? k.slice(3) : k,
+                ops ? (k.startsWith('ui_') ? '界面 · ' : '') + k.slice(3) : k,
                 number(g.raw.attempts),
                 number(g.selected.attempts),
                 ratio(g, 'success', 'attempts'),

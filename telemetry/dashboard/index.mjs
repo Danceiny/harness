@@ -51,7 +51,7 @@ export { render };
 const maxGroups = 3200;
 export const dailySQL = `SELECT period,feature,reports,metrics FROM totals
  WHERE period BETWEEN ? AND ? AND length(period)=10 AND dimension='all'
- AND category='all' AND feature NOT GLOB 'op_*'
+ AND category='all' AND feature NOT GLOB 'op_*' AND feature NOT GLOB 'ui_*'
  ORDER BY period DESC,feature LIMIT ${maxGroups + 1}`;
 
 // Fetch only when the user opens the operation view. The database folds
@@ -72,7 +72,7 @@ export const operationsSQL = `SELECT feature, SUM(reports) reports, json_object(
      .join(',')}
  ) metrics FROM totals
  WHERE period BETWEEN ? AND ? AND length(period)=10 AND dimension='all'
- AND category='all' AND feature GLOB 'op_*'
+ AND category='all' AND (feature GLOB 'op_*' OR feature GLOB 'ui_*')
  GROUP BY feature LIMIT ${maxGroups + 1}`;
 
 // Each isolate serves just one D1 binding. Only aggregate rows are reused,

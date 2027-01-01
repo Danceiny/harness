@@ -13,6 +13,13 @@ use std::process::{Command, Output, Stdio};
 
 const CLI: &str = env!("CARGO_BIN_EXE_harness");
 
+#[path = "support/org_activity.rs"]
+mod org_activity;
+#[path = "support/org_device.rs"]
+mod org_device;
+#[path = "support/org_reservation.rs"]
+mod org_reservation;
+
 // Observe the identity independently of the planner and runner. The bench
 // address stays the same when the connected board changes.
 const PROVIDER: &str = r#"#!/bin/sh

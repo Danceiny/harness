@@ -117,3 +117,19 @@ Declare dependencies using a step's needs array. Every required fact needs exact
 The runtime validates the graph before executing, serializes steps in dependency order and rechecks the environment around each observation. It binds evidence to the task goal, worktree, plan and step. Plans and observations stay in the task directory. Project experience retains capability names, playbooks and outcomes for future planning. See the [isolated CLI tests](../rust/tests/workflow.rs) for two organizations, two domains, changing inventory and unavailable capabilities.
 
 Each check's covers array maps it to acceptance IDs in the task. Cover the whole set. A mismatched observation immediately stops downstream execution. Exploratory plans cannot claim or prepare resources. Actions require a recovery-enabled provider and have no direct planner inputs. Bind operation and recovery in the profile's act table using `{ from = "observed.key" }` for each. All bound keys must come from the declared upstream observations. The provider enforces its authorization and resource policy independently.
+
+## Replay the same goals with simulated infrastructure
+
+From the repository root on Unix, run the real CLI against disposable, read-only business records. Cargo needs the dependencies cached locally.
+
+```sh
+cargo test --manifest-path rust/Cargo.toml --locked --offline --test workflow_industries
+```
+
+| Goal | Evidence to compare | Counterexample |
+| --- | --- | --- |
+| [Verify a cancellation after a timeout](../rust/tests/support/org_reservation.rs) | Original tenant, account and reference, exactly one order, both statuses, settled fee and currency | An absent receipt cannot establish a zero fee. An unreliable lookup stops the plan at the journal. |
+| [Identify missed notifications](../rust/tests/support/org_activity.rs) | Target audience, raw and distinct views, send decision and matching device receipt | A delayed receipt changes only its recipient. A send acknowledgement leaves delivery unknown. |
+| [Verify an upgrade](../rust/tests/support/org_device.rs) | Work order, device identity, running release, later self-test and connectivity | A passing test from before the upgrade cannot certify it. |
+
+To exercise another role, supply observations through a new test catalogue and change one source record between runs. The [test host](../rust/tests/workflow_industries.rs) submits a plan using the current prompt context and reads the saved result back in a separate process. Plans in these tests stand in for the host agent. They exercise execution and evidence checks without booking, sending or flashing anything. Live acceptance still requires the organization's own authorized bridge.

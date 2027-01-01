@@ -117,3 +117,19 @@ env = { "route.region" = "east" }
  "steps":[{"id":"read","capability":"lab:measure","inputs":{"station":"bay4"}}],
  "checks":[{"fact":"read:count","covers":["D1"],"equals":"0","reason":"No messages remain queued"}]}
 ```
+
+## 用模拟环境复验同一目标
+
+在 Unix 仓库根目录运行以下命令。依赖需已缓存。真实 CLI 从隔离目录读取模拟业务记录。
+
+```sh
+cargo test --manifest-path rust/Cargo.toml --locked --offline --test workflow_industries
+```
+
+| 岗位目标 | 需要核对的证据 | 反例 |
+| --- | --- | --- |
+| [核对超时订单是否免费取消](../rust/tests/support/org_reservation.rs) | 原租户、账号和引用，唯一匹配的订单，双方状态，已结算的费用与币种 | 缺回执不能认定免费。无法可靠查单时在读取原始意图后停止。 |
+| [找出活动通知遗漏的人](../rust/tests/support/org_activity.rs) | 目标人群，去重前后曝光，发送决策及对应设备回执 | 迟到回执只改变对应成员的结果。仅有发送受理记录时，送达状态仍未知。 |
+| [确认设备升级有效](../rust/tests/support/org_device.rs) | 工单、设备身份、实际运行版本、升级后的自检和在线状态 | 升级前通过的自检不能证明本次升级有效。 |
+
+扩展到新岗位时，可在测试目录提供新的观测能力，两次运行间只改一条源记录，比较结果。[测试宿主](../rust/tests/workflow_industries.rs)代替 Agent，带上本次提示中的上下文提交计划，再从独立进程读回结果。这组用例验证计划执行和证据核对，不执行预订、发消息或刷机。现场验收仍需组织自己的授权桥接器。

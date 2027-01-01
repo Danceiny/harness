@@ -671,6 +671,10 @@ impl Job {
                 bail!("operation previously withdrawn")
             }
             if l.operations.len() > next {
+                if self.target.is_none() {
+                    l.operations[next].source_chars =
+                        Some(clean(&self.row.to_string()).chars().count());
+                }
                 ids.push(id.to_owned());
                 next += 1;
             }
@@ -776,12 +780,7 @@ impl Job {
                     {
                         for id in &published {
                             let op = l.operations.iter().find(|o| o.id == *id).unwrap();
-                            let count = l
-                                .operations
-                                .iter()
-                                .filter(|o| o.project == op.project && o.kind == op.kind)
-                                .count();
-                            if count % 10 == 1 && metrics::eligible(id) {
+                            if should_sample(&l.operations, op) && metrics::eligible(id) {
                                 validation(l, id, "sample")?;
                             }
                         }
@@ -793,6 +792,33 @@ impl Job {
         Ok(())
     }
 }
+// Only fresh generations have a known source size. Repairs, manual reviews
+// and legacy rows must not advance a generation cohort's sampling position.
+fn size_band(n: usize) -> u8 {
+    match n {
+        0..=1023 => 0,
+        1024..=4095 => 1,
+        _ => 2,
+    }
+}
+
+fn should_sample(operations: &[Operation], op: &Operation) -> bool {
+    let Some(n) = op.source_chars else {
+        return false;
+    };
+    operations
+        .iter()
+        .take_while(|o| o.id != op.id)
+        .filter(|o| {
+            o.project == op.project
+                && o.kind == op.kind
+                && o.source_chars.map(size_band) == Some(size_band(n))
+        })
+        .count()
+        % 10
+        == 0
+}
+
 pub(super) fn serve() -> Result<Value> {
     let Some(_lease) = util::locked_within(&directory().join("batch-runner"), Duration::ZERO)?
     else {
@@ -842,6 +868,33 @@ pub(super) fn serve() -> Result<Value> {
 mod tests {
     use super::*;
     use crate::testutil::Home;
+
+    #[test]
+    fn sampling_keeps_independent_length_project_and_kind_positions() {
+        let mut rows = Vec::new();
+        let mut add = |project: &str, kind: &str, n: Option<usize>| {
+            let op: Operation = serde_json::from_value(json!({
+                "id": rows.len().to_string(), "kind":kind,"project":project,
+                "title":"","reason":"","at":"","revision":"","tasks":[],
+                "versions":{},"boundaries":{},"text":"","scope":"",
+                "active":true,"reversible":true,"depends":[],"source_chars":n
+            }))
+            .unwrap();
+            rows.push(op);
+            should_sample(&rows, rows.last().unwrap())
+        };
+        assert!(!add("a", "compact", None));
+        assert!(add("a", "compact", Some(1023)));
+        assert!(add("a", "compact", Some(1024)));
+        assert!(!add("a", "compact", Some(4095)));
+        assert!(add("a", "compact", Some(4096)));
+        assert!(add("b", "compact", Some(500)));
+        assert!(add("a", "learn", Some(500)));
+        for _ in 0..9 {
+            assert!(!add("a", "compact", Some(500)));
+        }
+        assert!(add("a", "compact", Some(500)));
+    }
 
     #[test]
     fn recovery_distinguishes_manual_stop_from_interrupted_calls() {

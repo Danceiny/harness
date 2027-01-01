@@ -43,6 +43,8 @@ struct Ledger {
 
 #[derive(Serialize, Deserialize, Clone)]
 struct Operation {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    source_chars: Option<usize>,
     id: String,
     kind: String,
     title: String,
@@ -210,6 +212,7 @@ fn apply_review(l: &mut Ledger, request: &Value) -> Result<Value> {
     }
     let first = &tasks[0];
     let mut op = Operation {
+        source_chars: None,
         id: format!("G-{}", util::random_hex(8)?),
         kind: kind.into(),
         tasks: names.clone(),

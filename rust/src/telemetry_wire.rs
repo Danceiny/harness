@@ -9,6 +9,7 @@ use std::collections::BTreeSet;
 #[serde(deny_unknown_fields)]
 struct Batch<'a> {
     schema: u8,
+    day: Option<u32>,
     batch: &'a str,
     rate: u16,
     detail_rate: u16,
@@ -26,7 +27,7 @@ struct Row<'a> {
     count: u32,
 }
 
-pub(crate) fn valid_batch(v: &Value) -> bool {
+pub(crate) fn valid_batch(v: &Value, today: i64) -> bool {
     if !v
         .get("rows")
         .and_then(Value::as_array)
@@ -37,7 +38,13 @@ pub(crate) fn valid_batch(v: &Value) -> bool {
     let Ok(b) = Batch::deserialize(v) else {
         return false;
     };
-    if b.schema != 1
+    // Never forward an arbitrary integer as a date, even after a disk edit.
+    let dated = match (b.schema, b.day) {
+        (1, None) => v.get("day").is_none(),
+        (2, Some(day)) => (0..=7).contains(&today.saturating_sub(i64::from(day))),
+        _ => false,
+    };
+    if !dated
         || b.batch.len() != 32
         || !b
             .batch
@@ -63,7 +70,10 @@ pub(crate) fn valid_batch(v: &Value) -> bool {
         );
         allowed
             && (r.dimension == "all"
-                || (b.detail_rate != 0 && *detail.get_or_insert(r.dimension) == r.dimension))
+                || (b.detail_rate != 0
+                    && !r.feature.starts_with("op_")
+                    && !matches!(r.feature, "mission" | "quality")
+                    && *detail.get_or_insert(r.dimension) == r.dimension))
             && (1..=1_000_000).contains(&r.count)
             && valid("features", r.feature)
             && valid("metrics", r.metric)
@@ -89,7 +99,7 @@ mod tests {
 
     #[test]
     fn only_registered_fields_and_bounded_counts_leave_the_client() {
-        assert!(valid_batch(&fixture()));
+        assert!(valid_batch(&fixture(), 100));
         for (field, value) in [
             ("count", json!(0)),
             ("count", json!(-1)),
@@ -104,7 +114,7 @@ mod tests {
         ] {
             let mut b = fixture();
             b["rows"][1][field] = value;
-            assert!(!valid_batch(&b), "{field}");
+            assert!(!valid_batch(&b, 100), "{field}");
         }
         for (field, value) in [
             ("rate", json!(0)),
@@ -119,7 +129,37 @@ mod tests {
         ] {
             let mut b = fixture();
             b[field] = value;
-            assert!(!valid_batch(&b), "{field}");
+            assert!(!valid_batch(&b, 100), "{field}");
+        }
+    }
+
+    #[test]
+    fn date_requires_v2_and_the_seven_day_retry_window() {
+        let mut b = fixture();
+        b["day"] = json!(93);
+        assert!(!valid_batch(&b, 100));
+        b["schema"] = json!(2);
+        assert!(valid_batch(&b, 100));
+        assert!(valid_batch(&b, 93));
+        assert!(!valid_batch(&b, 101));
+        assert!(!valid_batch(&b, 92));
+        for bad in [json!(93.5), json!("93"), json!(null), json!(-1)] {
+            b["day"] = bad;
+            assert!(!valid_batch(&b, 100));
+        }
+        b["schema"] = json!(1);
+        b["day"] = json!(null);
+        assert!(!valid_batch(&b, 100));
+    }
+
+    #[test]
+    fn sensitive_feature_classes_have_no_breakdowns() {
+        for f in ["mission", "quality", "op_archive_check"] {
+            let mut b = fixture();
+            b["rows"][0]["feature"] = json!(f);
+            assert!(valid_batch(&b, 100));
+            b["rows"][1]["feature"] = json!(f);
+            assert!(!valid_batch(&b, 100));
         }
     }
 
@@ -128,16 +168,16 @@ mod tests {
         let mut b = fixture();
         let duplicate = b["rows"][1].clone();
         b["rows"].as_array_mut().unwrap().push(duplicate);
-        assert!(!valid_batch(&b));
+        assert!(!valid_batch(&b, 100));
         b["rows"][2]["value"] = json!("other");
-        assert!(valid_batch(&b));
+        assert!(valid_batch(&b, 100));
         b["rows"][2]["dimension"] = json!("version");
-        assert!(!valid_batch(&b));
+        assert!(!valid_batch(&b, 100));
         b["rows"] = json!([b["rows"][0], b["rows"][2]]);
-        assert!(valid_batch(&b));
+        assert!(valid_batch(&b, 100));
         b["rows"][1]["dimension"] = json!("os");
-        assert!(valid_batch(&b));
+        assert!(valid_batch(&b, 100));
         b["rows"][1]["value"] = json!("0.2");
-        assert!(!valid_batch(&b));
+        assert!(!valid_batch(&b, 100));
     }
 }

@@ -3677,6 +3677,14 @@ pub fn cmd_rsi_adopt(args: &Args) -> Result<i32> {
         require_independent: args.flag("require_independent_store"),
     };
     let report = rsi::adopt_checked(&project, &checked, baseline, reverify, &gate)?;
+    crate::mission::event(
+        &project.root,
+        if report.needs_owner {
+            "rsi_needs_owner"
+        } else {
+            "rsi_prepared"
+        },
+    );
     if args.flag("json") {
         say(&auth::python_json(
             &adopt_json(&report),
@@ -4143,6 +4151,9 @@ pub fn cmd_economics_usage(args: &Args) -> Result<i32> {
         }
     };
     let report = crate::usage::report(&project, days, &only, prices.as_ref())?;
+    if !only.is_empty() {
+        crate::mission::usage_observed(&project.root, &report.rows);
+    }
     if args.flag("json") {
         let value =
             serde_json::to_value(&report).map_err(|error| HarnessError::new(error.to_string()))?;

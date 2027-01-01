@@ -2090,6 +2090,7 @@ pub fn cmd_task_show(args: &Args) -> Result<i32> {
     let mut task = tasks::resolve(args.positionals.first().map(String::as_str).unwrap_or(""))?;
     crate::priority::refresh(&mut task);
     let context = crate::governance::brief(&task, crate::brief::DEFAULT_MAX_CHARS);
+    crate::governance::metrics::presented(&task, &context, &context);
     if args.flag("json") {
         let mut value =
             serde_json::to_value(&task).map_err(|error| HarnessError::new(error.to_string()))?;

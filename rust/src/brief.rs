@@ -712,6 +712,7 @@ fn render_default_brief(
         DEFAULT_MAX_CHARS
     };
     let task = task.cloned();
+    let mut governance = Vec::new();
     let priority_ladder = tasks::ladder_for(project);
     let mut head = vec![format!("{} You are {}.", MARK, identity_line()?)];
     let bio = config::load_engineer()?.engineer.bio;
@@ -807,7 +808,8 @@ fn render_default_brief(
             body.push(format!("  Next: {}", step));
         }
         body.push(format!("  {}", crate::asks::line(&task.id, Some(moment))?));
-        body.extend(crate::governance::brief(task, limit));
+        governance = crate::governance::brief(task, limit);
+        body.extend(governance.iter().cloned());
         for reminder in reminders {
             body.push(format!("  {}", reminder));
         }
@@ -1049,6 +1051,9 @@ fn render_default_brief(
             ),
         );
     }
+    if let Some(task) = task.as_ref() {
+        crate::governance::metrics::presented(task, &governance, &lines);
+    }
     Ok(lines.join("\n"))
 }
 
@@ -1083,6 +1088,7 @@ fn render_trimmed_brief(
         DEFAULT_MAX_CHARS
     };
     let task = task.cloned();
+    let mut governance = Vec::new();
     let resumed = source == "compact" || source == "resume";
     let mut head = vec![format!("{} You are {}.", MARK, identity_line()?)];
     let bio = engineer.engineer.bio;
@@ -1146,7 +1152,8 @@ fn render_trimmed_brief(
             must.push(format!("  Next: {}", step));
         }
         must.push(format!("  {}", authorization_line(project, limit)?));
-        optional.extend(crate::governance::brief(task, limit));
+        governance = crate::governance::brief(task, limit);
+        optional.extend(governance.iter().cloned());
         if task.state == "blocked" {
             if let Some(blocked) = &task.blocked {
                 let rec = if blocked.recommend.is_empty() {
@@ -1402,6 +1409,9 @@ fn render_trimmed_brief(
                 }
             ),
         );
+    }
+    if let Some(task) = task.as_ref() {
+        crate::governance::metrics::presented(task, &governance, &lines);
     }
     Ok(lines.join("\n"))
 }

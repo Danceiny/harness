@@ -120,3 +120,15 @@ Keep entire days containing critical outputs. Routine collection leaves evidence
 Use `retention-archive` and `retention-restore` for reversible compression of local copies in the current project.
 `retention-purge` requires the preview's `revision` and separate authorization matching that scope.
 Preview again if the material changes. Host originals stay outside cleanup.
+
+## Workbench batches and model budgets
+
+Local scanning does not authorize model calls. In scheduling settings, review the configured scribe, permission to send redacted task fields, daily token budget and validation sublimit. Enable global defaults first. Projects can inherit, disable, lower limits or choose manual, idle or scheduled runs. Changing the named model requires renewed authorization. Raw session history remains outside this permission.
+
+Run next batch selects up to 12 source versions in the chosen project. Only an explicit all-authorized selection spans projects. Changing the view leaves queued work in its original scope. Discovery still reads the local task index. Historical requests stay unassigned. The latest 24 completed items can show redacted originals when versions still match.
+
+Idle mode checks once a minute. Scheduled mode uses the configured interval. The local runner admits one item at a time after user work. Policy changes, enabling local governance and session end can wake it. Pause waits for the current item. Cancel preserves completed work. Force stop attempts to interrupt the worker and cannot reverse charges. Recovery leaves interrupted calls with unknown outcomes for reconciliation.
+
+Each UTC day, admission estimates 32,768 tokens per call and 65,536 per paired check. Actual usage can exceed estimates. Unknown usage holds further dispatch for that day. Each validation counts against both limits.
+
+Record explicit reuse with `harness govern cite --request - --json` and an object containing artifact id and destination task. The panel separates recall, display and citation. Sampling takes the first of every ten artifacts per project, kind and redacted JSON source length (under 1,024, 1,024–4,095 or at least 4,096 Unicode scalar values). Older records without a measured length and repair attempts do not advance the count. Paired replays extract requirements without running business actions. Confirmed omissions quarantine a version. Ambiguous results get one more check. A repair must pass before publication. Net estimates use cited samples with comparable prices. Missing prices remain unknown.

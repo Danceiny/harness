@@ -2,6 +2,8 @@ use serde_json::json;
 
 use super::seal::{Keys, Signed};
 use super::*;
+// Whoever reads the clock twice holds the environment: another test may pin it in between.
+use crate::testutil::Env;
 
 pub(super) fn member(name: &str, keys: &Keys) -> Member {
     Member {
@@ -62,6 +64,7 @@ fn a_message_is_bound_to_its_sender_and_receiver() {
 
 #[test]
 fn an_older_roster_is_refused() {
+    let _env = Env::none();
     let home = scratch("roster");
     let (owner, bob) = (Keys::new().unwrap(), Keys::new().unwrap());
     let state = State {
@@ -95,6 +98,7 @@ fn an_older_roster_is_refused() {
 
 #[test]
 fn an_invitation_reads_back_and_expires() {
+    let _env = Env::none();
     let keys = Keys::new().unwrap();
     let mut invitation = Invitation {
         team: "0123456789abcdef".into(),
@@ -116,6 +120,7 @@ fn an_invitation_reads_back_and_expires() {
 
 #[test]
 fn an_announcement_disappears_when_it_expires() {
+    let _env = Env::none();
     let home = scratch("news");
     let news = features::Announcement {
         id: "a".into(),
@@ -240,6 +245,7 @@ pub(super) fn summary_of(name: &str) -> serde_json::Value {
 
 #[test]
 fn a_summary_prepared_before_a_withdrawal_does_not_replace_it() {
+    let _env = Env::none();
     let home = scratch("withdrawn");
     let (ada, bob) = (Keys::new().unwrap(), Keys::new().unwrap());
     let state = State {

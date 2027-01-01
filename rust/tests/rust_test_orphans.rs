@@ -46,6 +46,8 @@ fn a_dead_owner_is_removed_and_a_live_or_unowned_directory_stays() {
         std::env::temp_dir().join(format!("harness-rust-test-orphans-{}", std::process::id()));
     let _ = fs::remove_dir_all(&root);
     fs::create_dir_all(&root).unwrap();
+    // Names of its own: a directory that any process names stays, and another gate may run this beside it.
+    let own = |what: &str| format!("harness-rust-test.{what}{}", std::process::id());
 
     let mut gone = Command::new("sleep")
         .arg("30")
@@ -57,10 +59,10 @@ fn a_dead_owner_is_removed_and_a_live_or_unowned_directory_stays() {
     let dead_start = started(dead_pid);
     gone.kill().unwrap();
     gone.wait().unwrap();
-    let dead = root.join("harness-rust-test.dead");
+    let dead = root.join(own("dead"));
     write_owner(&dead, dead_pid, &dead_start);
 
-    let unowned = root.join("harness-rust-test.unowned");
+    let unowned = root.join(own("unowned"));
     fs::create_dir_all(&unowned).unwrap();
     fs::write(unowned.join("kept"), b"scratch\n").unwrap();
 
@@ -70,21 +72,21 @@ fn a_dead_owner_is_removed_and_a_live_or_unowned_directory_stays() {
         .stderr(Stdio::null())
         .spawn()
         .expect("sleep stays alive");
-    let live_dir = root.join("harness-rust-test.live");
+    let live_dir = root.join(own("live"));
     write_owner(&live_dir, live.id(), &started(live.id()));
 
-    let reused = root.join("harness-rust-test.reused");
+    let reused = root.join(own("reused"));
     write_owner(&reused, live.id(), "Thu Jan  1 00:00:00 1970");
 
     // macOS replaces `sh -c 'sleep …' name` with `sleep`, and the name leaves the
     // process list. A loop keeps the shell, and the name, in `ps`.
     let mut named = Command::new("sh")
-        .args(["-c", "while :; do sleep 1; done", "harness-rust-test.named"])
+        .args(["-c", "while :; do sleep 1; done", &own("named")])
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
         .expect("a named process stays alive");
-    let named_dir = root.join("harness-rust-test.named");
+    let named_dir = root.join(own("named"));
     write_owner(&named_dir, dead_pid, &dead_start);
 
     // Give ps a moment to show the child command lines.

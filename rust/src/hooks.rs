@@ -1833,7 +1833,7 @@ fn prompt(run: &mut Run) -> Result<()> {
         }
         let added = inbox::add(
             run.project.as_ref().expect("the project is found"),
-            &text,
+            &raw_text,
             &run.session,
             &run.agent,
         )?;
@@ -10589,6 +10589,67 @@ command \"make verify\" completed (exit code 0)</summary>\n</task-notification>"
         let msgs = inbox::messages(&project);
         assert_eq!(msgs.len(), 1);
         assert_eq!(msgs[0].text, "Did the gate pass?");
+    }
+
+    /// The report of a subagent and the message of a peer session reach this hook as a prompt of their own. Filed as
+    /// the human's, each held the next stop until it was triaged. Nobody typed it.
+    #[test]
+    fn a_report_of_another_agent_is_not_logged_and_does_not_hold_the_stop() {
+        let mut world = world();
+        let project = Project::new(world.repo());
+        let report = "<agent-message from=\"a0c3\">\n[Subagent hand-back] The text below is the \
+final report of a subagent.\n  All is well.\n</agent-message>";
+        let peer = "<cross-session-message from=\"Fix the login\" from-session=\"local_1\" \
+hop-chain=\"a\">\nThe branch is pushed.\n</cross-session-message>";
+        for sent in [report, peer] {
+            let outcome = world.hook("prompt", json!({"prompt": sent}));
+            assert_eq!((outcome.code, outcome.stdout.as_str()), (0, ""), "{sent}");
+            assert!(inbox::messages(&project).is_empty(), "{sent}");
+            assert_eq!(world.hook("stop", json!({})).code, 0, "{sent}");
+        }
+
+        // What the human typed beside one arrives without it, and holds the stop as ever.
+        let mixed = format!("{report}\n\nMerge it.");
+        assert_eq!(world.hook("prompt", json!({"prompt": mixed})).code, 0);
+        let filed = inbox::messages(&project);
+        assert_eq!(filed.len(), 1);
+        assert_eq!(
+            (filed[0].id.as_str(), filed[0].text.as_str()),
+            ("M-1", "Merge it.")
+        );
+        let held = world.hook("stop", json!({}));
+        assert_eq!(held.code, 2, "{}", held.stderr);
+        assert!(held.stderr.contains("M-1"), "{}", held.stderr);
+    }
+
+    /// The ceiling counts the refusals since the human last spoke, and a report in between is not them speaking.
+    #[test]
+    fn a_report_of_another_agent_does_not_start_the_count_of_refusals_again() {
+        let mut world = world();
+        let project = Project::new(world.repo());
+        world.make_task("Add retry", "2h", &["Retries proven"], &[]);
+        let refused = || read_session_state(&project, "S1").stop.refused;
+        let report = "<agent-message from=\"a0c3\">\nPart one is in place.\n</agent-message>";
+        assert_eq!(world.hook("stop", json!({})).code, 2);
+        for (prompt, count) in [(report, 1), ("Go on.", 0)] {
+            assert_eq!(world.hook("prompt", json!({"prompt": prompt})).code, 0);
+            assert_eq!(refused(), count, "{prompt}");
+        }
+    }
+
+    /// With a notice gone from between two tags that the human names, the two look like another one.
+    #[test]
+    fn what_the_human_typed_around_a_notice_is_filed_whole() {
+        let mut world = world();
+        let project = Project::new(world.repo());
+        let (one, two) = (
+            "Why is <system-reminder> here?",
+            "Does </system-reminder> end it?",
+        );
+        let prompt = format!("{one}\n<system-reminder>\na note\n</system-reminder>\n{two}");
+        assert_eq!(world.hook("prompt", json!({"prompt": prompt})).code, 0);
+        let filed = inbox::messages(&project);
+        assert_eq!(filed[0].text, format!("{one}\n\n{two}"));
     }
 
     #[test]

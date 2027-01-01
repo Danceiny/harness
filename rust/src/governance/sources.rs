@@ -86,8 +86,12 @@ impl Inputs {
             let version = fingerprint(&json!([t, boundary]));
             out.versions.insert(t.id.clone(), version.clone());
             out.boundaries.insert(t.id.clone(), boundary);
-            let corrections = crate::correction::reminder(&messages, &t.id);
-            let holds = messages
+            let said = messages
+                .into_iter()
+                .filter_map(inbox::of_human)
+                .collect::<Vec<_>>();
+            let corrections = crate::correction::reminder(&said, &t.id);
+            let holds = said
                 .iter()
                 .filter(|m| matches!(m.kind.as_str(), "decision" | "feedback"))
                 .map(|m| json!({"id":m.id,"at":m.at,"text":m.text}))
@@ -179,7 +183,8 @@ pub(super) fn learn(op: &mut Operation, r: &Value, tasks: &[Task], inputs: &Inpu
                     sources.insert(format!("session:{}", s.id));
                 }
                 for m in &inputs.messages {
-                    if t.origin.contains(&m.id) || m.task == t.id {
+                    let of_task = t.origin.contains(&m.id) || m.task == t.id;
+                    if of_task && inbox::human_words(m).is_some() {
                         if !m.session.is_empty() {
                             sources.insert(format!("session:{}", m.session));
                         }

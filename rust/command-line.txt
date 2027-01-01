@@ -288,7 +288,7 @@ rsi reverify	--candidate-bin --fold --json --manifest --out --repeats --rsi --sp
 rsi rollback	--manifest
 rsi sample	
 rsi seeds	--blind --dir --json --only --repo --report --split --target-dir --verify
-schedule	--interval --once --passes --slots --stop --watch
+schedule	--interval --once --passes --rank --slots --stop --watch
 secret	
 secret check	
 secret list	--json

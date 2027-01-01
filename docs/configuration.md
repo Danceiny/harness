@@ -100,7 +100,7 @@ enforce = true               # false: the stop hook only reports
 max_blocks_without_progress = 3    # refusals in a row with no progress in between, then the task stalls; progress is
                                    # another open item, a changed tree or new evidence, not just any tool call
 max_blocks_same_gaps = 10          # refusals against the same open items even with progress in between
-max_blocks_per_turn = 12           # refusals in one turn, whatever the reasons
+max_blocks_per_turn = 12           # refusals since the human last wrote, whatever the reasons
 advance_queue = true               # offer the next task once on an explicit queue request or without prompt or reply text
 
 # --- the route checkpoint note (M3, #257) -------------------------------------------------------

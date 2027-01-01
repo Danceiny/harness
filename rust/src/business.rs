@@ -266,13 +266,17 @@ fn execute(args: &Args, row: &mut Decision, task: &Task) -> Result<()> {
 }
 
 pub(crate) fn apply(args: &Args) -> Result<Value> {
+    let proposed = match args.path.as_str() {
+        "decision propose" => crate::commands::task_arg(args)?,
+        _ => String::new(),
+    };
     let file = path();
     let _ledger = util::locked(&file, util::LOCK_TIMEOUT)?;
     let mut rows = read()?;
     let existing = rows.iter().position(|r| r.id == args.opt("id"));
     let task_id = match existing {
-        Some(i) => &rows[i].task,
-        None if args.path == "decision propose" => args.opt("task"),
+        Some(i) => rows[i].task.as_str(),
+        None if args.path == "decision propose" => &proposed,
         None => bail!("unknown business decision"),
     };
     if !crate::bundle::valid_task_id(task_id) {
@@ -374,6 +378,12 @@ mod tests {
         let mut proposal = proposal(&task);
         let first = apply(&proposal).unwrap();
         assert_eq!(apply(&proposal).unwrap(), first);
+        proposal.set("task", json!("schedule"));
+        assert_eq!(
+            apply(&proposal).unwrap(),
+            first,
+            "the task by a part of its id"
+        );
         proposal.set("evidence", json!("new date"));
         let second = apply(&proposal).unwrap();
         assert_eq!(first["id"], second["id"]);

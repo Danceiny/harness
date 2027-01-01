@@ -102,7 +102,7 @@ harness [-C <dir>] [--project <id>] <command> [<args>]
 | `harness checkpoint` | 在任务交接中记录进展。`--next "<line>"` 会把这一行写到「## Next steps」的最前面——接手的人下一步做什么——原有内容按顺序留在它下面（`--sync` 仅为兼容保留；不会提交任何东西） |
 | `harness handoff` | 打印交接；`--check` 检查它是否可移植 |
 | `harness sync` | 空操作：任务记录和交接只保存在工程师主目录，永不提交。用 `harness task export` / `harness task import` 迁移任务 |
-| `harness inbox list` | 尚未归类的人的消息 |
+| `harness inbox list` | 尚未归类的人的消息。`--all` 列出全部记录，并标出不是人写的 |
 | `harness inbox show` | 完整查看一条消息 |
 | `harness inbox add --summary "<summary>"` | 无钩子时补录脱敏摘要，仅保存在本地，不能代表用户叫停或决策。 |
 | `harness inbox triage` | 说明一条消息是什么：task、change、question、decision、feedback、stop、other。`--kind task` 需要 `--task <id>`（或 `harness task new --from M-n`）；没有时退出 1，消息保持未处理。新反馈必须选 `--scope personal`、`--scope task` 或 `--scope project`。项目要求需用 `--rule` 引用仓库规范或测试，详见[概念](concepts.zh-CN.md) |
@@ -128,7 +128,7 @@ harness [-C <dir>] [--project <id>] <command> [<args>]
 | `harness queue status` | 显示本位置的门禁槽位：持有者、等待者、pid 和进程组 |
 | `harness queue run` | 在位置门禁槽位里运行重命令：`harness queue run -- <command>`。按 Ctrl-C，或对 `harness queue status` 显示的 pid 执行 `kill`，命令会一起停下并放出槽位 |
 | `harness prove` | 运行任意命令并保留输出作为证据：`harness prove -- <command>` |
-| `harness evidence list` | 手上项目的最近运行（`--json`）：工作目录所在仓库、`--project <id>` 或当前项目；`--all` 跨所有项目。在仓库外且没有当前项目时说明情况并以 0 退出 |
+| `harness evidence list` | 手上项目的最近运行（`--json`）：工作目录所在仓库、`--project <id>` 或当前项目；`--all` 跨所有项目，`--task <id>` 只看一个任务（已经不在这里的任务要给完整编号）。在仓库外且没有当前项目时说明情况并以 0 退出 |
 | `harness chain` | 画出交接里的调用链连同它停下来的地方，并核对时间、重试和形状（有问题时以 2 退出）；`--from <file.py>:<函数>` 从 Python 代码起草表格，含强弱；`--against <file.py>:<函数>` 指出代码和表格不一致的地方 → [调用链](configuration.zh-CN.md) |
 | `harness timeline` | 把提交、有记录的运行、事件，以及导入的部署、配置或日志文件放到同一个时钟（UTC）下，每条都带来源；没人记录的时段写 `no data` → [发生了什么，为什么](concepts.zh-CN.md#发生了什么为什么) |
 | `harness upkeep` | 没人提但已到期的事：旧的锁文件、在同一提交上既通过又失败的检查，以及 `[[upkeep]]` 里声明的事；每条都有依据和建任务的命令；它不执行也不建任务 → [日常维护](fundamentals.zh-CN.md#日常维护) |
@@ -354,7 +354,7 @@ harness [-C <dir>] [--project <id>] <command> [<args>]
 | `harness lease add` | 登记任务启动的进程、路径、容器或工作树；`--env <name>` 记录它服务的环境（同一端口或 profile 名在不同环境里不是同一个东西） |
 | `harness lease list` | 当前持有什么 |
 | `harness lease release` | 立即归还一个 |
-| `harness gc` | 归还过期租约、已关闭任务的租约以及超过保留期的证据和原文随之删除的会话记录，删除[写到一半被终止](concepts.zh-CN.md#租约与回收)留下的文件，说明[归还了多少磁盘、内存和处理器](concepts.zh-CN.md#租约与回收)，并点名（但不碰）本检出里没有租约覆盖的 git 工作树；`--dry-run`；`--all` 处理所有项目，不加只处理本项目。`--auto` 是 hook 运行的方式：只处理无需请求就已到期的，且不点名任何东西。带租约、含已初始化子模块或带无原因裸 git 锁的工作树，只要干净就归还；脏子模块和带原因的锁会保留并在输出里说明（→ [租约与回收](concepts.zh-CN.md#租约与回收)） |
+| `harness gc` | 归还过期租约、已关闭任务的租约以及超过保留期的证据和原文随之删除的会话记录，删除[写到一半被终止](concepts.zh-CN.md#租约与回收)留下的文件，说明[归还了多少磁盘、内存和处理器](concepts.zh-CN.md#租约与回收)，并点名（但不碰）本检出里没有租约覆盖的 git 工作树；`--dry-run`；`--all` 处理所有项目，不加只处理本项目。`--task <id>` 归还这个任务持有的全部东西，不论从哪里登记，别的租约一律不动。`--auto` 是 hook 运行的方式：只处理无需请求就已到期的，且不点名任何东西。带租约、含已初始化子模块或带无原因裸 git 锁的工作树，只要干净就归还；脏子模块和带原因的锁会保留并在输出里说明（→ [租约与回收](concepts.zh-CN.md#租约与回收)） |
 | `harness resource status` | 以 JSON 显示主机容量、压力、活跃命令持有者、优先级与等待队列 |
 | `harness resource run` | 在共享槽位中运行前台命令：`--priority interactive\|normal\|low`、`--interactive`、`--parent <id>`、`--task <id>`、`--adaptive`；见[主机资源管理](host-resources.zh-CN.md#使用-p1-2压力优先级与父预算) |
 | `harness resource disk` | 统计托管临时目录和可选路径（KiB）；只有 `--apply` 会删除闲置的托管临时目录 |

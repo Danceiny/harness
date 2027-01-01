@@ -838,6 +838,27 @@ mod tests {
         assert_eq!(every(&gone), Vec::<String>::new());
     }
 
+    /// A report filed as the human's message before harness knew one is not what they asked for.
+    #[test]
+    fn only_the_human_asked_for_it_in_their_words() {
+        let world = World::new("facts-asked-");
+        let task = world.task("Add a retry to the payment client");
+        let project = Project::new(&world.repo);
+        let file = |text: &str| {
+            let id = crate::inbox::file_as_before(&project, text, "S1");
+            crate::inbox::triage_as_before(&id, "task", &task.id, "", "");
+        };
+        file("<agent-message from=\"a0c3\">\nThey want a retry.\n</agent-message>");
+        let worth = || Known::new(Some(&task), "task").at("worth");
+        assert_eq!(worth(), Vec::<String>::new());
+        file("Please add a retry");
+        let asked = worth().join("\n");
+        assert!(
+            asked.contains("in these words: “Please add a retry” [M-2, 2026-03-01]"),
+            "{asked}"
+        );
+    }
+
     #[test]
     fn work_called_off_after_a_while_comes_back_and_a_slip_does_not() {
         let mut world = World::new("facts-cancelled-");

@@ -13,9 +13,16 @@ use std::{
 };
 
 pub fn preview() -> Result<Value> {
+    preview_with(false)
+}
+
+/// The preview with an explicit ranking mode: `rec05` orders ready tasks by REC-05 (promotion
+/// after `promote_after`, damage from observed harm, stable order, reason per pair); the default
+/// keeps the priority ordering (#776).
+pub fn preview_with(rec05: bool) -> Result<Value> {
     let (all, mut gaps) = governance::inventory()?;
     gaps.sort();
-    let mut report = rank(&all, util::try_now()?)?;
+    let mut report = rank_with(&all, util::try_now()?, rec05)?;
     report["gaps"] = json!(gaps);
     Ok(report)
 }
@@ -63,7 +70,12 @@ fn hold_reason(t: &Task) -> String {
     reason
 }
 
+#[cfg(test)]
 fn rank(all: &[Task], now: Moment) -> Result<Value> {
+    rank_with(all, now, false)
+}
+
+fn rank_with(all: &[Task], now: Moment, rec05: bool) -> Result<Value> {
     let mut by_id = BTreeMap::new();
     for task in all {
         by_id.entry(task.id.as_str()).or_insert(task);
@@ -269,12 +281,336 @@ fn rank(all: &[Task], now: Moment) -> Result<Value> {
             stated.iter().position(|named| named == *id)
         });
     }
-    let mut report = json!({"ready":ready.into_iter().map(|(_,r)|r).collect::<Vec<_>>(),
-        "waiting":waiting});
+    let mut ready: Vec<Value> = ready.into_iter().map(|(_, r)| r).collect();
+    let mut waiting: Vec<Value> = waiting;
+    if rec05 {
+        apply_rec05(&mut ready, &mut waiting, &by_id, now);
+    }
+    let mut report = json!({"ready":ready, "waiting":waiting});
     if legacy {
         report["promote_after_seconds"] = json!(14_400);
     }
     Ok(report)
+}
+
+/// Order ready tasks by REC-05: ready tasks are units of the seeded engine, unmet `needs` are
+/// their prerequisites, harm under way observed on a task is its damage, a task that shares a
+/// recorded execution (a merge) is one unit with its leader, and promotion after
+/// `promote_after` seconds of uninterrupted readiness outranks every later arrival. The order,
+/// damage, cycle and pair reasons are added to the rows, so A3 can print them.
+fn apply_rec05(
+    ready: &mut Vec<Value>,
+    waiting: &mut [Value],
+    by_id: &BTreeMap<&str, &Task>,
+    now: Moment,
+) {
+    use crate::schedule_rank::{Engine, Policy, SeedHarm, SeedState, SeedUnit};
+    let policy = Policy::default();
+    let mut leader_of: BTreeMap<&str, &str> = BTreeMap::new();
+    let mut members: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+    for row in ready.iter().chain(waiting.iter()) {
+        let Some(id) = row["id"].as_str() else {
+            continue;
+        };
+        let leader = row["queue_leader"]
+            .as_str()
+            .filter(|leader| !leader.is_empty())
+            .unwrap_or(id);
+        leader_of.insert(id, leader);
+    }
+    for (&id, &leader) in &leader_of {
+        members.entry(leader).or_default().push(id);
+    }
+    for list in members.values_mut() {
+        list.sort_unstable();
+    }
+    let key_of =
+        |task: &str| -> String { leader_of.get(task).copied().unwrap_or(task).to_string() };
+    let mut satisfied: Vec<String> = Vec::new();
+    let mut units: Vec<SeedUnit> = Vec::new();
+    let mut seen_units: BTreeSet<String> = BTreeSet::new();
+    let mut push_unit =
+        |key: String, tasks: Vec<String>, requires: Vec<String>, state: SeedState| {
+            if seen_units.insert(key.clone()) {
+                units.push(SeedUnit {
+                    key,
+                    tasks,
+                    requires,
+                    state,
+                });
+            }
+        };
+    for row in ready.iter() {
+        let Some(id) = row["id"].as_str() else {
+            continue;
+        };
+        let key = key_of(id);
+        if key != id {
+            continue; // a shared task follows its leader's unit
+        }
+        let since = row["ready_since"]
+            .as_str()
+            .and_then(|text| util::parse_iso(text).ok())
+            .unwrap_or(now)
+            .min(now);
+        let tasks = members
+            .get(id)
+            .cloned()
+            .unwrap_or_else(|| vec![id])
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        let requires = requires_of(id, by_id, &key_of, &mut satisfied);
+        push_unit(key, tasks, requires, SeedState::Ready(since));
+    }
+    // A waiting task whose only barrier is an unmet dependency is a blocked unit; anything else
+    // (paused, held, blocked by a fact, occupied workspace, pending approval) is not dispatched
+    // by REC-05 either and stays in `waiting`.
+    for row in waiting.iter() {
+        let Some(id) = row["id"].as_str() else {
+            continue;
+        };
+        if row["state"] != "queued" {
+            continue;
+        }
+        if row["queue_leader"]
+            .as_str()
+            .is_some_and(|leader| leader != id)
+        {
+            continue;
+        }
+        let reasons = row["reasons"].as_array().cloned().unwrap_or_default();
+        let dependency_only = !reasons.is_empty()
+            && reasons.iter().all(|reason| {
+                reason.as_str().is_some_and(|text| {
+                    text.starts_with("needs ")
+                        || text == "queue: blocked"
+                        || text == "deferred by priority"
+                })
+            });
+        if !dependency_only {
+            continue;
+        }
+        let key = key_of(id);
+        if key != id {
+            continue;
+        }
+        let tasks = members
+            .get(id)
+            .cloned()
+            .unwrap_or_else(|| vec![id])
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        let requires = requires_of(id, by_id, &key_of, &mut satisfied);
+        if requires.is_empty() {
+            continue;
+        }
+        let since = util::parse_iso(&by_id[id].updated)
+            .or_else(|_| util::parse_iso(&by_id[id].created))
+            .unwrap_or(now)
+            .min(now);
+        push_unit(key, tasks, requires, SeedState::Blocked(since));
+    }
+    let mut harm: Vec<SeedHarm> = Vec::new();
+    for task in by_id.values() {
+        let ladder = tasks::ladder_of(task);
+        if tasks::harm_under_way(task, &ladder) {
+            let at = util::parse_iso(&task.updated)
+                .or_else(|_| util::parse_iso(&task.created))
+                .unwrap_or(now)
+                .min(now);
+            let evidence = if task.why_urgent.is_empty() {
+                Some(task.severity_evidence.clone()).filter(|text| !text.is_empty())
+            } else {
+                Some(task.why_urgent.clone())
+            };
+            harm.push(SeedHarm {
+                task: task.id.clone(),
+                severity: 5,
+                at,
+                evidence,
+            });
+        }
+    }
+    let engine = Engine::seeded(policy.clone(), units, &satisfied, harm, now);
+    let order = engine.rec05_order(Some(now));
+
+    let mut by_key: BTreeMap<String, Value> = BTreeMap::new();
+    for row in ready.drain(..) {
+        if let Some(id) = row["id"].as_str() {
+            by_key.insert(id.to_string(), row);
+        }
+    }
+    let damage = &order.damage;
+    let promote = crate::schedule_rank::span(policy.promote_after);
+    let mut ranked: Vec<Value> = Vec::new();
+    for (rank, key) in order.ready.iter().enumerate() {
+        let Some(mut row) = by_key.remove(key) else {
+            continue;
+        };
+        let lane = order.lane.get(key).copied().unwrap_or("damage");
+        let ready_since = row["ready_since"].as_str().unwrap_or_default().to_string();
+        let waiting_seconds = util::parse_iso(&ready_since)
+            .map(|since| (now - since).num_seconds().max(0))
+            .unwrap_or(0);
+        let mut reasons: Vec<String> = row["reasons"]
+            .as_array()
+            .map(|list| {
+                list.iter()
+                    .map(|r| r.as_str().unwrap_or("").to_string())
+                    .collect()
+            })
+            .unwrap_or_default();
+        reasons.push(format!(
+            "排序依据：{}",
+            if lane == "promoted" {
+                format!("已提升（等待 ≥ {promote}），提升后按就绪先后")
+            } else {
+                "实际损害从大到小，同损害按就绪先后".into()
+            }
+        ));
+        if let Some((ahead, behind)) = order.neighbours.get(key) {
+            if let Some(ahead) = ahead.as_ref().filter(|a| !a.is_null()) {
+                reasons.push(format!(
+                    "排在 {} 之后：{}",
+                    ahead["key"].as_str().unwrap_or(""),
+                    neighbour_text(
+                        &ahead["because"],
+                        damage.get(key),
+                        damage.get(ahead["key"].as_str().unwrap_or("")),
+                        false,
+                        &promote
+                    )
+                ));
+            }
+            if let Some(behind) = behind.as_ref().filter(|b| !b.is_null()) {
+                reasons.push(format!(
+                    "排在 {} 之前：{}",
+                    behind["key"].as_str().unwrap_or(""),
+                    neighbour_text(
+                        &behind["because"],
+                        damage.get(key),
+                        damage.get(behind["key"].as_str().unwrap_or("")),
+                        true,
+                        &promote
+                    )
+                ));
+            }
+        }
+        row["rank"] = json!(rank + 1);
+        row["lane"] = json!(lane);
+        row["promoted"] = json!(lane == "promoted");
+        row["rec05_damage"] = damage.get(key).cloned().unwrap_or(Value::Null);
+        row["waiting"] = json!(waiting_seconds);
+        let (ahead, behind) = order.neighbours.get(key).cloned().unwrap_or((None, None));
+        row["ahead"] = ahead.unwrap_or(Value::Null);
+        row["behind"] = behind.unwrap_or(Value::Null);
+        row["reasons"] = json!(reasons);
+        ranked.push(row);
+    }
+    // Any ready row the engine did not place (a task that is somehow not in `by_id`) keeps a
+    // place after the ranked ones rather than vanishing.
+    for (_, row) in by_key {
+        ranked.push(row);
+    }
+    *ready = ranked;
+
+    for row in waiting.iter_mut() {
+        let Some(id) = row["id"].as_str().map(str::to_string) else {
+            continue;
+        };
+        if let Some(damage) = damage.get(&id) {
+            row["rec05_damage"] = damage.clone();
+        }
+        if let Some(cycle) = order.cycles.get(&id) {
+            if let Some(path) = cycle {
+                row["cycle"] = json!(path);
+            }
+        }
+        if let Some(unmet) = order.waiting_for.get(&id) {
+            row["waiting_for"] = json!(unmet);
+            if let Some(cycle) = order.cycles.get(&id).and_then(Option::as_ref) {
+                let mut reasons: Vec<String> = row["reasons"]
+                    .as_array()
+                    .map(|list| {
+                        list.iter()
+                            .map(|r| r.as_str().unwrap_or("").to_string())
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                reasons.push(format!(
+                    "死锁：{} 互相等待，环上的单元谁都不会就绪",
+                    cycle.join(" → ")
+                ));
+                row["reasons"] = json!(reasons);
+            }
+        }
+    }
+}
+
+/// The prerequisites of the unit led by `id`: the leader's own unmet `needs` plus every member's,
+/// mapped to the unit keys that satisfy them. A need that is done is satisfied and dropped.
+fn requires_of(
+    id: &str,
+    by_id: &BTreeMap<&str, &Task>,
+    key_of: &dyn Fn(&str) -> String,
+    satisfied: &mut Vec<String>,
+) -> Vec<String> {
+    let mut needs: Vec<String> = Vec::new();
+    // The leader's own needs and every member's that shares this leader's unit.
+    for (&task_id, &task) in by_id.iter() {
+        if task_id == id || key_of(task_id) == id {
+            needs.extend(task.needs.iter().cloned());
+        }
+    }
+    needs.sort();
+    needs.dedup();
+    let mut requires: Vec<String> = Vec::new();
+    for need in needs {
+        match by_id.get(need.as_str()) {
+            Some(other) if other.state == "done" => satisfied.push(key_of(&need)),
+            _ => requires.push(key_of(&need)),
+        }
+    }
+    requires.sort();
+    requires.dedup();
+    requires
+}
+
+fn neighbour_text(
+    because: &Value,
+    ours: Option<&Value>,
+    theirs: Option<&Value>,
+    speaking_as_ahead: bool,
+    promote: &str,
+) -> String {
+    let total = |value: Option<&Value>| value.map_or(0, |d| d["total"].as_i64().unwrap_or(0));
+    match because.as_str() {
+        Some("a-promoted") => {
+            if speaking_as_ahead {
+                format!("我已提升（等待 ≥ {promote}），对方还没有")
+            } else {
+                format!("对方已提升（等待 ≥ {promote}），我还没有")
+            }
+        }
+        Some("more-damage") => {
+            let (a, b) = (total(ours), total(theirs));
+            if speaking_as_ahead {
+                format!("我的实际损害更大（{a} > {b}）")
+            } else {
+                format!("对方的实际损害更大（{a} > {b}）")
+            }
+        }
+        Some("older") => {
+            if speaking_as_ahead {
+                "同一档，我就绪更早".into()
+            } else {
+                "同一档，对方就绪更早".into()
+            }
+        }
+        _ => "完全相同，按键名".into(),
+    }
 }
 
 #[cfg(test)]
@@ -723,6 +1059,211 @@ mod tests {
         assert_eq!(result["ready"][0]["harm_sources"], json!(["T-b"]));
         assert_eq!(result["ready"][0]["priority"], "P0");
         assert_eq!(result["waiting"][0]["queue_leader"], "T-a");
+    }
+
+    #[test]
+    fn rec05_a_cycle_blocks_both_sides_names_the_loop_and_leaves_independent_work_runnable() {
+        let home = Home::new("rec05-cycle-");
+        let now = util::parse_iso("2026-01-05T08:00:00Z").unwrap();
+        let mut a = task(&home, "T-a", &["T-b"]);
+        a.harm = "now".into();
+        a.why_urgent = "Orders are failing in production".into();
+        let b = task(&home, "T-b", &["T-a"]);
+        let c = task(&home, "T-c", &[]);
+        let all = vec![a, b, c];
+        let report = rank_with(&all, now, true).unwrap();
+        let ready: Vec<&str> = report["ready"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|row| row["id"].as_str().unwrap())
+            .collect();
+        assert_eq!(
+            ready,
+            vec!["T-c"],
+            "an independent task still runs: {report}"
+        );
+        let waiting = report["waiting"].as_array().unwrap();
+        let row = |id: &str| waiting.iter().find(|row| row["id"] == id).unwrap();
+        assert_eq!(row("T-a")["cycle"], json!(["T-a", "T-b", "T-a"]));
+        assert_eq!(row("T-b")["cycle"], json!(["T-b", "T-a", "T-b"]));
+        for id in ["T-a", "T-b"] {
+            let reasons: Vec<&str> = row(id)["reasons"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|r| r.as_str().unwrap())
+                .collect();
+            assert!(
+                reasons
+                    .iter()
+                    .any(|reason| reason.starts_with("死锁：") && reason.contains("→")),
+                "{id} must name the loop: {reasons:?}"
+            );
+        }
+        // The harm on T-a reaches the unit that blocks it, counted once.
+        assert_eq!(row("T-b")["rec05_damage"]["total"], json!(5));
+        assert_eq!(row("T-a")["rec05_damage"]["total"], json!(5));
+    }
+
+    #[test]
+    fn rec05_a_p0_label_without_observed_harm_ranks_behind_damage_and_promoted_waiting() {
+        let home = Home::new("rec05-label-");
+        let now = util::parse_iso("2026-01-05T12:00:00Z").unwrap();
+        let mut old = task(&home, "T-old", &[]);
+        old.created = "2026-01-05T06:00:00Z".into();
+        old.updated = "2026-01-05T06:00:00Z".into();
+        let mut hurt = task(&home, "T-hurt", &[]);
+        hurt.created = "2026-01-05T11:50:00Z".into();
+        hurt.updated = "2026-01-05T11:50:00Z".into();
+        hurt.harm = "now".into();
+        hurt.why_urgent = "Orders are failing in production".into();
+        let mut urgent = task(&home, "T-urgent", &[]);
+        urgent.created = "2026-01-05T11:55:00Z".into();
+        urgent.updated = "2026-01-05T11:55:00Z".into();
+        urgent.urgent = Some(true);
+        urgent.important = true;
+        let mut window = task(&home, "T-window", &[]);
+        window.created = "2026-01-05T11:56:00Z".into();
+        window.updated = "2026-01-05T11:56:00Z".into();
+        window.critical_at = "2026-01-05T11:30:00Z".into();
+        window.deadline = Some("2026-01-05T13:00:00Z".into());
+        window.why_urgent = "The only filing window closes at 13:00".into();
+        let all = vec![old, hurt, urgent, window];
+        let report = rank_with(&all, now, true).unwrap();
+        let ready = report["ready"].as_array().unwrap();
+        let ids: Vec<&str> = ready
+            .iter()
+            .map(|row| row["id"].as_str().unwrap())
+            .collect();
+        // T-urgent (an explicit urgent flag) and T-window (P0 by its hard window) are both P0 by
+        // the priority model, yet declare no observed harm: their damage is 0 and REC-05 does
+        // not let a label pass either the harmed task or the promoted waiting one. Between the
+        // two zero-damage tasks, the one that became ready earlier (T-urgent) goes first.
+        assert_eq!(
+            ids,
+            vec!["T-old", "T-hurt", "T-urgent", "T-window"],
+            "{report}"
+        );
+        // A bare urgent flag is no longer P0 under the priority model; the hard window is.
+        assert_eq!(ready[2]["priority"], "P2");
+        assert_eq!(ready[2]["priority_review"], json!(true));
+        assert_eq!(ready[3]["priority"], "P0");
+        assert_eq!(ready[2]["rec05_damage"]["total"], json!(0));
+        assert_eq!(ready[3]["rec05_damage"]["total"], json!(0));
+        assert_eq!(ready[1]["rec05_damage"]["total"], json!(5));
+        assert_eq!(ready[0]["lane"], json!("promoted"));
+        assert_eq!(ready[1]["lane"], json!("damage"));
+        assert_eq!(
+            ready[1]["ahead"],
+            json!({"key": "T-old", "because": "a-promoted"})
+        );
+        assert_eq!(
+            ready[2]["ahead"],
+            json!({"key": "T-hurt", "because": "more-damage"})
+        );
+        assert_eq!(
+            ready[3]["ahead"],
+            json!({"key": "T-urgent", "because": "older"})
+        );
+    }
+
+    #[test]
+    fn rec05_a_waiting_task_is_promoted_at_four_hours_and_no_later_arrival_overtakes_it() {
+        let home = Home::new("rec05-flood-");
+        // The waiting task became ready an hour before the first arrival, so its promotion
+        // comes first even among units that are promoted later.
+        let start = util::parse_iso("2026-01-05T08:00:00Z").unwrap();
+        let low_ready = start - chrono::TimeDelta::hours(1);
+        let mut low = task(&home, "T-low", &[]);
+        low.created = util::iso(low_ready);
+        low.updated = util::iso(low_ready);
+        let mut all = vec![low];
+        let mut arrivals = 0_u32;
+        let mut step = 0_u32;
+        while step < 12 {
+            let at = start + chrono::TimeDelta::minutes(20 * step as i64);
+            let mut high = task(&home, &format!("T-high-{step}"), &[]);
+            high.created = util::iso(at);
+            high.updated = util::iso(at);
+            high.harm = "now".into();
+            high.why_urgent = "Orders are failing in production".into();
+            all.push(high);
+            arrivals += 1;
+            // The arrival is ready at `at`; time moves on a second past it.
+            let as_of = at + chrono::TimeDelta::seconds(1);
+            let report = rank_with(&all, as_of, true).unwrap();
+            let ready = report["ready"].as_array().unwrap();
+            let position = ready.iter().position(|row| row["id"] == "T-low").unwrap();
+            let overtakers = position as u32;
+            assert!(
+                overtakers <= arrivals,
+                "step {step}: {overtakers} overtakers > {arrivals} arrivals in the window"
+            );
+            if as_of < low_ready + chrono::TimeDelta::seconds(14_400) {
+                assert_eq!(ready[position]["lane"], json!("damage"));
+                assert_eq!(ready[position]["rec05_damage"]["total"], json!(0));
+                assert!(position > 0, "higher damage goes first before promotion");
+            } else {
+                assert_eq!(ready[position]["lane"], json!("promoted"));
+                assert_eq!(
+                    position, 0,
+                    "promoted first, and its 07:00 wait is the oldest"
+                );
+            }
+            step += 1;
+        }
+        // Exactly four hours after it became ready: promoted, first, ahead of every arrival.
+        let due = low_ready + chrono::TimeDelta::seconds(14_400);
+        let report = rank_with(&all, due, true).unwrap();
+        let ready = report["ready"].as_array().unwrap();
+        assert_eq!(ready[0]["id"], "T-low", "{ready:?}");
+        assert_eq!(ready[0]["lane"], json!("promoted"));
+        assert_eq!(ready[0]["promoted"], json!(true));
+        assert!(ready[0]["waiting"].as_i64().unwrap() >= 14_400);
+        // The first arrival became ready an hour later, so it has waited only three hours.
+        assert_eq!(ready[1]["id"], "T-high-0", "{ready:?}");
+        assert_eq!(ready[1]["lane"], json!("damage"));
+        assert_eq!(
+            ready[0]["behind"],
+            json!({"key": "T-high-0", "because": "a-promoted"})
+        );
+        // An arrival after promotion sits behind it, whatever its damage.
+        let mut late = task(&home, "T-late", &[]);
+        late.created = "2026-01-05T12:10:00Z".into();
+        late.updated = "2026-01-05T12:10:00Z".into();
+        late.harm = "now".into();
+        late.why_urgent = "Orders are failing in production".into();
+        all.push(late);
+        let after = util::parse_iso("2026-01-05T12:10:00Z").unwrap();
+        let report = rank_with(&all, after, true).unwrap();
+        let ready = report["ready"].as_array().unwrap();
+        assert_eq!(ready[0]["id"], "T-low", "{ready:?}");
+        let late_at = ready.iter().position(|row| row["id"] == "T-late").unwrap();
+        assert!(late_at > 0, "the late arrival is behind the promoted one");
+        // The starvation bound: every unit still ahead of T-low after promotion became ready
+        // inside [T-low ready, T-low ready + promote_after) — the overtakers are bounded by the
+        // units that became ready in that window (12 arrivals here, 0 in the window before the
+        // arrival and 12 inside it), and never by later ones.
+        let window = (low_ready, low_ready + chrono::TimeDelta::seconds(14_400));
+        let ahead: Vec<&str> = ready
+            .iter()
+            .take_while(|row| row["id"] != "T-low")
+            .map(|row| row["id"].as_str().unwrap())
+            .collect();
+        assert!(ahead.len() <= 12, "{ahead:?} ahead of the promoted task");
+        for id in ahead {
+            let ready_since = util::parse_iso(
+                ready[ready.iter().position(|r| r["id"] == id).unwrap()]["ready_since"]
+                    .as_str()
+                    .unwrap(),
+            )
+            .unwrap();
+            assert!(
+                ready_since < window.1,
+                "{id} became ready after the promotion window"
+            );
+        }
     }
 
     #[test]

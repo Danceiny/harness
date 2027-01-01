@@ -458,7 +458,7 @@ pub struct StopConfig {
     /// After this many refusals without progress the task is marked stalled, the human is told, and the session may stop.
     pub max_blocks_without_progress: i64,
     pub max_blocks_same_gaps: i64,
-    /// Whatever the reasons, one turn is refused no more often than this.
+    /// Whatever the reasons, no more stops than this are refused until the human writes again.
     pub max_blocks_per_turn: i64,
     /// With nothing in hand and tasks waiting, a stop is refused once with the next task named.
     pub advance_queue: bool,

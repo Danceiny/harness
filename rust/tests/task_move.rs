@@ -547,10 +547,10 @@ fn what_is_still_open_moves_with_the_task() {
     // The way out that the item names does get rid of it.
     let (_, said) = world.harness("s1", "feat", &["dod", "check"]);
     assert!(
-        said.contains(&format!("`harness gc --all --task {task}`")),
+        said.contains(&format!("`harness gc --task {task}`")),
         "{said}"
     );
-    world.ok("feat", &["gc", "--all", "--task", &task]);
+    world.ok("feat", &["gc", "--task", &task]);
     assert_eq!(world.verdicts("feat")("leases"), "pass");
 }
 

@@ -116,10 +116,19 @@ pub(crate) fn origin(item: &crate::tasks::Item) -> Option<&str> {
     item.rest.get("correction_from")?.as_str()
 }
 
+/// Does the check taken from this message still hold? Until the human withdraws the message. One that another agent sent,
+/// and that was filed as theirs, can also be put aside. Missing inbox data must never disable a check.
+pub(crate) fn holds(messages: &[Message], task: &str, id: &str) -> bool {
+    let aside = messages
+        .iter()
+        .any(|m| m.id == id && !confirmed(m, task) && crate::inbox::human_words(m).is_none());
+    !aside && !withdrawn(messages, task, id)
+}
+
 pub(crate) fn protects(task: &crate::tasks::Task, item: &crate::tasks::Item) -> bool {
     origin(item).is_some_and(|id| {
         let project = crate::paths::Project::new(std::path::Path::new(&task.root));
-        !withdrawn(&crate::inbox::messages(&project), &task.id, id)
+        holds(&crate::inbox::logged(&project), &task.id, id)
     })
 }
 

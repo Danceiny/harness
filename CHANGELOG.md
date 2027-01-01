@@ -7,6 +7,26 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **What a task started is found and given back from any directory.** <!-- cli fix leases-by-task -->
+  A lease registered for a task from another project, or from outside any project, was invisible to the task's `leases`
+  item and to `harness gc --task`: the server still ran, the item said `PASS` and the task could be finished. Both now go
+  by the task. Only what is registered for that task is given back; what belongs to another task, to none, or was found by
+  a hook in another project, stays. Without `--task`, `harness gc` does what it did. `harness gc --task` works where there
+  is no project, and there `harness lease add` counts what it registers for the task in hand. The `--cleanup` command of a
+  lease now runs in the workspace the lease was registered in, or in that directory when there was no project, and no
+  longer in the project you give it back from. When that place is gone, `harness gc` runs it in an empty directory, because
+  in another checkout the same names are other things, and says so; `harness lease release <id>` runs it where you are. A
+  task that moved to another checkout no longer needs `gc --all`.
+- **`--task` takes a part of a task id in every command that uses it, as its help says, and refuses a task that does not exist.** <!-- cli fix task-option-names-a-task -->
+  `prove`, `auth request`, `worker use`, `worker deliver`, `evidence list` and `archive` took the words as typed: a run
+  proven for `load-test` was kept under `load-test`, and the evidence of the task did not show it. A name that fitted no
+  task went through without a word, also in `verify` and `report`, which then went on without the task. A part of an id
+  now becomes the whole id. A name that fits no task, or more than one, is an error: nothing runs and nothing is
+  recorded. The whole id of a task that was handed to somebody else is refused too, also when another id begins with it.
+  `team wake` and `decision propose` refused a part of an id and take it now, and `harness clock --task` works outside a
+  project. Without `--task` nothing changes. The evidence of a task that is no longer here is still listed under its
+  whole id, and the list says so. What was recorded earlier under a part of an id keeps that name;
+  `harness evidence list` shows it.
 - **Cleaning up after the tests no longer hits a run that is still going, and nobody waits for it.** <!-- test gate-leaves-nothing-behind -->
   `scripts/rust-test.sh` deletes what a killed run left behind, and asks `ps` whether that run is over. In a sandbox on a
   Mac `ps` cannot start, and in another time zone or language it tells another start time: then a run that was still going
@@ -24,6 +44,13 @@ All notable changes to this project are recorded here. The format follows
   [Field work and workflows](docs/workflow.md) check source material without Git and use the current project's
   capabilities for live checks. A private suggestion needs submission and role review. Public and directed editions
   need separate confirmation and local adoption. Verified withdrawals take effect on sync.
+- **The report of a subagent no longer counts as the human's word.** <!-- cli fix agent-reports-are-not-messages -->
+  The report of a subagent and the message of another session were logged as messages from the human (`M-1`), and a
+  command that asks for the human's word with `--from` took them for it. They are no longer logged, and what the human
+  wrote in the same prompt still is, also when it names a tag of the agent tool. Reports logged before stay in the log,
+  and `harness inbox list --all` marks them. Every command that takes the human's word now refuses them and says why.
+  A report no longer starts a new turn: refused stops add up until the human writes again (`max_blocks_per_turn`)
+  ([details](docs/concepts.md#inbox-the-front-desk)).
 
 ## [0.2.26] - 2027-01-01
 - Record desktop workbench action outcomes separately from CLI exits. <!-- cli feature desktop-observations -->
@@ -99,6 +126,8 @@ All notable changes to this project are recorded here. The format follows
   On a busy Mac `lsof` often needs more than five seconds. The scan then treated every stdio peer as unchecked, and a server whose client had gone stayed `unknown` instead of `orphan`.
 - **The Orca plugin's `--try` demo installs the release the plugin itself ships.** <!-- cli fix orca-demo-pin -->
   `orca/handoff.sh` was still pinned to v0.2.3 and to that release's installer digest, while `orca/src/version.ts`, the installer digest in `orca/src/commands.ts` and the release the panel installs had all moved to v0.2.22; `orca/README.md` and the panel's confirmation named v0.2.3 as well. The demo now downloads v0.2.22 and verifies the digest `commands.ts` trusts, the worker copy is regenerated with `node orca/embed-demo.mjs`, and `node orca/demo-smoke.mjs` refuses a demo pinned to another revision or another digest, reading both from the sources that own them. Its evidence assertions accept the `(E-…) FAIL(1)` line v0.2.22 prints.
+- **`harness schedule --rank rec05` orders ready tasks by REC-05: promotion after four hours, damage from observed harm, a reason for every pair (Refs [#707](https://github.com/Danceiny/harness/issues/707)).** <!-- cli feature rec05-rank-ordering -->
+  `rust/src/schedule_rank.rs` is a faithful Rust port of `experiments/rec-05/schedule.py`: the same 17 fixtures and 2 closed-loop scenarios replay against their hand-written expectations (`cargo test --test schedule_rank`, table in the test output). With `--rank rec05`, `harness schedule` uses it: a task ready for `promote_after` (14,400 s) is promoted ahead of every later arrival, otherwise ready tasks go by actual damage (observed harm on the tasks a unit serves or blocks along `needs`/merge edges, each source counted once, cycles named on both sides), then ready time, then key; each row carries `rank`, `lane`, `promoted`, `rec05_damage`, `ahead`/`behind` and the pair reasons. A cycle leaves both tasks waiting with `死锁：T-a → T-b → T-a` while independent work stays ready; a declared-urgent/P0 label with no observed harm has zero damage and ranks behind harmed and promoted tasks; continuous higher-damage arrivals cannot hold a task past its four-hour promotion. Without the flag the preview is unchanged (`--rank priority`). `cargo test --test rec05_rank` checks the same rules through the real binary in a scratch home.
 
 ## [0.2.22] - 2026-12-31
 - Managed collectors can require a separate write-only bearer key. <!-- cli feature managed-ingestion-key -->

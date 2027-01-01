@@ -5,6 +5,20 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- **任务启动的东西，从任何目录登记的都找得到，也能归还。** <!-- cli fix leases-by-task -->
+  从别的项目、或不在任何项目里为任务登记的租约，以前任务的 `leases` 项和 `harness gc --task` 都看不到：服务还在运行，这一项却判
+  `PASS`，任务可以完成。现在两者都按任务查找。只归还登记给这个任务的；属于别的任务的、没有登记给任何任务的、hook 在别的项目里发现的，
+  一律不动。不带 `--task` 的 `harness gc` 和以前一样。没有项目的地方也能用 `harness gc --task`，在那里用
+  `harness lease add` 登记的东西算到手头任务名下。租约的 `--cleanup` 命令现在在登记时所在的工作区执行（当时没有项目的，
+  就在当时的目录），不再在你归还它时所在的项目里执行。那个地方已经不在时，`harness gc` 在一个空目录里执行它，并写明这一点，
+  因为换一个检出，同样的名字指的是别的东西；`harness lease release <id>` 则在你所在的目录执行。换过检出的任务不再需要 `gc --all`。
+- **凡是用到 `--task` 的命令，都可以只写任务编号的一部分，和帮助里说的一致；任务不存在时拒绝执行。** <!-- cli fix task-option-names-a-task -->
+  `prove`、`auth request`、`worker use`、`worker deliver`、`evidence list` 和 `archive` 以前把传入的文字原样使用：为 `load-test`
+  证明的运行记在 `load-test` 名下，任务自己的证据里看不到它。对不上任务的名字也照常通过，没有任何提示；`verify` 和 `report` 同样放行，
+  只是不再理会这个任务。现在先换成完整编号；对不上任务，或对上不止一个时报错，什么也不执行、不记录。已经移交给别人的任务，
+  它的完整编号同样被拒绝，哪怕另一个任务的编号正好以它开头。`team wake` 和 `decision propose` 以前拒绝部分编号，现在接受；
+  `harness clock --task` 在项目之外也能用。不给 `--task` 时一切照旧。
+  已经不在这里的任务，仍可按完整编号列出它的证据，列表会写明这一点。以前按部分编号记下的内容保留原名，用 `harness evidence list` 可以看到。
 - **清理测试留下的文件时，不会再删到还在跑的那一次，也不用任何人等。** <!-- test gate-leaves-nothing-behind -->
   `scripts/rust-test.sh` 会删除被强制杀掉的运行留下的目录，并用 `ps` 判断那次运行是否已经结束。但在 Mac 的沙箱里 `ps` 启动不了，换了时区或语言，
   `ps` 给出的启动时间又不一样：这时还在跑的那一次会被当成已经结束，目录连同测试文件一起被删。现在 `ps` 必须同时查得到发问的这次运行；
@@ -18,6 +32,8 @@
 - **从材料和目标开始工作，按岗位复用审核过的经验。** <!-- cli feature scoped-org-methods -->
   [材料核验和动态工作流](docs/workflow.zh-CN.md)支持在没有 Git 的目录核对出处，现场验证按项目当前能力执行。
   私人建议由员工提交、负责人按岗位审核。公开和定向版本需另行确认，接收方自行决定是否采纳。撤回通知经同步核验后生效。
+- **子 Agent 的报告不再算作人说的话。** <!-- cli fix agent-reports-are-not-messages -->
+  子 Agent 的报告和其他会话发来的消息，原先会记成人的消息（`M-1`），用 `--from` 要人的话的命令也就把它们当成了人的话。现在不再记录它们，同一条提示词里人写的话照常记下，话里提到 Agent 工具的标签时也不丢字。以前记下的报告留在记录里，在 `harness inbox list --all` 中标出；凡是以人的话为准的命令都会拒绝引用，并说明原因。收到报告不再算新的一轮：停止被拒绝的次数会一直累计，直到人再次发话（`max_blocks_per_turn`）（[详情](docs/concepts.zh-CN.md#收件箱前台)）。
 
 ## [0.2.26] - 2027-01-01
 - 单列桌面工作台动作结果，区分界面与命令执行。 <!-- cli feature desktop-observations -->
@@ -89,6 +105,8 @@
   繁忙的 Mac 上 `lsof` 常常超过五秒。扫描于是把每条 stdio 对端都当成未检查，客户端已经离开的服务会停在 `unknown`，而不是 `orphan`。
 - **Orca 插件的 `--try` 演示现在安装的是插件自身发布的版本。** <!-- cli fix orca-demo-pin -->
   `orca/handoff.sh` 仍钉在 v0.2.3 及其安装程序校验值上，而 `orca/src/version.ts`、`orca/src/commands.ts` 里的安装程序校验值，以及面板安装的发行版都已到 v0.2.22；`orca/README.zh-CN.md` 和面板的确认文案也还写着 v0.2.3。现在演示下载 v0.2.22 并核对 `commands.ts` 信任的校验值，工作进程副本用 `node orca/embed-demo.mjs` 重新生成，`node orca/demo-smoke.mjs` 会拒绝钉在其他版本或其他校验值上的演示（两者都从各自的来源读取）。它的证据断言也接受 v0.2.22 输出的 `(E-…) FAIL(1)` 行。
+- **`harness schedule --rank rec05` 按 REC-05 排列就绪任务：满四小时提升、损害来自观察到的损害、每对相邻给出理由（Refs [#707](https://github.com/Danceiny/harness/issues/707)）。** <!-- cli feature rec05-rank-ordering -->
+  `rust/src/schedule_rank.rs` 是 `experiments/rec-05/schedule.py` 的忠实 Rust 移植：同样的 17 个夹具与 2 个闭环场景对照各自手写期望重放通过（`cargo test --test schedule_rank`，测试输出即对照表）。带 `--rank rec05` 时 `harness schedule` 使用它：就绪满 `promote_after`（14,400 秒）的任务进入提升道、排在所有更晚就绪者之前，其余就绪任务按实际损害（本单元服务或沿 `needs`/合并边被挡任务上观察到的损害，每个来源只计一次，环在两侧点名）、再按就绪先后、再按键名；每行带 `rank`、`lane`、`promoted`、`rec05_damage`、`ahead`/`behind` 与两两理由。循环依赖两方都等待并写明 `死锁：T-a → T-b → T-a`，环外任务照常就绪；声明 urgent/P0 却无观察损害的任务损害为 0，排在有损害与已提升任务之后；持续更高损害到达也不能越过等待任务满四小时的提升。不带该参数时预览不变（`--rank priority`）。`cargo test --test rec05_rank` 用真实二进制在临时 home 里验证同一组规则。
 
 ## [0.2.22] - 2026-12-31
 - 企业接收端可要求独立的只写凭据。 <!-- cli feature managed-ingestion-key -->

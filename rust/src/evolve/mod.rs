@@ -18,7 +18,7 @@
 pub mod queue;
 pub mod timing;
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -26,6 +26,7 @@ use serde_json::Value;
 
 use crate::bail;
 use crate::evidence::{self, CommandSpec, Evidence};
+use crate::inbox;
 use crate::journal;
 use crate::leases;
 use crate::paths::{self, Project};
@@ -136,64 +137,6 @@ impl Candidate {
             util::digest(&format!("{}|{}|{}", self.kind.word(), self.task, shown), 8)
         )
     }
-}
-
-/// The inbox log replayed the way [`crate::inbox`] replays it, with triage applied.
-///
-/// A local copy because candidates read the engineer's whole front desk and `inbox::messages`
-/// reads one directory; if `inbox` grows a whole-log reader, this goes away.
-struct Heard {
-    id: String,
-    text: String,
-    at: String,
-    kind: String,
-    task: String,
-}
-
-fn inbox_heard() -> Vec<Heard> {
-    let mut heard: Vec<Heard> = Vec::new();
-    // Where each id sits: the log grows for as long as the engineer lives.
-    let mut position: HashMap<String, usize> = HashMap::new();
-    for event in util::read_jsonl(&paths::inbox_file()) {
-        let Some(ident) = event.get("id").and_then(Value::as_str) else {
-            continue;
-        };
-        let field = |name: &str| {
-            event
-                .get(name)
-                .and_then(Value::as_str)
-                .unwrap_or("")
-                .to_string()
-        };
-        match event.get("ev").and_then(Value::as_str).unwrap_or("") {
-            "msg" => {
-                let message = Heard {
-                    id: ident.to_string(),
-                    text: field("text"),
-                    at: field("at"),
-                    kind: String::new(),
-                    task: String::new(),
-                };
-                // A re-logged id keeps its first position, as a Python dict would.
-                match position.get(ident) {
-                    Some(&at) => heard[at] = message,
-                    None => {
-                        position.insert(ident.to_string(), heard.len());
-                        heard.push(message);
-                    }
-                }
-            }
-            "triage" => {
-                if let Some(&at) = position.get(ident) {
-                    let message = &mut heard[at];
-                    message.kind = field("kind");
-                    message.task = field("task");
-                }
-            }
-            _ => {}
-        }
-    }
-    heard
 }
 
 /// Every signal the engineer's records show, each once, with its evidence. Candidates whose
@@ -316,8 +259,9 @@ pub fn candidates() -> Result<Vec<Candidate>> {
     // rarely says a thing twice in the same words, so the words that carry the meaning are what
     // is compared, not the sentence.
     let mut said: BTreeMap<String, (Vec<String>, Vec<String>, String)> = BTreeMap::new();
-    for heard in inbox_heard()
+    for heard in inbox::replay(&paths::inbox_file())
         .into_iter()
+        .filter_map(inbox::of_human)
         .filter(|heard| matches!(heard.kind.as_str(), "feedback" | "decision"))
     {
         let words = content_words(&heard.text);
@@ -627,14 +571,18 @@ fn replay_one(project: &Project, check: &str, role: Role, source: &Evidence) -> 
         return Ok(measured);
     }
     // Given back through the lease, so a failure between here and the removal still leaves a
-    // record `gc` reclaims; `--force` because a check may write into the tree it runs on.
+    // record `gc` reclaims, also once the checkout this began in is gone; `--force` because a check may write into the
+    // tree it runs on.
     let lease = leases::add(
         Some(project),
         "worktree",
         &directory.to_string_lossy(),
         "",
         &source.task,
-        &format!("git worktree remove --force '{}'", directory.display()),
+        &format!(
+            "git -C '{0}' worktree remove --force '{0}'",
+            directory.display()
+        ),
         "evolve replay of a candidate check",
     )?;
     let outcome = evidence::run_recorded_env(
@@ -1075,7 +1023,6 @@ pub fn revert(candidate: &Candidate, check: &str, measurement: &Measurement) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::inbox;
     use crate::testutil::{self, Home};
 
     /// A scratch engineer home, a repository, and a task; the home outlives every use of the rest.
@@ -1256,6 +1203,24 @@ mod tests {
             !found.iter().any(|candidate| candidate.task == gone.id),
             "a cancelled task proposes nothing"
         );
+    }
+
+    /// Two reports that say the same, filed as the human's before harness knew one, are not the human saying it twice.
+    #[test]
+    fn a_report_met_twice_is_not_a_correction_of_the_human() {
+        let world = world("evolve-report-");
+        let report = "<agent-message from=\"a0c3\">\nPlease add retries.\n</agent-message>";
+        let corrected = || {
+            let found = candidates().unwrap();
+            let heard = |one: &Candidate| one.kind == Kind::Correction;
+            found.into_iter().filter(heard).count()
+        };
+        for text in [report, report, "Please add retries", "Retries: please add"] {
+            assert_eq!(corrected(), 0, "{text}");
+            let id = inbox::file_as_before(&world.project, text, "S1");
+            inbox::triage_as_before(&id, "feedback", &world.task.id, "", "");
+        }
+        assert_eq!(corrected(), 1, "what the human said twice still counts");
     }
 
     fn inbox_message(project: &Project, text: &str) -> crate::inbox::Message {

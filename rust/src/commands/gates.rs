@@ -6673,6 +6673,12 @@ mod command_tests {
 
     #[test]
     fn approval_preflight_never_spends_a_pre_freeze_receipt_in_a_freeze() {
+        for cli_first in [false, true] {
+            check_short_freeze(cli_first);
+        }
+    }
+
+    fn check_short_freeze(cli_first: bool) {
         let mut sandbox = Sandbox::new("merge-freeze-");
         sandbox.home.set_more("HARNESS_DISTILL", "on");
         sandbox.policy("[defaults]\nauto_after = 0\n");
@@ -6700,6 +6706,10 @@ targets = ["pull-request-merge:*"]
             .ends_with("yes", EXIT_OK);
         assert_eq!(auth::get_request(id).unwrap()["once"], true);
         sandbox.at("2026-12-24T00:00:01Z");
+        if cli_first {
+            agent_merge(&mut sandbox, PINNED_MERGE).ends_with("emergency", auth::EXIT_ASK);
+            assert_eq!(auth::get_request(id).unwrap()["state"], "expired");
+        }
         let project = sandbox.project();
         let d = auth::gate(
             Some(&project),

@@ -4094,8 +4094,9 @@ pub(crate) fn prepare_merge(
     let exact = format!("{scope}#{}", &fingerprint(command)[..10]);
     if policy.threshold(SHARED_CHANGE) != 0
         || policy.mode(SHARED_CHANGE) != ASK
-        || policy.level_of(SHARED_CHANGE, "", &exact) == RED
-        || crate::freeze::active(&policy.freezes, util::now(), SHARED_CHANGE, &exact).is_some()
+        || (policy.level_of(SHARED_CHANGE, "", &exact) == RED && d.level != RED)
+        || (crate::freeze::active(&policy.freezes, util::now(), SHARED_CHANGE, &exact).is_some()
+            && d.freeze.is_none())
     {
         return Ok(None);
     }
@@ -4103,9 +4104,7 @@ pub(crate) fn prepare_merge(
         || d.rule != "shared-change.pull-request-merge"
         || d.scope != scope
         || d.scenario != SHARED_CHANGE
-        || d.level == RED
         || !d.remote.is_empty()
-        || d.freeze.is_some()
         || !d.grants.is_empty()
     {
         return Ok(None);
@@ -4126,7 +4125,10 @@ pub(crate) fn prepare_merge(
     {
         return Ok(None);
     }
-    if !wait {
+    // Reassess risk on the same wire, even if the CLI rechecks first.
+    // Stronger requirements use a normal planned/emergency request.
+    let elevated = d.freeze.is_some() || d.level == RED;
+    if !wait && !elevated {
         if let Some(hint) =
             crate::distillation::approval::preflight::check(project, &d, command, task)
         {
@@ -4149,7 +4151,11 @@ pub(crate) fn prepare_merge(
         &d.mark,
         &d.facts,
         &d.remote,
-        Filing::Prepare,
+        if elevated {
+            Filing::Unspent
+        } else {
+            Filing::Prepare
+        },
     )
     .map(Some)
 }

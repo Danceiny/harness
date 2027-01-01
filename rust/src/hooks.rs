@@ -2407,9 +2407,15 @@ fn refuse_until_answered(
         run.refuse(&lines.join("\n"));
         return Ok(());
     }
+    // A prompt whose trust record has moved cannot receive the fallback
+    // reply. Preserve its warning without recording a successful offer.
+    let prompt_warning = (run.agent == "codex")
+        .then(crate::integrations::codex_prompt_warning)
+        .flatten();
     if let Some(wait) = run
         .project
         .as_ref()
+        .filter(|_| prompt_warning.is_none())
         .and_then(|p| crate::distillation::approval::quiet_wait(p, request))
     {
         run.refuse(&format!(
@@ -2448,8 +2454,7 @@ fn refuse_until_answered(
                     "Chat decisions are unavailable here. The human can run `harness auth {}` in their own terminal. Verify approval before retrying the exact command.",
                     auth::answer_for(request)
                 )
-            } else if let Some(warning) = (run.agent == "codex")
-                .then(crate::integrations::codex_prompt_warning).flatten()
+            } else if let Some(warning) = prompt_warning
             {
                 format!("Use a registered approval form if available. {warning}")
             } else {

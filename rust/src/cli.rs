@@ -1873,6 +1873,7 @@ fn specs() -> &'static Vec<CmdSpec> {
                 int("slots", "4", "maximum concurrent workers"),
                 int("passes", "0", "model runner passes available per day, required for execution"),
                 int("interval", "15", "seconds between scheduling checks"),
+                opt("rank", "order ready tasks by priority (default) or rec05 (promotion after 4h, damage from observed harm, stable order)"),
             ],
             vec![],
         );

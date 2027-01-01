@@ -129,6 +129,7 @@ pub mod rsi_reverify;
 pub mod rsi_seeds;
 mod rule_intake;
 pub mod rules;
+pub mod schedule_rank;
 pub mod scripts;
 pub mod seal;
 pub mod secrets;

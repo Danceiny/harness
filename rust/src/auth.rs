@@ -4465,25 +4465,40 @@ fn file_with(
                             continue;
                         }
                         let state_name = request.get("state").and_then(Value::as_str).unwrap_or("");
-                        if request["prepared"] == true {
-                            if request["rule"] != rule
+                        if state_name == "denied"
+                            && (request["prepared"] == true
+                                || (kind == "tripwire"
+                                    && rule == "shared-change.pull-request-merge"
+                                    && text_field(&request, "command") == command
+                                    && pinned_merge(&command)))
+                        {
+                            let hours = settings().request_ttl_hours;
+                            let ttl = chrono::TimeDelta::hours(if hours == 0 { 24 } else { hours });
+                            if when(request.get("created"))
+                                .is_some_and(|start| util::now() - start <= ttl)
+                            {
+                                refused = Some(request);
+                            }
+                            continue;
+                        }
+                        if request["prepared"] == true
+                            && (request["rule"] != rule
                                 || request["level"] != level
                                 || !remote.is_empty()
-                                || freeze.is_some()
-                            {
-                                continue;
+                                || freeze.is_some())
+                        {
+                            // Replacing a question must not resurrect its old yes
+                            // after a short freeze. Preserve the original decision.
+                            let stored = &mut state["requests"][ident.as_str()];
+                            if state_name == "approved" {
+                                stored["state"] = json!("expired");
+                            } else if matches!(state_name, PENDING | NEEDS_PLAN) {
+                                stored["state"] = json!("withdrawn");
+                                stored["decided"] = json!(util::iso(util::now()));
+                                stored["note"] =
+                                    json!("the command now requires a different review");
                             }
-                            if state_name == "denied" {
-                                let hours = settings().request_ttl_hours;
-                                let ttl =
-                                    chrono::TimeDelta::hours(if hours == 0 { 24 } else { hours });
-                                if when(request.get("created"))
-                                    .is_some_and(|start| util::now() - start <= ttl)
-                                {
-                                    refused = Some(request);
-                                }
-                                continue;
-                            }
+                            continue;
                         }
                         if state_name == "approved" {
                             if let Some(stored) = state

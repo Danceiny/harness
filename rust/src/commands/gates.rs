@@ -6683,7 +6683,7 @@ mod command_tests {
             r#"
 [[freeze]]
 from = "2026-12-24T00:00:00Z"
-until = "2026-12-26T00:00:00Z"
+until = "2026-12-24T00:01:00Z"
 reason = "Year-end freeze"
 scenarios = ["shared-change"]
 targets = ["pull-request-merge:*"]
@@ -6719,6 +6719,13 @@ targets = ["pull-request-merge:*"]
         assert_eq!(d.action, auth::ASK);
         assert_ne!(d.request["id"], id);
         assert!(d.request.get("freeze").is_some());
+        assert_eq!(auth::get_request(id).unwrap()["state"], "expired");
+        sandbox
+            .human("auth deny", &[d.request["id"].as_str().unwrap()])
+            .ends_with("freeze refusal", EXIT_OK);
+        sandbox.at("2026-12-24T00:01:01Z");
+        agent_merge(&mut sandbox, PINNED_MERGE).ends_with("no revival", auth::EXIT_DENY);
+        assert!(auth::pending(Some(&project)).unwrap().is_empty());
     }
 
     #[test]

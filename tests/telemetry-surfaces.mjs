@@ -38,15 +38,17 @@ test('explicit gestures and terminal outcomes only; never fields, polls, demo or
     }
     if (command==='decide') throw Error('denied')
     if (command==='accept') return {ok:false}
+    if (command==='govern') return {busy:true}
   },()=>live)
   desktop.count('select',true,cwd)
   await desktop.run('team',{input:{action:'snapshot'}})
   await desktop.run('govern',{input:{action:'overview'}})
+  await desktop.run('govern',{input:{action:'batch',request:{project:'SECRET'}}})
   await desktop.run('accept',{step:{text:'SECRET'}},cwd)
   await assert.rejects(desktop.run('decide',{target:'SECRET'}),/denied/)
   live = false
   desktop.count('select',true,cwd)
-  assert.deepEqual(seen.map(a=>[a.action,a.result]),[['select','success'],['accept','failure'],['decide','failure']])
+  assert.deepEqual(seen.map(a=>[a.action,a.result]),[['select','success'],['govern','failure'],['accept','failure'],['decide','failure']])
   assert.ok(!JSON.stringify(seen).includes('SECRET'))
   const panel = workbench(async (args,options)=>{
     if (args[0]==='board') return {code:0,stdout:JSON.stringify({schema:'harness.board/v1',open:[{root:cwd}]})}
@@ -78,5 +80,7 @@ test('explicit gestures and terminal outcomes only; never fields, polls, demo or
   assert.equal(data['ui_desktop_decide/failure'],1)
   assert.equal(data['ui_desktop_select/attempts'],1)
   assert.equal(data['ui_orca_notes/success'],1)
-  assert.doesNotMatch(JSON.stringify(data),/SECRET|ui_desktop_(team|govern)/)
+  assert.equal(data['ui_desktop_govern/attempts'],1)
+  assert.equal(data['ui_desktop_govern/failure'],1)
+  assert.doesNotMatch(JSON.stringify(data),/SECRET|ui_desktop_team/)
 })

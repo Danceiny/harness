@@ -16,7 +16,7 @@ export function surface(invoke, live) {
     let ok = false
     try {
       const value = await invoke(command, args)
-      ok = value?.ok !== false
+      ok = value?.ok !== false && !value?.busy
       return value
     } finally { count(command, ok, root) }
   }

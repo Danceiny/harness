@@ -44,6 +44,31 @@ fn directory() -> io::Result<PathBuf> {
     Ok(dir)
 }
 
+// Darwin has 104 bytes for sun_path including the terminator. Gate workers and
+// managed installations can have much longer machine homes. Keep ownership
+// locks in the original directory, shortening only the rendezvous address.
+fn socket_path(dir: &Path) -> io::Result<PathBuf> {
+    use sha2::{Digest, Sha256};
+    let canonical = dir.canonicalize()?;
+    let path = canonical.join(SOCKET);
+    if path.as_os_str().len() < 104 {
+        return Ok(path);
+    }
+    // SAFETY: geteuid has no preconditions.
+    let uid = unsafe { libc::geteuid() };
+    let short = PathBuf::from(format!("/tmp/harness-tb-{uid}"));
+    match fs::DirBuilder::new().mode(0o700).create(&short) {
+        Err(e) if e.kind() != io::ErrorKind::AlreadyExists => return Err(e),
+        _ => {}
+    }
+    let meta = fs::symlink_metadata(&short)?;
+    if !meta.is_dir() || meta.uid() != uid || meta.mode() & 0o077 != 0 {
+        return Err(io::ErrorKind::PermissionDenied.into());
+    }
+    let digest = Sha256::digest(canonical.as_os_str().as_encoded_bytes());
+    Ok(short.join(format!("v1-{digest:x}")))
+}
+
 fn exclusive(dir: &Path) -> io::Result<File> {
     let file = File::open(dir)?;
     // SAFETY: the directory descriptor remains open for the lock's lifetime.
@@ -54,7 +79,7 @@ fn exclusive(dir: &Path) -> io::Result<File> {
 }
 
 fn connect(dir: &Path, start: bool) -> io::Result<UnixStream> {
-    let socket = dir.join(SOCKET);
+    let socket = socket_path(dir)?;
     match UnixStream::connect(&socket) {
         Ok(stream) => return Ok(stream),
         Err(e)
@@ -192,7 +217,7 @@ fn handle(mut stream: UnixStream, store: &Store) -> io::Result<()> {
 
 fn serve(dir: &Path, idle: Duration) -> io::Result<()> {
     let _lock = exclusive(dir)?;
-    let socket = dir.join(SOCKET);
+    let socket = socket_path(dir)?;
     let _ = fs::remove_file(&socket);
     let listener = UnixListener::bind(&socket)?;
     let store = Arc::new(Store::default());
@@ -261,6 +286,9 @@ mod tests {
             if let Ok(stream) = connect(&dir, false) {
                 break stream;
             }
+            if worker.is_finished() {
+                panic!("cache listener stopped before connect: {:?}", worker.join());
+            }
             assert!(Instant::now() < until);
             thread::sleep(Duration::from_millis(2));
         };
@@ -270,7 +298,25 @@ mod tests {
         assert_eq!(get(&key).as_deref(), Some("opaque"));
         assert_eq!(get(&"b".repeat(64)), None);
         worker.join().unwrap().unwrap();
-        assert!(!dir.join(SOCKET).exists());
+        assert!(!socket_path(&dir).unwrap().exists());
+    }
+
+    #[test]
+    fn long_homes_keep_distinct_private_addresses() {
+        let _home = crate::testutil::Home::new("long-tb");
+        let root = directory().unwrap().join("x".repeat(115));
+        let mut paths = Vec::new();
+        for name in ["a", "b"] {
+            let dir = root.join(name);
+            fs::create_dir_all(&dir).unwrap();
+            let path = socket_path(&dir).unwrap();
+            let listener = UnixListener::bind(&path).unwrap();
+            let _client = connect(&dir, false).unwrap();
+            drop(listener);
+            fs::remove_file(&path).unwrap();
+            paths.push(path);
+        }
+        assert_ne!(paths[0], paths[1]);
     }
 
     #[test]

@@ -44,6 +44,7 @@ impl Site {
         Command::new(env!("CARGO_BIN_EXE_harness"))
             .current_dir(self.0.path())
             .env_clear()
+            .env("HARNESS_PATIENCE", "600")
             .env("HOME", self.0.path())
             .env("HARNESS_HOME", self.path("home"))
             .env("PATH", self.path("no-tools"))
@@ -91,6 +92,32 @@ impl Site {
 }
 fn s<'a>(v: &'a Value, k: &str) -> &'a str {
     v[k].as_str().unwrap()
+}
+
+#[test]
+fn roles_use_the_local_job_title_without_conflating_adjacent_teams() {
+    let x = Site::new();
+    x.init();
+    for (name, role) in [("author", "门店 客服"), ("other", "总部 客服")] {
+        x.owner(&["member", name, "--org", "studio", "--role", role]);
+    }
+    let v = x.submit();
+    x.owner(&[
+        "approve",
+        s(&v, "id"),
+        "--org",
+        "studio",
+        "--digest",
+        s(&v, "digest"),
+        "--role",
+        "门店 客服",
+    ]);
+    let list = ["list", "--org", "studio"];
+    assert_eq!(
+        x.ok("author", &list)["playbooks"]["ordering"]["name"],
+        "ordering"
+    );
+    assert_eq!(x.ok("other", &list)["playbooks"], json!({}));
 }
 
 #[test]

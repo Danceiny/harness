@@ -533,12 +533,28 @@ impl Draft {
             if let Ok(value @ (Value::Object(_) | Value::Array(_))) = serde_json::from_str(text) {
                 draft.record(&id, &value);
             } else {
-                for (i, line) in text.lines().enumerate() {
+                let mut lines = text.lines().enumerate();
+                while let Some((i, line)) = lines.next() {
                     if line.trim().is_empty() {
                         continue;
                     }
                     let value = line.split_once([':', '=', '：']).map_or(line, |(_, v)| v);
-                    draft.add(format!("[{id}:L{}] {line}", i + 1), unknown(value));
+                    // A paragraph introducing a list is not an empty field.
+                    // Preserve explicit gaps, including a standalone blank key.
+                    let list_intro = line.trim_end().ends_with([':', '：'])
+                        && lines
+                            .clone()
+                            .find(|(_, next)| !next.trim().is_empty())
+                            .is_some_and(|(_, next)| {
+                                let next = next.trim_start();
+                                next.starts_with("- ")
+                                    || next.starts_with("* ")
+                                    || next.starts_with("• ")
+                            });
+                    draft.add(
+                        format!("[{id}:L{}] {line}", i + 1),
+                        !list_intro && unknown(value),
+                    );
                 }
             }
         }
@@ -581,7 +597,13 @@ fn present(work: &Work, ctx: &Value, texts: &[String], stale: bool, workflow: Ve
     if let Some(answer) = &work.answer {
         draft.lines.clear();
         for claim in &answer.claims {
-            let refs: Vec<_> = claim.evidence.iter().map(|c| c.source.as_str()).collect();
+            let mut seen = HashSet::new();
+            let refs: Vec<_> = claim
+                .evidence
+                .iter()
+                .map(|c| c.source.as_str())
+                .filter(|id| seen.insert(*id))
+                .collect();
             let label = claim.review();
             checks.push(label);
             draft

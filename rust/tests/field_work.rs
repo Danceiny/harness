@@ -51,11 +51,11 @@ impl Home {
         Command::new(env!("CARGO_BIN_EXE_harness"))
             .current_dir(self.folder())
             .env_clear()
+            .env("HARNESS_PATIENCE", "600")
             .env("HOME", self.dir.path())
             .env("HARNESS_HOME", self.dir.path().join("machine"))
             .env("HARNESS_ENGINEER", self.selected)
             .env("HARNESS_UPDATE", "off")
-            .env("HARNESS_PATIENCE", "600")
             .env("HARNESS_HUMAN_CHANNEL", "test")
             .env("HARNESS_DELEGATED", if agent { "1" } else { "0" })
             .env("GIT_CONFIG_GLOBAL", "/dev/null")
@@ -467,6 +467,42 @@ fn withdrawing_transfer_access_leaves_the_personal_original_intact() {
     h.denied(&transfer);
     h.denied(&["field", "show", team_id, "--org", "night"]);
     assert_eq!(h.page(&["field", "show", id])["sources"], page["sources"]);
+}
+
+#[test]
+fn list_introductions_are_not_gaps_and_repeated_citations_keep_distinct_excerpts() {
+    let h = Home::new();
+    h.file("notes","处理方式：\n\n- 及时审阅。\n- 尊重隐私。\nReview scope:\n* All reports\nOwner:\nDeadline: unknown");
+    let start = h.page(&["field", "start", "Review", "--material", "notes"]);
+    assert_eq!(
+        start["missing"],
+        json!(["[S1:L7] Owner:", "[S1:L8] Deadline: unknown"])
+    );
+    h.file(
+        "response",
+        &json!({"claims":[{"text":"保留两项承诺。","evidence":[
+        {"source":"S1","quote":"- 及时审阅。"},{"source":"S1","quote":"- 尊重隐私。"}
+    ]}],"missing":[]})
+        .to_string(),
+    );
+    let result = h.page(&[
+        "field",
+        "submit",
+        value(&start, "id"),
+        "--result",
+        "response",
+    ]);
+    assert!(result["draft"]
+        .as_str()
+        .unwrap()
+        .contains("[S1 · requires review]"));
+    assert_eq!(
+        result["answer"]["claims"][0]["evidence"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
 }
 
 #[test]

@@ -56,7 +56,7 @@ pub(super) fn fingerprint(mut data: Value) -> String {
     util::digest(&data.to_string(), 64)
 }
 
-pub(super) fn label(s: &str) -> Result<()> {
+fn label(s: &str) -> Result<()> {
     if s.is_empty()
         || s.len() > 64
         || !s.starts_with(|c: char| c.is_ascii_alphanumeric())
@@ -65,6 +65,19 @@ pub(super) fn label(s: &str) -> Result<()> {
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
     {
         bail!("expected an identifier of 1–64 letters, numbers, underscores or hyphens");
+    }
+    Ok(())
+}
+
+// Role labels never enter a path. Keep the administrator's spelling and
+// compare it exactly, including non-Latin scripts and internal spaces.
+fn check_role(s: &str) -> Result<()> {
+    if s.trim().is_empty()
+        || s.trim() != s
+        || s.chars().count() > 80
+        || s.chars().any(char::is_control)
+    {
+        bail!("use a nonempty, single-line job role of at most 80 characters");
     }
     Ok(())
 }
@@ -338,7 +351,7 @@ fn modify(a: &Args, lib: &mut Library, org: &str, who: &str, id: &str) -> Result
                     bail!("select an existing local engineer");
                 }
                 let role = a.opt("role");
-                label(role)?;
+                check_role(role)?;
                 if role == "owner" {
                     bail!("owner is reserved");
                 }
@@ -390,7 +403,7 @@ fn review(a: &Args, lib: &mut Library, org: &str, who: &str, id: &str) -> Result
         } else {
             a.opt("role")
         };
-        label(role)?;
+        check_role(role)?;
         if lib.items.values().any(|i| {
             i.stage == Stage::Active && i.role == role && i.book["name"] == item.book["name"]
         }) {

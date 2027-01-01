@@ -345,11 +345,7 @@ pub(crate) fn follow(task: &mut Task, cwd: &Path) -> Result<bool> {
         "{} is gone, with anything that was not committed there",
         task.root
     )];
-    if let Some(branch) = untold(task, &root) {
-        left.push(format!(
-            "what was committed on {branch}, which is gone too, cannot be told"
-        ));
-    }
+    left.extend(untold(task, &root));
     let was = measure_of(task);
     for known in &mut task.baselines {
         let repo = below(&root, &known.path);
@@ -387,11 +383,17 @@ pub(crate) fn follow(task: &mut Task, cwd: &Path) -> Result<bool> {
     Ok(true)
 }
 
-/// The branch the task was on, when that is gone as well and nothing else says what was committed for the task.
-fn untold<'a>(task: &'a Task, root: &Path) -> Option<&'a str> {
+/// What the record says when nothing tells any more what was committed for the task: its branch is gone as well, or
+/// it was on none.
+fn untold(task: &Task, root: &Path) -> Option<String> {
     let known = task.baselines.iter().find(|known| known.path.is_empty())?;
-    let branch = Some(known.branch.as_str()).filter(|name| !matches!(*name, "" | "HEAD"))?;
-    (branch_of(root, branch).is_none() && tips(task, known, root).is_empty()).then_some(branch)
+    if branch_of(root, &known.branch).is_some() || !tips(task, known, root).is_empty() {
+        return None;
+    }
+    Some(match known.branch.as_str() {
+        "" | "HEAD" => "what was committed there, on no branch, cannot be told".to_string(),
+        name => format!("what was committed on {name}, which is gone too, cannot be told"),
+    })
 }
 
 fn measure_of(task: &Task) -> Measure {
@@ -642,8 +644,12 @@ fn branch_ref(repo: &Path, name: &str) -> Option<String> {
     (code == 0 && branch).then_some(out)
 }
 
-/// The full name of the branch a record calls `name`: this repository's, else the remote's.
+/// The full name of the branch a record calls `name`: this repository's, else the remote's. None when it was on no
+/// branch: then the record says `HEAD`, and the remote's `HEAD` is its default branch.
 fn branch_of(repo: &Path, name: &str) -> Option<String> {
+    if matches!(name, "" | "HEAD") {
+        return None;
+    }
     let places = ["refs/heads/", "refs/remotes/origin/"];
     let found = places.map(|place| branch_ref(repo, &format!("{place}{name}")));
     found.into_iter().flatten().next()
@@ -1284,6 +1290,43 @@ mod tests {
             assert!(said.contains(part), "{part:?}: {said}");
         }
         assert!(task.moves[0].line().contains("on old, which is gone too"));
+    }
+
+    #[test]
+    fn what_was_committed_on_no_branch_is_on_the_record_too() {
+        let lab = Lab::new();
+        let main = lab.at.join("main");
+        // A clone knows the remote's default branch as `origin/HEAD`. What others land there is not the task's.
+        lab.git("main", "remote set-head origin main");
+        lab.git("", "clone -q remote.git other");
+        lab.commit("other", "theirs");
+        lab.git("other", "push -q");
+        lab.git("main", "fetch -q");
+        for (name, kept) in [("loose", false), ("kept", true)] {
+            lab.git("main", &format!("worktree add -q --detach ../{name} HEAD"));
+            let mut task = lab.task(&lab.at.join(name));
+            let commit = lab.commit(name, name);
+            if kept {
+                // Somebody gave the commit a branch, and harness ran something of the task on it.
+                lab.git("main", &format!("branch saved {commit}"));
+                let run = json!({"id": "E-1", "task": task.id, "head": commit[..12]});
+                let book = paths::evidence_dir(&Project::new(&main).id()).join("index.jsonl");
+                fs::create_dir_all(book.parent().unwrap()).unwrap();
+                fs::write(&book, format!("{run}\n")).unwrap();
+            }
+            lab.git("main", &format!("worktree remove ../{name}"));
+            assert_eq!(follow(&mut task, &main).unwrap(), !kept, "{name}");
+            match kept {
+                true => assert_eq!(lacks(&lab, &task, "main"), ["kept"]),
+                false => {
+                    let said = task.moves[0].followed();
+                    assert!(
+                        said.contains("there, on no branch, cannot be told"),
+                        "{said}"
+                    );
+                }
+            }
+        }
     }
 
     #[test]

@@ -425,13 +425,18 @@ fn corrupt_records_are_reported_in_gaps_by_scan_and_overview() {
 
 #[test]
 fn batch_project_snapshot_idempotency_policy_and_recovery() {
-    let _h = setup();
+    let mut home = setup();
+    let bin = home.dir.path().join("bin");
+    fs::create_dir_all(&bin).unwrap();
+    home.set_more("PATH", bin.to_str().unwrap());
     task("T-alpha", "alpha");
     task("T-beta", "beta");
     task("T-gamma", "gamma");
     let start = json!({"command":"start","project":"alpha","request_id":"one"});
     assert!(jobs::command(&start).is_err());
     let mut policy = json!({"command":"policy","project":"*","policy":{"enabled":true,"daily_tokens":300000,"validation_tokens":70000,"mode":"manual","interval_minutes":10}});
+    assert!(jobs::command(&policy).is_err());
+    util::atomic_write(&bin.join("claude"), "#!/bin/sh\nexit 1\n", 0o700).unwrap();
     jobs::command(&policy).unwrap();
     policy["project"] = json!("gamma");
     policy["policy"]["enabled"] = json!(false);

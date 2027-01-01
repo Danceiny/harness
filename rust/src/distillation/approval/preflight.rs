@@ -156,6 +156,16 @@ pub(super) fn estimate(rows: &[Value], now: util::Moment) -> Value {
         "later_withdrawn":withdrawn,"later_answered":answered,"other":receipt+recheck-withdrawn-answered})
 }
 
+const RETRY_SECONDS: i64 = 15 * 60;
+
+// Keep the field order of the original journal key. A request also carries
+// other fields, including its eventual outcome, that must not enter the key.
+fn check_key(row: &Value, task: &str, mark: &str) -> String {
+    let current = json!({"scenario":row["scenario"],"scope":row["scope"],"project":row["project"],
+        "level":row["level"],"origin":row["origin"],"checkout":row["checkout"],"command":row["command"]});
+    util::digest(&json!([current, task, mark]).to_string(), 32)
+}
+
 // A bounded retry marker, never read by the permission check. No text, request
 // IDs or decisions are copied. A full or broken cache leaves normal routing.
 fn first_check(key: &str, now: util::Moment) -> bool {
@@ -171,7 +181,7 @@ fn first_check(key: &str, now: util::Moment) -> bool {
             map.retain(|_, stamp| {
                 stamp
                     .as_i64()
-                    .is_some_and(|t| t <= now.timestamp() && t > now.timestamp() - 900)
+                    .is_some_and(|t| t <= now.timestamp() && t > now.timestamp() - RETRY_SECONDS)
             });
             if map.len() < 256 && !map.contains_key(key) {
                 map.insert(key.into(), json!(now.timestamp()));
@@ -225,7 +235,7 @@ pub(crate) fn check(
     if policy.decide(false, true, false) != "check" {
         return None;
     }
-    let key = util::digest(&json!([current, task, decision.mark]).to_string(), 32);
+    let key = check_key(&current, task, &decision.mark);
     if !first_check(&key, now) {
         return None;
     }
@@ -258,6 +268,65 @@ pub(crate) fn check(
     Some(format!("No approval requested. {detail} If still needed, repeat the exact request once in this checkout for normal authorization. This check gives no permission."))
 }
 
+// For each distinct check use its first window only. Missing or pruned
+// requests cannot establish that the person was spared an interruption.
+fn follow_up(rows: &[Value], checks: &BTreeMap<&str, util::Moment>, now: util::Moment) -> Value {
+    let mut first_filing = BTreeMap::new();
+    let window = chrono::Duration::seconds(RETRY_SECONDS);
+    for row in rows {
+        if row["origin"] != "tripwire" || !eligible(row) || field(row, "fingerprint").is_empty() {
+            continue;
+        }
+        let key = check_key(row, field(row, "task"), field(row, "fingerprint"));
+        let (Some(&start), Ok(at)) = (
+            checks.get(key.as_str()),
+            util::parse_iso(field(row, "created")),
+        ) else {
+            continue;
+        };
+        if at < start || at > now || at - start >= window {
+            continue;
+        }
+        let entry = first_filing.entry(key).or_insert((at, Some(row)));
+        if at < entry.0 {
+            *entry = (at, Some(row));
+        } else if at == entry.0 && entry.1 != Some(row) {
+            // Two distinct first rows with a tied timestamp have no
+            // unambiguous outcome. The filing itself was still observed.
+            entry.1 = None;
+        }
+    }
+    let (mut filed, mut answered, mut withdrawn, mut elapsed) = (0, 0, 0, 0i64);
+    let (mut same_second, mut window_open, mut no_link_in_window) = (0, 0, 0);
+    for (&key, &start) in checks {
+        let Some(&(at, row)) = first_filing.get(key) else {
+            if now - start < window {
+                window_open += 1;
+            } else {
+                no_link_in_window += 1;
+            }
+            continue;
+        };
+        if at == start {
+            same_second += 1;
+            continue;
+        }
+        filed += 1;
+        elapsed += (at - start).num_seconds();
+        let Some(row) = row else { continue };
+        if util::parse_iso(field(first(row), "decided")).is_ok_and(|d| at <= d && d <= now) {
+            if label(row).is_some() {
+                answered += 1;
+            } else if row["state"] == "withdrawn" && row["via"] == "asker" {
+                withdrawn += 1;
+            }
+        }
+    }
+    json!({"filed":filed,"answered":answered,"withdrawn":withdrawn,"unresolved":filed-answered-withdrawn,
+        "seconds_to_filing_total":elapsed,"same_second":same_second,"window_open":window_open,
+        "no_link_in_window":no_link_in_window})
+}
+
 pub(super) fn observations(
     project: &Project,
     everywhere: bool,
@@ -272,25 +341,28 @@ pub(super) fn observations(
     );
     let ids: BTreeSet<_> = rows.iter().map(|r| field(r, "id")).collect();
     let place = util::digest(&auth::project_key(Some(project)), 32);
-    let mut checks = BTreeSet::new();
+    let mut checks = BTreeMap::new();
     let mut repeats = BTreeSet::new();
     for e in &events {
-        if !util::parse_iso(field(e, "ts"))
-            .is_ok_and(|at| at <= now && now - at <= chrono::Duration::days(7))
-        {
+        let Ok(at) = util::parse_iso(field(e, "ts")) else {
+            continue;
+        };
+        if at > now || now - at > chrono::Duration::days(7) {
             continue;
         }
         if e["kind"] == "auth.preflight"
             && (everywhere || e["place"] == place)
             && !field(e, "key").is_empty()
         {
-            checks.insert(field(e, "key"));
+            let start = checks.entry(field(e, "key")).or_insert(at);
+            *start = (*start).min(at);
         }
         if e["kind"] == "auth.form_repeat" && ids.contains(field(e, "request")) {
             repeats.insert(field(e, "request"));
         }
     }
-    json!({"days":7,"distinct_checks":checks.len(),"requests_with_repeat_form_held":repeats.len()})
+    json!({"days":7,"distinct_checks":checks.len(),"follow_up":follow_up(rows,&checks,now),
+        "requests_with_repeat_form_held":repeats.len()})
 }
 
 #[cfg(test)]
@@ -337,6 +409,54 @@ mod tests {
         rows.push(sample(9));
         assert_eq!(reason(&rows, &c, at(11)), None);
         assert_eq!(reason(&[sample(0), sample(0)], &c, at(6)), None);
+    }
+
+    #[test]
+    fn approval_follow_up_uses_only_the_first_exact_filing_in_the_original_window() {
+        let mut row = sample(1);
+        row["origin"] = json!("tripwire");
+        row["task"] = json!("T-demo");
+        row["fingerprint"] = json!("mark");
+        let key = check_key(&row, "T-demo", "mark");
+        let checks = BTreeMap::from([(key.as_str(), at(0))]);
+        let see = |rows: &[Value], minute| follow_up(rows, &checks, at(minute));
+        let original = [row.clone()];
+        assert_eq!(see(&original, 0)["window_open"], 1);
+        assert_eq!(see(&original, 1)["unresolved"], 1);
+        let result = see(&original, 2);
+        assert_eq!(result["filed"], 1);
+        assert_eq!(result["withdrawn"], 1);
+        assert_eq!(result["seconds_to_filing_total"], 60);
+        assert!(!result.to_string().contains("T-demo"));
+        for field in [
+            "project",
+            "task",
+            "checkout",
+            "command",
+            "scope",
+            "origin",
+            "level",
+            "fingerprint",
+        ] {
+            let mut other = row.clone();
+            other[field] = json!("other");
+            assert_eq!(see(&[other], 15)["no_link_in_window"], 1, "{field}");
+        }
+        let mut answer = row.clone();
+        answer["state"] = json!("denied");
+        answer["via"] = json!("chat");
+        assert_eq!(see(&[answer.clone()], 2)["answered"], 1);
+        for tied in [[answer.clone(), row.clone()], [row.clone(), answer.clone()]] {
+            assert_eq!(see(&tied, 2)["unresolved"], 1);
+        }
+        answer["created"] = json!(util::iso(at(2)));
+        assert_eq!(see(&[answer, row.clone()], 3)["withdrawn"], 1);
+        row["created"] = json!(util::iso(at(0)));
+        assert_eq!(see(&[row.clone()], 3)["same_second"], 1);
+        for minute in [-1, 15, 16] {
+            row["created"] = json!(util::iso(at(minute)));
+            assert_eq!(see(&[row.clone()], 20)["no_link_in_window"], 1);
+        }
     }
 
     #[test]

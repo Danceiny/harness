@@ -6774,9 +6774,20 @@ targets = ["pull-request-merge:*"]
             .says("No approval requested");
         assert_eq!(fs::metadata(&log).unwrap().len(), 0);
         assert!(auth::pending(Some(&project)).unwrap().is_empty());
+        let observed = || {
+            let report = crate::distillation::approval::report(&project, false).unwrap();
+            assert!(report["interruptions_saved"].is_null());
+            report["observed_preflight"]["follow_up"].clone()
+        };
+        assert_eq!(observed()["window_open"], 1);
+        sandbox.at("2026-12-18T09:03:15Z");
         agent_merge(&mut sandbox, PINNED_MERGE).ends_with("still needed", auth::EXIT_ASK);
         assert_eq!(auth::pending(Some(&project)).unwrap().len(), 1);
         assert!(fs::metadata(&log).unwrap().len() > 0);
+        let after = observed();
+        assert_eq!(after["filed"], 1);
+        assert_eq!(after["unresolved"], 1);
+        assert_eq!(after["seconds_to_filing_total"], 15);
     }
 
     #[test]

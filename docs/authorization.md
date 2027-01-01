@@ -927,4 +927,10 @@ caches of digests and timestamps. They cannot give permission.
 `preflight_estimate` replays historical opportunities before live policy, task, budget and
 client checks. It shows subsequent withdrawals and answers separately. `observed_preflight`
 counts distinct checks and requests with repeated form instructions held over seven days.
-Neither is a count of human interruptions saved.
+Its `follow_up` section tracks the first 15-minute window for each distinct check.
+`filed` counts checks followed by a matching retained request, split into `answered`,
+`withdrawn` and `unresolved` based on the first filing. `seconds_to_filing_total` sums the
+intervals to those filings. The command, fingerprint, task, checkout, project and risk scope
+must match. A filing in the same second has ambiguous ordering (`same_second`). A check
+without a match is counted in `window_open` or `no_link_in_window` after the window closes.
+Missing records, delayed requests and fewer form instructions cannot establish human time saved.

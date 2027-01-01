@@ -7,6 +7,15 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **Cleaning up after the tests no longer hits a run that is still going, and nobody waits for it.** <!-- test gate-leaves-nothing-behind -->
+  `scripts/rust-test.sh` deletes what a killed run left behind, and asks `ps` whether that run is over. In a sandbox on a
+  Mac `ps` cannot start, and in another time zone or language it tells another start time: then a run that was still going
+  lost its directory, tests and all. Now `ps` has to find the run that asks as well, and a process of that number that runs
+  the script counts as that run. Where nobody can tell, or something that a test started still names the directory, it goes
+  after two days without anything new. The removal goes on in the background, the big files first. Before, the next run
+  waited for it, with its slot and its time limit running, and a run that was stopped had a few seconds for it: a busy Mac
+  whose security software looks at every file removes as few as eight in a second. What another user's run left stays, and
+  so does what does not say whose it is.
 - An explicit `harness self update` can now move a copied source installation to a newer verified release. Background checks leave it alone and rollback restores the build origin. <!-- cli fix source-explicit-update -->
 - Review missing project tasks with `harness gc --tasks`, confirm groups and look up preserved verdicts by original ID. <!-- cli feature task-gc-archive -->
 

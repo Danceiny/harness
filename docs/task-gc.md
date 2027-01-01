@@ -2,7 +2,8 @@
 
 [简体中文](task-gc.zh-CN.md)
 
-Run `harness gc --tasks --dry-run` for a local preview across this engineer's projects.
+Run `harness gc --tasks --dry-run` for a preview across this engineer's projects.
+Dry runs automatically select the same agent as interactive review and may use provider quota. For an offline preview use `harness gc --tasks --dry-run --runtime none`. If the prompt exceeds 64 KiB, GC retries with temporary IDs and redacted titles alone, then falls back to rules if still too large.
 A missing path can mean a moved checkout, a disconnected disk or lost access. Skip tasks
 you expect to resume. Check for outstanding dependencies before approving a group.
 Archiving preserves the original verdict, including missing acceptance. It removes the task
@@ -20,7 +21,7 @@ A pipe or an agent session can preview but cannot approve.
 - `harness gc --runtime auto` can use a current agent's JSON suggestion supplied in
   `HARNESS_GC_PROPOSAL`, for example `{"groups":[{"ids":["T-a","T-b"],"summary":"Shared fix"}]}`.
   Otherwise the CLI looks for Claude Code or Codex, preferring the configured scribe.
-  Automatic analysis may send redacted task IDs, titles, goals and summaries to the
+  Automatic analysis may send temporary IDs and redacted titles, goals and summaries to the
   selected provider and use its quota. The runtime only suggests groups and summaries.
 - `harness gc --runtime claude` and `harness gc --runtime codex` override the choice
   for one invocation. Failure returns to rules without trying another provider.

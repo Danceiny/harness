@@ -344,15 +344,8 @@ pub fn review(args: &Args) -> Result<bool> {
         say("Task archive preview only. Confirm in a human terminal with harness gc --tasks.")
     }
     let candidates = candidates(&pool);
-    let model = if runtime.is_empty() {
-        if interactive {
-            None
-        } else {
-            Some("none")
-        }
-    } else {
-        Some(runtime)
-    };
+    // A dry run restricts writes, not how we generate the proposal.
+    let model = (!runtime.is_empty()).then_some(runtime);
     let (mode, proposals, summaries) = gc_runtime::suggest(model, &candidates);
     say(&format!("Task archive · {mode}"));
     for (ids, notes) in groups(&pool, proposals, summaries) {
@@ -378,6 +371,39 @@ mod tests {
         util::write_json(&record(id), &raw, util::DEFAULT_MODE).unwrap();
         tasks::load(id).unwrap()
     }
+    #[test]
+    fn dry_run_discovers_runtime_without_archiving() {
+        use std::os::unix::fs::PermissionsExt;
+        let mut home = Home::new("gc-preview-");
+        let bin = home.dir.path().to_owned();
+        home.set_more("PATH", bin.to_str().unwrap());
+        std::env::remove_var("HARNESS_GC_PROPOSAL");
+        let marker = bin.join("called");
+        let cli = bin.join("claude");
+        std::fs::write(
+            &cli,
+            format!(
+                r#"#!/bin/sh
+/bin/cat > '{}'
+echo '{{"groups":[]}}'
+"#,
+                marker.display()
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(cli, std::fs::Permissions::from_mode(0o700)).unwrap();
+        fixture("T-preview", "done");
+        let mut argv = vec!["gc".into(), "--tasks".into(), "--dry-run".into()];
+        assert!(review(&crate::cli::parse(&argv).unwrap()).unwrap());
+        let prompt = std::fs::read_to_string(&marker).unwrap();
+        assert!(prompt.contains("T1") && !prompt.contains("T-preview"));
+        assert!(!archives().exists());
+        std::fs::remove_file(&marker).unwrap();
+        argv.extend(["--runtime".into(), "none".into()]);
+        assert!(review(&crate::cli::parse(&argv).unwrap()).unwrap());
+        assert!(!marker.exists());
+    }
+
     #[test]
     fn preview_recheck_and_original_lookup() {
         let _home = Home::new("gc-lookup-");

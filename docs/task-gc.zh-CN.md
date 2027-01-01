@@ -2,7 +2,8 @@
 
 [English](task-gc.md)
 
-运行 `harness gc --tasks --dry-run` 可在本机预览当前工程师所有项目的候选任务。
+运行 `harness gc --tasks --dry-run` 可预览当前工程师所有项目的候选任务。
+预览和交互审核默认都会自动选择 Agent，可能消耗服务商额度。仅在本机处理请用 `harness gc --tasks --dry-run --runtime none`。提示超过 64 KiB 时只保留临时编号和脱敏标题，仍超限则退回规则模式。
 目录失联可能是因为工作树已搬迁、磁盘未挂载或访问权限改变。准备继续的任务可以跳过。
 确认前请检查仍依赖它们的工作。归档会把任务移出进展和调度队列，原记录变为只读，未验收的任务仍然未验收。
 
@@ -15,7 +16,7 @@
 - `harness gc --runtime none` 只在本机按父子关系和显式关联分组，依据目标、成果、验收条件和证据整理归档。
 - `harness gc --runtime auto` 可以通过环境变量 `HARNESS_GC_PROPOSAL` 接收当前 Agent 的建议，例如 `{"groups":[{"ids":["T-a","T-b"],"summary":"共同修复的问题"}]}`。
   否则会查找 Claude Code 或 Codex，优先使用为 scribe 角色配置的工具。
-  自动分析可能把任务 ID 和经脱敏处理的标题、目标和摘要发给所选服务，并消耗其额度。运行时只建议分组和摘要。
+  自动分析可能把临时编号和经脱敏处理的标题、目标和摘要发给所选服务，并消耗其额度。运行时只建议分组和摘要。
 - `harness gc --runtime claude` 和 `harness gc --runtime codex` 只影响本次调用。
   指定工具失败时直接按规则处理，不尝试其他服务。加上 `--dry-run` 可只预览建议。
 

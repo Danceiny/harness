@@ -4,10 +4,21 @@ import {percentile} from '../worker.mjs';
 const headers = {'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff',
  'Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
  'Referrer-Policy':'no-referrer'};
+export function companyEmail(email,domain){
+ return typeof email==='string' && /^[^@\s]+@[^@\s]+$/.test(email) &&
+   email.split('@')[1].toLowerCase()===domain;
+}
 let keys,issuer;
-export async function authorized(request,env){
+export async function authorized(request,env,ctx){
+ // Direct Worker invocations carry a verified identity from Cloudflare Access.
+ if(ctx?.access){
+  try {
+   const identity=await ctx.access.getIdentity();
+   return companyEmail(identity.email,env.EMAIL_DOMAIN);
+  } catch { return false; }
+ }
  const token=request.headers.get('Cf-Access-Jwt-Assertion');
- if(!token || !env.AUD || !env.EMAIL || !/^[a-z0-9-]+$/.test(env.TEAM||'')) return false;
+ if(!token || !env.AUD || !env.EMAIL_DOMAIN || !/^[a-z0-9-]+$/.test(env.TEAM||'')) return false;
  const origin='https://'+env.TEAM+'.cloudflareaccess.com';
  if(origin!==issuer){
    keys=createRemoteJWKSet(new URL('/cdn-cgi/access/certs',origin));
@@ -15,12 +26,12 @@ export async function authorized(request,env){
  }
  try {
    const {payload}=await jwtVerify(token,keys,{issuer:origin,audience:env.AUD,algorithms:['RS256'],requiredClaims:['exp','email','iat']});
-   return payload.email.toLowerCase()===env.EMAIL.toLowerCase();
+   return companyEmail(payload.email,env.EMAIL_DOMAIN);
  } catch { return false; }
 }
-export default {async fetch(request,env){
+export default {async fetch(request,env,ctx){
  if(request.method!=='GET'||new URL(request.url).pathname!=='/')return new Response(null,{status:404,headers});
- if(!await authorized(request,env))return new Response('Access required',{status:403,headers});
+ if(!await authorized(request,env,ctx))return new Response('Access required',{status:403,headers});
  const today=new Date().toISOString().slice(0,10);
  const {results}=await env.DB.prepare("SELECT period,feature,reports,metrics FROM totals WHERE period BETWEEN date(?,'-29 days') AND ? AND length(period)=10 AND dimension='all' AND category='all' ORDER BY period DESC,feature").bind(today,today).all();
  return new Response(render(results,today),{headers:{...headers,'Content-Type':'text/html; charset=utf-8'}});

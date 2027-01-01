@@ -11,3 +11,20 @@ test('gaps, lookup and command bands, reuse',()=>{
  for(const s of ['1 / 30','≤1000','≤10ms','50.0%','33.3%','25.0%'])assert.ok(html.includes(s));
  assert.ok(render([],'2027-01-01').includes('未上报'));
 });
+import {companyEmail} from './index.mjs';
+test('only exact verified company domain',()=>{
+ assert.ok(companyEmail('member@HOTELBYTE.COM','hotelbyte.com'));
+ for(const input of [undefined,'@hotelbyte.com','someone@other@hotelbyte.com','member@sub.hotelbyte.com','member@hotelbyte.com.example','member@gmail.com']){
+  assert.equal(companyEmail(input,'hotelbyte.com'),false);
+ }
+});
+test('Access identity gates aggregate reads',async()=>{
+ const req=new Request('https://example.org/');
+ let reads=0;
+ const env={EMAIL_DOMAIN:'hotelbyte.com',DB:{prepare:()=>({bind:()=>({all:()=>{reads++;return {results:[]}}})})}};
+ const fetch=email=>worker.fetch(req,env,{access:{getIdentity:async()=>({email})}});
+ assert.equal((await fetch('visitor@example.org')).status,403);
+ assert.equal(reads,0);
+ assert.equal((await fetch('staff@hotelbyte.com')).status,200);
+ assert.equal(reads,1);
+});

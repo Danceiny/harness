@@ -73,12 +73,30 @@ pub fn left(project: Option<&Project>, request: &Value) -> Result<TimeDelta> {
     Ok((limit - age(request)).max(TimeDelta::zero()))
 }
 
+/// Only describe a pending choice. The answer is one shell argument, even
+/// when a target includes punctuation. Never infer a target from the title.
+pub(crate) fn block_need(record: &Value) -> String {
+    let id = field(record, "id");
+    if record["state"] != auth::PENDING || record.get("freeze").is_some() {
+        return crate::shell::quote(&format!("review request {id}"));
+    }
+    let answer = auth::answer_for(record);
+    if answer.contains(['`', '\n', '\r'])
+        || (auth::red(record) && auth::target_of(record).is_empty())
+    {
+        return crate::shell::quote(&format!("review request {id}"));
+    }
+    crate::shell::quote(&format!("{answer} once"))
+}
+
 /// What there is to do once a wait is over.
-pub fn way_out(request: &str) -> String {
+pub fn way_out(record: &Value) -> String {
+    let request = field(record, "id");
+    let need = block_need(record);
     format!(
         "No answer is not a yes. If a route that can be undone gets the task done, take it: `harness auth withdraw {request} \
          --why \"<what you did instead>\"` tells the human. If there is none: `harness task block --reason \"<fact>\" --need \
-         \"approve {request}\"`, and the request stays open."
+         {need} --ask <ask-id>`, and the request stays open."
     )
 }
 
@@ -121,7 +139,7 @@ pub fn ran_out(project: &Project) -> Result<Vec<String>> {
             util::one_line(field(&request, "what"), 60),
             util::human_delta(waited),
             clock::shown(limit),
-            way_out(id)
+            way_out(&request)
         ));
     }
     Ok(out)
@@ -156,4 +174,28 @@ pub fn after(request: &Value) -> String {
         return String::new();
     }
     format!("Nobody answered in {}. ", util::human_delta(age(request)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn wait_and_stop_keep_the_exact_target_and_never_suggest_a_standing_grant() {
+        let mut r = json!({"id":"R-20270101-123456","origin":"declared","state":"pending","scenario":"publish","level":"red","scope":"release#123456"});
+        let need = block_need(&r);
+        assert_eq!(need, "'approve R-20270101-123456 release once'");
+        assert!(way_out(&r).contains(&need));
+        let (answers, alone) = auth::chat_decisions(need.trim_matches('\''));
+        assert!(alone);
+        assert_eq!(answers[0].named, "release");
+        assert_eq!(answers[0].mode, "once");
+        r["origin"] = json!("tripwire");
+        r["scope"] = json!("protected-push:main#123");
+        assert_eq!(block_need(&r), "'approve R-20270101-123456 main once'");
+        r["level"] = json!("scenario");
+        assert_eq!(block_need(&r), "'approve R-20270101-123456 once'");
+        r["state"] = json!("needs-plan");
+        assert!(!block_need(&r).contains("approve"));
+    }
 }

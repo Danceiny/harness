@@ -421,6 +421,43 @@ pub fn accept(binary: &Path, root: &str, step: &Step) -> Result<Value, Problem> 
     Ok(serde_json::json!({"ok": true, "text": said.stdout.trim()}))
 }
 
+pub fn surface(binary: &Path, root: &str, action: &str, result: &str) {
+    if !matches!(
+        action,
+        "section"
+            | "select"
+            | "checks"
+            | "notes"
+            | "decide"
+            | "setup_approvals"
+            | "accept"
+            | "continue_task"
+            | "orca_send"
+            | "govern"
+            | "team"
+    ) || !matches!(result, "success" | "failure")
+        || (!root.is_empty() && !Path::new(root).is_absolute())
+    {
+        return;
+    }
+    let cwd = if root.is_empty() { ANYWHERE } else { root };
+    let _ = run(
+        binary,
+        cwd,
+        &[
+            "telemetry",
+            "surface",
+            "--action",
+            &format!("desktop_{action}"),
+            "--result",
+            result,
+        ],
+        None,
+        None,
+        None,
+    );
+}
+
 fn run(
     binary: &Path,
     cwd: &str,
@@ -649,6 +686,21 @@ pub fn waiting(board: &Value) -> Vec<(String, String)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn surface_emits_only_fixed_arguments_at_the_verified_root() {
+        let file = cli("receipt", r#"printf '%s\n' "$*" >> "$PWD/events""#);
+        let root = file.parent().unwrap().join("receipt-test");
+        std::fs::create_dir_all(&root).unwrap();
+        let cwd = root.to_str().unwrap();
+        surface(&file, cwd, "select", "success");
+        surface(&file, cwd, "private text", "success");
+        surface(&file, cwd, "select", "private text");
+        assert_eq!(
+            std::fs::read_to_string(root.join("events")).unwrap(),
+            "telemetry surface --action desktop_select --result success\n"
+        );
+    }
 
     /// A stand-in for the CLI that runs `body`.
     fn cli(name: &str, body: &str) -> PathBuf {

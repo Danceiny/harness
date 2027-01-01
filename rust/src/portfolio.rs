@@ -1,3 +1,4 @@
+mod policy;
 use crate::{
     gc_runtime, paths,
     tasks::{self, Task},
@@ -783,9 +784,26 @@ fn refreshed(pool: &Pool, saved: &Value) -> Value {
             vec![g["goal"].as_str().unwrap_or("待分配目标").to_owned()],
         ));
     }
+    let mut unverified: BTreeSet<String> = saved["unverified"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .filter(|id| pool.contains_key(*id))
+        .map(str::to_owned)
+        .collect();
+    let mut decisions = json!({});
+    let router = if pool.len() > assigned.len() {
+        policy::Router::fit(pool, &profiles, &assigned, &unverified)
+    } else {
+        policy::Router::default()
+    };
     // Only saved members vote. A guess must not seed more guesses in this pass.
     let mut index: BTreeMap<(&str, String), Vec<usize>> = BTreeMap::new();
     for (id, n) in &assigned {
+        if unverified.contains(id) {
+            continue;
+        }
         let t = &pool[id];
         for key in anchors(t) {
             index.entry((project(t), key)).or_default().push(*n);
@@ -825,7 +843,8 @@ fn refreshed(pool: &Pool, saved: &Value) -> Value {
                             let incoming = words(&t.title);
                             if !votes.iter().any(|n| {
                                 originals[*n].0.iter().any(|id| {
-                                    pool[id].branch == t.branch
+                                    !unverified.contains(id)
+                                        && pool[id].branch == t.branch
                                         && !incoming.is_disjoint(&words(&pool[id].title))
                                 })
                             }) {
@@ -839,7 +858,11 @@ fn refreshed(pool: &Pool, saved: &Value) -> Value {
                     .collect();
                 if let Some(n) = match hits.len() {
                     1 => hits.first().copied(),
-                    0 => classify(t, &profiles),
+                    0 => classify(t, &profiles).or_else(|| {
+                        let (n, trace) = router.predict(t, &profiles)?;
+                        decisions[id] = trace;
+                        Some(n)
+                    }),
                     _ => None,
                 } {
                     groups[n].0.push(id.clone());
@@ -861,14 +884,6 @@ fn refreshed(pool: &Pool, saved: &Value) -> Value {
             }
         }
     }
-    let mut unverified: BTreeSet<String> = saved["unverified"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(Value::as_str)
-        .filter(|id| pool.contains_key(*id))
-        .map(str::to_owned)
-        .collect();
     for id in assigned.keys() {
         if !originals.iter().any(|g| g.0.contains(id)) {
             unverified.insert(id.clone());
@@ -877,6 +892,7 @@ fn refreshed(pool: &Pool, saved: &Value) -> Value {
     if saved["corrections"].is_object() {
         board["corrections"] = saved["corrections"].clone();
     }
+    board["routing_policy"] = json!({"projects":router.audit,"decisions":decisions});
     board["unverified"] = json!(unverified);
     board
 }
@@ -1482,14 +1498,25 @@ fn keyword_match(text: &str, term: &str) -> bool {
     })
 }
 
-fn classify(t: &Task, profiles: &[&Value]) -> Option<usize> {
+fn deliverable(t: &Task) -> String {
     // A prerequisite is not the deliverable. Keep it for agent review only.
-    let raw = t.title.to_lowercase();
+    let raw = t
+        .title
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_lowercase();
     let title = [" after ", " once ", " provided that ", " subject to "]
         .iter()
         .fold(raw.as_str(), |text, marker| {
             text.split_once(marker).map_or(text, |(head, _)| head)
         });
+    title.to_owned()
+}
+
+fn classify(t: &Task, profiles: &[&Value]) -> Option<usize> {
+    let text = deliverable(t);
+    let title = text.as_str();
     let context = format!("{} {}", t.goal, t.branch).to_lowercase();
     let mut scores = Vec::new();
     for (i, g) in profiles.iter().enumerate() {
@@ -1525,11 +1552,19 @@ fn classify(t: &Task, profiles: &[&Value]) -> Option<usize> {
         terms.sort_unstable();
         terms.dedup();
         let mut score = 0;
+        let mut command = false;
         for term in &terms {
             if terms
                 .iter()
                 .any(|other| other.len() > term.len() && other.contains(term))
             {
+                continue;
+            }
+            // A command and its adjacent options identify the surface under
+            // discussion. They do not say whether the work is about semantics,
+            // speed or reliability. Count them as context, once per candidate.
+            if term.starts_with("--") || title.contains(&format!("{term} --")) {
+                command = true;
                 continue;
             }
             let strong = term.len() >= 7 || term.contains(' ');
@@ -1543,7 +1578,7 @@ fn classify(t: &Task, profiles: &[&Value]) -> Option<usize> {
                 1
             };
         }
-        scores.push((score, i));
+        scores.push((score + usize::from(command), i));
     }
     scores.sort_unstable_by(|a, b| b.cmp(a));
     let &(best, index) = scores.first()?;

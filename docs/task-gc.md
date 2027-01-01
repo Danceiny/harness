@@ -110,3 +110,21 @@ losing any correct match or introducing a different wrong prediction. Inspect `l
 before confirmation. Automatically assigned records do not grade subsequent proposals.
 Prior assignments are a reference, not independent evidence of business correctness.
 No rule changes task status, archive eligibility or authorization.
+
+### Testing a fallback policy on task families
+
+When a task has no explicit match or keyword answer, the goal board can use
+a project-local voting policy. It uses saved examples that are not marked unverified.
+The board recomputes the policy in memory. No model, settings change or generated executable is needed.
+Related examples connected through a shared parent, the same work branch, or an identical title
+count as one family. For each project, replay removes each family in turn from the vote.
+The board compares title and goal evidence, minimum support and winning margin.
+Each destination must have zero wrong predictions and recover at least two
+families missed by the keyword rules. Each live cue must still meet minimum support
+after losing one witness. Otherwise the board abstains. The replay
+is a selection criterion, not an estimate of accuracy on future work.
+
+Inspect `routing_policy` in `harness board --goals --json --runtime none` for the
+selected settings, rejected candidate count and supporting families for new assignments.
+The policy cannot override an explicit conflict, move a saved member, resolve an
+approval or make an archive eligible. A suggested assignment stays unverified.

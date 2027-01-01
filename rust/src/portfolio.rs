@@ -554,6 +554,7 @@ pub(crate) fn organize(
             next["goal_source"] = json!("saved");
             learn_rules(&retained, &mut next, runtime);
             review_pending(&retained, &mut next, runtime);
+            evolve(&retained, &saved, &mut next, runtime);
             *view = next;
             return Ok("saved".into());
         }
@@ -860,6 +861,23 @@ fn refreshed(pool: &Pool, saved: &Value) -> Value {
             }
         }
     }
+    let mut unverified: BTreeSet<String> = saved["unverified"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .filter(|id| pool.contains_key(*id))
+        .map(str::to_owned)
+        .collect();
+    for id in assigned.keys() {
+        if !originals.iter().any(|g| g.0.contains(id)) {
+            unverified.insert(id.clone());
+        }
+    }
+    if saved["corrections"].is_object() {
+        board["corrections"] = saved["corrections"].clone();
+    }
+    board["unverified"] = json!(unverified);
     board
 }
 
@@ -1420,7 +1438,7 @@ fn learn_rules(pool: &Pool, view: &mut Value, runtime: Option<&str>) {
             .take(32)
             .map(|t| util::one_line(&t.title, 90))
             .collect::<Vec<_>>();
-        rows.push(json!({"learn":true,"id":n.to_string(),"title":format!("{} {}",g["project"],g["goal"]),"examples":examples}));
+        rows.push(json!({"learn":true,"feedback":view["feedback"]==true,"id":n.to_string(),"title":format!("{} {}",g["project"],g["goal"]),"examples":examples}));
     }
     if rows.is_empty() {
         return;
@@ -1484,7 +1502,7 @@ fn classify(t: &Task, profiles: &[&Value]) -> Option<usize> {
             .as_array()
             .into_iter()
             .flatten()
-            .take(64)
+            .take(128)
             .filter_map(Value::as_str)
         {
             if term == project(t) {
@@ -1611,6 +1629,15 @@ fn review_pending(pool: &Pool, view: &mut Value, runtime: Option<&str>) {
     }
     view["batch_review"] = json!({"runtime":mode,"submitted":rows.len(),"assigned":moved.len()});
     if !moved.is_empty() {
+        let mut provisional: BTreeSet<String> = view["unverified"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .map(str::to_owned)
+            .collect();
+        provisional.extend(moved.iter().cloned());
+        view["unverified"] = json!(provisional);
         // Rebuild derived counts without giving the batch a second vote.
         for g in view["goals"].as_array_mut().unwrap() {
             if g["goal"] == UNASSIGNED {
@@ -1656,4 +1683,251 @@ fn literal_rules_require_evidence_and_project_agreement() {
     assert!(!keyword_match("billing", "bill"));
     assert!(keyword_match("发布失败", "发布"));
     assert!(!keyword_match("billing", ".*"));
+}
+
+// A proposal may supply features, never the answer key for its own evaluation.
+fn evolve(pool: &Pool, saved: &Value, view: &mut Value, runtime: Option<&str>) {
+    if runtime == Some("none")
+        || view["batch_review"]["runtime"]
+            .as_str()
+            .is_none_or(|r| r.starts_with("rules:"))
+    {
+        return;
+    }
+    let mut candidate = view.clone();
+    let Some(gs) = candidate["goals"].as_array_mut() else {
+        return;
+    };
+    for g in gs {
+        g["rules"] = Value::Null;
+    }
+    candidate["feedback"] = json!(true);
+    learn_rules(pool, &mut candidate, runtime);
+    let mut proposed = vec![];
+    for (n, g) in candidate["goals"].as_array().unwrap().iter().enumerate() {
+        for term in g["rules"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+        {
+            proposed.push((n, term.to_owned()));
+        }
+    }
+    // Previously corrected assignments supply both positive and negative examples.
+    for (id, wrong) in saved["corrections"].as_object().into_iter().flatten() {
+        let Some(t) = pool.get(id) else { continue };
+        let phrase = t
+            .title
+            .split_whitespace()
+            .take(5)
+            .collect::<Vec<_>>()
+            .join(" ")
+            .to_lowercase();
+        if phrase.chars().count() < 10 {
+            continue;
+        }
+        for (n, g) in view["goals"].as_array().unwrap().iter().enumerate() {
+            if g["project"] != project(t) {
+                continue;
+            }
+            if g["goal"] == *wrong {
+                proposed.push((n, format!("!{phrase}")));
+            } else if g["tasks"].as_array().unwrap().iter().any(|v| v == id) {
+                proposed.push((n, phrase.clone()));
+            }
+        }
+    }
+    let source = candidate["rule_source"].clone();
+    let mut summary = regress(pool, saved, view, proposed);
+    summary["runtime"] = source;
+    view["learning"] = summary;
+}
+
+fn regress(
+    pool: &Pool,
+    saved: &Value,
+    view: &mut Value,
+    mut proposals: Vec<(usize, String)>,
+) -> Value {
+    let goals = view["goals"].as_array_mut().unwrap();
+    let mut cases = Vec::new();
+    let mut seen = BTreeSet::new();
+    let mut ambiguous = BTreeSet::new();
+    let mut positives = BTreeSet::new();
+    for g in saved["goals"].as_array().into_iter().flatten() {
+        if g["goal"] == UNASSIGNED {
+            continue;
+        }
+        let Some(n) = goals
+            .iter()
+            .position(|v| v["project"] == g["project"] && v["goal"] == g["goal"])
+        else {
+            continue;
+        };
+        for id in g["tasks"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+        {
+            let Some(t) = pool.get(id) else { continue };
+            if g["project"] != project(t) {
+                continue;
+            }
+            if !seen.insert(id) {
+                ambiguous.insert(id);
+            }
+            if saved["unverified"]
+                .as_array()
+                .is_some_and(|xs| xs.iter().any(|v| v == id))
+            {
+                continue;
+            }
+            cases.push((t, n));
+            positives.insert(n);
+        }
+    }
+    cases.retain(|(t, _)| !ambiguous.contains(t.id.as_str()));
+    let predict = |gs: &[Value], t: &Task| classify(t, &gs.iter().collect::<Vec<_>>());
+    let mut prev = cases
+        .iter()
+        .map(|(t, _)| predict(goals, t))
+        .collect::<Vec<_>>();
+    let mut added = vec![];
+    let mut rejected = 0;
+    proposals.sort_by_key(|(_, term)| (!term.starts_with('!'), std::cmp::Reverse(term.len())));
+    for (n, term) in proposals {
+        if !positives.contains(&n) || n >= goals.len() {
+            continue;
+        }
+        let raw = term.trim_start_matches('!');
+        if raw.chars().count() < 2
+            || raw.len() > 160
+            || goals[n]["rules"]
+                .as_array()
+                .is_none_or(|rs| rs.len() >= 128 || rs.iter().any(|x| x == &term))
+        {
+            continue;
+        }
+        let impacted = cases
+            .iter()
+            .enumerate()
+            .filter(|(_, (t, _))| {
+                goals[n]["project"] == project(t)
+                    && (keyword_match(&t.title.to_lowercase(), raw)
+                        || keyword_match(&format!("{} {}", t.goal, t.branch).to_lowercase(), raw))
+            })
+            .map(|(j, _)| j)
+            .collect::<Vec<_>>();
+        if impacted.is_empty() {
+            rejected += 1;
+            continue;
+        }
+        goals[n]["rules"].as_array_mut().unwrap().push(json!(term));
+        let mut changes = vec![];
+        let mut gain = false;
+        let mut regression = false;
+        for j in impacted {
+            let (t, expected) = cases[j];
+            // A recorded wrong destination is a negative test even when the
+            // old classifier abstains. Never veto a known member of this goal.
+            if term.starts_with('!') && keyword_match(&t.title.to_lowercase(), raw) {
+                if expected == n {
+                    regression = true;
+                    break;
+                }
+                if saved["corrections"][&t.id] == goals[n]["goal"] {
+                    gain = true;
+                }
+            }
+            let next = predict(goals, t);
+            if next == prev[j] {
+                continue;
+            }
+            if next == Some(expected) || (next.is_none() && prev[j] != Some(expected)) {
+                gain = true;
+            } else {
+                regression = true;
+                break;
+            }
+            changes.push((j, next));
+        }
+        if gain && !regression {
+            for (j, next) in changes {
+                prev[j] = next;
+            }
+            added.push(json!({"goal":goals[n]["goal"],"term":term}));
+        } else {
+            goals[n]["rules"].as_array_mut().unwrap().pop();
+            rejected += 1;
+        }
+    }
+    json!({"tested":cases.len(),"accepted":added,"rejected":rejected})
+}
+
+#[test]
+fn learning_rejects_regression_and_does_not_grade_its_own_guesses() {
+    let mut pool = Pool::new();
+    for (id, title) in [
+        ("a", "checkout receipts"),
+        ("b", "checkout"),
+        ("c", "unconfirmed"),
+    ] {
+        let id = format!("T-app-20270101-{id}");
+        pool.insert(
+            id.clone(),
+            Task {
+                id,
+                title: title.into(),
+                ..Default::default()
+            },
+        );
+    }
+    let saved = json!({"goals":[{"project":"app","goal":"pay","tasks":["T-app-20270101-a","T-app-20270101-c"],"rules":[]},{"project":"app","goal":"cart","tasks":["T-app-20270101-b"],"rules":["checkout"]}],"unverified":["T-app-20270101-c"]});
+    let mut view = saved.clone();
+    let audit = regress(
+        &pool,
+        &saved,
+        &mut view,
+        vec![
+            (0, "checkout".into()),
+            (0, "unconfirmed".into()),
+            (1, "!checkout receipts".into()),
+            (0, "receipts".into()),
+        ],
+    );
+    assert_eq!(audit["tested"], 2);
+    assert_eq!(audit["rejected"], 2);
+    assert_eq!(view["goals"][0]["rules"], json!(["receipts"]));
+    assert_eq!(
+        view["goals"][1]["rules"],
+        json!(["checkout", "!checkout receipts"])
+    );
+}
+
+#[test]
+fn known_wrong_destination_is_a_counterexample_even_when_rules_abstain() {
+    let id = "T-app-20270101-review";
+    let t = Task {
+        id: id.into(),
+        title: "billing retry policy".into(),
+        ..Default::default()
+    };
+    let other = Task {
+        id: "T-app-20270101-credit".into(),
+        title: "credit refund".into(),
+        ..Default::default()
+    };
+    let pool = Pool::from([(id.to_owned(), t), (other.id.clone(), other)]);
+    let saved = json!({"corrections":{(id):"refund"},"goals":[{"project":"app","goal":"pay","tasks":[id],"rules":[]},{"project":"app","goal":"refund","tasks":["T-app-20270101-credit"],"rules":[]}]});
+    let mut view = saved.clone();
+    let audit = regress(
+        &pool,
+        &saved,
+        &mut view,
+        vec![(1, "!billing retry policy".into()), (1, "!credit".into())],
+    );
+    assert_eq!(audit["accepted"].as_array().unwrap().len(), 1);
+    assert_eq!(view["goals"][1]["rules"], json!(["!billing retry policy"]));
 }

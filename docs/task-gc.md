@@ -100,3 +100,13 @@ Otherwise score titles, goals and branches within a project. Close scores remain
 With saved rules an agent-assisted review submits only unassigned work with the goal catalog for batch review.
 Inspect `batch_review` for source and counts. Confirmation saves assignments without changing acceptance,
 permissions or archive eligibility.
+
+### Regression checks after review
+
+After batch review the agent proposes literal terms and exclusions prefixed with `!`.
+Previously saved same-project assignments serve as reference cases except those marked
+`unverified`. Each change must correct a prediction or defer a wrong prediction or explicitly exclude a recorded wrong destination without
+losing any correct match or introducing a different wrong prediction. Inspect `learning`
+before confirmation. Automatically assigned records do not grade subsequent proposals.
+Prior assignments are a reference, not independent evidence of business correctness.
+No rule changes task status, archive eligibility or authorization.

@@ -267,7 +267,9 @@ pub fn suggest(runtime: Option<&str>, candidates: &Value) -> Suggestions {
         originals.insert(alias.clone(), row["id"].take());
         row["id"] = Value::String(alias);
     }
-    let instruction = if items[0]["learn"] == true {
+    let instruction = if items[0]["feedback"] == true {
+        "After batch review propose reusable offline routing improvements. Examples are tentative. For each goal supply a singleton group. Summary ONLY pipe separated literal phrases in English and Chinese, module names and distinctive synonyms. Aim for 25-40 terms. Include counterexamples from confusing neighboring goals as !phrase exclusions. Prefer recurring title patterns, not task or issue IDs. No regex."
+    } else if items[0]["learn"] == true {
         "Design offline routing rules for future tasks. Return exactly one group per input goal, singleton ids. Each summary is ONLY 20-40 pipe-separated literal title/goal keywords, short phrases, module names and branch fragments likely in future tasks. Use English and Chinese variants. Include distinctive short keywords as well as phrases. Exclude generic workflow terms and individual issue numbers. Append negative terms prefixed ! to distinguish neighboring goals. No regex."
     } else if items[0]["route"] == true {
         "The catalog in the first row applies to ALL tasks. Assign each to the closest existing goal in its project by desired outcome, not incidental checks or PR activity. Group only by target. Summary must be exactly the G-number from the catalog. Omit unsure tasks. Do not invent targets."

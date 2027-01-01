@@ -8,6 +8,34 @@ use std::{
     time::{Duration, Instant},
 };
 
+use std::path::Path;
+use std::process::{Command, Stdio};
+
+/// Start the provider. A file just written may be "text file busy" for a moment (another thread of
+/// this process forked while it was open); it is tried again for a little while.
+pub(super) fn spawn(program: &Path, args: &[String]) -> std::io::Result<std::process::Child> {
+    let mut attempts = 0;
+    loop {
+        let started = Command::new(program)
+            .args(args)
+            .env_remove("HARNESS_HUMAN_CHANNEL")
+            .env_remove(crate::snapshot::accept::SHOWN)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn();
+        match started {
+            Err(error)
+                if attempts < 20 && error.kind() == std::io::ErrorKind::ExecutableFileBusy =>
+            {
+                attempts += 1;
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            other => return other,
+        }
+    }
+}
+
 pub(super) fn transfer(
     child: &mut Child,
     mut input: &[u8],

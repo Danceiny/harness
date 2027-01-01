@@ -25,7 +25,6 @@
 //! it to learn the keys it then asks for by name.
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
 use std::time::Duration;
 #[cfg(test)]
 use std::time::Instant;
@@ -327,7 +326,7 @@ fn exchange_json(manifest: &Manifest, what: &str, request: &Value) -> Result<Val
     line.push('\n');
 
     let (program, words) = program_of(manifest);
-    let mut child = spawn(&program, &words).map_err(|error| {
+    let mut child = super::pipes::spawn(&program, &words).map_err(|error| {
         HarnessError::new(format!(
             "provider {name}, {what}: cannot run `{}`: {error}",
             program.display()
@@ -396,31 +395,6 @@ fn program_of(manifest: &Manifest) -> (PathBuf, Vec<String>) {
         _ => PathBuf::from(&first),
     };
     (program, rest)
-}
-
-/// Start the provider. A file just written may be "text file busy" for a moment (another thread of
-/// this process forked while it was open); it is tried again for a little while.
-fn spawn(program: &Path, args: &[String]) -> std::io::Result<std::process::Child> {
-    let mut attempts = 0;
-    loop {
-        let started = Command::new(program)
-            .args(args)
-            .env_remove("HARNESS_HUMAN_CHANNEL")
-            .env_remove(crate::snapshot::accept::SHOWN)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn();
-        match started {
-            Err(error)
-                if attempts < 20 && error.kind() == std::io::ErrorKind::ExecutableFileBusy =>
-            {
-                attempts += 1;
-                std::thread::sleep(Duration::from_millis(50));
-            }
-            other => return other,
-        }
-    }
 }
 
 /// The built-in provider `local`: identify by running a shell command per key in `root`, taking its

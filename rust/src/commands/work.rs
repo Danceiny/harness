@@ -6279,6 +6279,9 @@ mod tests {
         let mut held = tasks::load(&task).unwrap();
         let check = |t: &Task| crate::asks::gate_problems(t, None);
         assert!(check(&held).is_empty(), "{:?}", check(&held));
+        held.blocked.as_mut().unwrap().need = format!("approve {id}");
+        assert!(check(&held).is_empty());
+        assert_eq!(auth::get_request(id).unwrap(), original);
         let mut foreign = held.clone();
         foreign.id.push_str("-other");
         assert!(!check(&foreign).is_empty());
@@ -6342,6 +6345,12 @@ mod tests {
         assert_eq!(check(&need), None);
         let mut planned = auth::plan_if_needed(id);
         assert_eq!(check(&need), Some(crate::waits::Notice::Pending));
+        assert_eq!(
+            check(&format!("approve {id} package-one")),
+            Some(crate::waits::Notice::Pending)
+        );
+        assert_eq!(check(&format!("approve {id}")), None);
+        assert_eq!(check(&format!("approve {id} package-two")), None);
         assert_eq!(check(&format!("approve {id} once")), None);
         assert_eq!(check(&format!("approve {id} package-two once")), None);
         planned["plan"]["rollback"] = json!("different steps");

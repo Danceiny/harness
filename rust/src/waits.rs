@@ -74,12 +74,16 @@ pub fn left(project: Option<&Project>, request: &Value) -> Result<TimeDelta> {
 }
 
 /// The only decision a wait may name. Never infer a target from the title.
-fn once(record: &Value) -> Option<String> {
+fn decision(record: &Value, explicit_once: bool) -> Option<String> {
     let id = field(record, "id");
     if record.get("freeze").is_some() {
         return None;
     }
-    let answer = format!("{} once", auth::answer_for(record));
+    let mut answer = auth::answer_for(record);
+    if explicit_once {
+        answer.push_str(" once");
+    }
+    let mode = if explicit_once { "once" } else { "" };
     let (parsed, alone) = auth::chat_decisions(&answer);
     let target = if auth::red(record) {
         auth::target_of(record)
@@ -90,7 +94,7 @@ fn once(record: &Value) -> Option<String> {
         || util::one_line(&answer, 300) != answer
         || (auth::red(record) && target.is_empty())
         || !alone
-        || !matches!(parsed.as_slice(), [one] if one.id==id && one.yes && one.named==target && one.mode=="once" && one.note.is_empty())
+        || !matches!(parsed.as_slice(), [one] if one.id==id && one.yes && one.named==target && one.mode==mode && one.note.is_empty())
     {
         return None;
     }
@@ -153,7 +157,7 @@ pub(crate) fn block_notice(task: &Task) -> Option<Notice> {
 }
 
 pub(crate) fn notice_for_need(task: &Task, need: &str) -> Option<Notice> {
-    let id = need.strip_prefix("approve ")?.split_once(' ')?.0;
+    let id = need.strip_prefix("approve ")?.split_whitespace().next()?;
     if !id.starts_with("R-") {
         return None;
     }
@@ -161,10 +165,12 @@ pub(crate) fn notice_for_need(task: &Task, need: &str) -> Option<Notice> {
         // An old decision may have aged out. Absence is neither proof of
         // delivery nor a reason to solicit the same decision again.
         let (answers, alone) = auth::chat_decisions(need);
-        return (alone && matches!(answers.as_slice(), [one] if one.id == id && one.yes && one.mode == "once" && one.note.is_empty()))
+        return (alone && matches!(answers.as_slice(), [one] if one.id == id && one.yes && matches!(one.mode.as_str(), "" | "once") && one.note.is_empty()))
             .then_some(Notice::Missing);
     };
-    if field(&record, "id") != id || once(&record)? != need {
+    // Older block descriptions name the decision without a mode. Accept
+    // only the exact form, and keep suggesting an explicit one-time answer.
+    if field(&record, "id") != id || decision(&record, need.ends_with(" once"))? != need {
         return None;
     }
     notice(task, &record)
@@ -173,7 +179,7 @@ pub(crate) fn notice_for_need(task: &Task, need: &str) -> Option<Notice> {
 /// Keep the need one shell argument, even when a target contains punctuation.
 fn block_need(record: &Value) -> String {
     if record["state"] == auth::PENDING {
-        if let Some(answer) = once(record) {
+        if let Some(answer) = decision(record, true) {
             return crate::shell::quote(&answer);
         }
     }
@@ -182,7 +188,9 @@ fn block_need(record: &Value) -> String {
 
 pub(crate) fn block_args(record: &Value, task: Option<&Task>) -> String {
     let need = block_need(record);
-    if task.and_then(|t| notice(t, record)) == Some(Notice::Pending) && once(record).is_some() {
+    if task.and_then(|t| notice(t, record)) == Some(Notice::Pending)
+        && decision(record, true).is_some()
+    {
         return need;
     }
     format!("{need} --ask <ask-id>")

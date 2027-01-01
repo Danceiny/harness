@@ -1,8 +1,65 @@
-# 由开发目标生成验证工作流
+# 从岗位目标生成和核验工作流
 
 [English](workflow.md)
 
 领域 Playbook 告诉 Agent 如何判断业务结果。企业基础设施插件回答这家企业现在能做什么、有哪些可用资源。同一份经验可以跨企业使用，一次任务也可以同时使用多个领域的经验。
+
+## 从目标和材料开始
+
+员工可以直接说“把这些告警按时间排好，标出无法判断的部分”。只使用获准处理的材料。即使当前目录没有 Git 仓库，Agent 也能这样开始。
+
+```sh
+harness field start "把这些告警按时间排好" --material alerts.txt --material handover.txt
+harness field show WORK
+harness field submit WORK --result answer.json
+```
+
+WORK 取自返回的任务编号。支持 UTF-8 文本或 JSON，最多 16 份普通文件，每份不超过 64 KiB，合计不超过 256 KiB。提示中包含材料原文和已启用的方法，仅可交给获准的宿主处理。答复文件保存在私有目录。宿主按本次目标生成步骤，给出结论、引用和缺失条件。假设首份材料只写了“时钟偏移未知。”，可提交以下答复。
+
+```json
+{"claims":[{"text":"时钟偏移未知。","evidence":[{"source":"S1","quote":"时钟偏移未知。"}]}],"missing":["请记录仪负责人提供偏移量。"],"workflow":[{"id":"read","goal":"检查时钟","needs":[],"reason":"核对原始记录","claims":[0]},{"id":"order","goal":"比较告警时间","needs":["read"],"reason":"时间基准须可比","missing":[0]}]}
+```
+
+步骤可用 method 指定适用的已启用方法。每条结论或缺口按从零开始的序号归入一个步骤。依赖项阻塞时，下游不能声称成功。CLI 重新打开原始文件，核对摘要和引用，推论单独标为待复核。原文可核验仍不足以判定合规。记录保留本机路径和引文，需保留源文件。材料核验只读。若目标包含改动外部系统，应保留未执行项，另由可信项目桥接器核验。
+
+## 内部审核与项目绑定
+
+本地信任边界是一个受管安装下的操作系统账号。成员来自宿主选择的本机工程师档案。共用同一文件系统的不同账号档案不能作为彼此不信任的租户身份认证，应隔离安装。成员管理、转入、提交经验、审核、绑定和分发需本人通过获准渠道操作。Agent 可以准备和预览草稿。创建组织的人是本地负责人。
+
+```sh
+harness methods init studio
+harness methods member sam --org studio --role desk --transfer
+harness field start "核对记录" --org studio --material alerts.txt
+harness field transfer WORK --org studio --goal "核对记录" --material S1
+harness methods list
+harness methods show DRAFT
+harness methods submit DRAFT --org studio
+harness methods show ITEM --org studio
+harness methods approve ITEM --org studio --role desk --digest REVIEW
+harness methods bind studio
+```
+
+成员以本人身份执行对应步骤。转入只按选中的材料新建任务。查看和提交时使用新任务编号并带上 --org。给同一成员重新配置岗位时省略 --transfer 可取消转入权，--remove 可撤销成员资格。答复里提炼的通用经验会存为私人建议。也可用 `harness methods suggest lesson.json` 单独准备草稿，按提示中的格式写两个不同的合成正反例。提交前核对内容和接收团队。自动检查只能发现部分原文和敏感值，无法识别所有改写后的内部制度。可用 `harness methods discard DRAFT --digest HASH` 删除私人建议。
+
+ITEM 和 REVIEW 取自提交后的版本。负责人可以退回，或按摘要停用已启用的方法。内容改变要重新审核。在可信项目中执行绑定，只对当前成员和工作树生效。用 `harness methods bind -` 解除绑定。已固定的 Git 组织包保留安装与版本核验，只能与同组织方法合用。同名歧义会阻塞规划。岗位、方法和以往的结果都不能授予执行权限。
+
+## 公开与定向分发
+
+新建独立的空分发目录。另写一份同名同版本的对外 JSON，移除内部制度、客户资料、阈值、标识和真实案例。公共目录可以是本地目录或独立镜像，无需托管服务。仅镜像这个目录。通过可信来源核对发布方签名公钥。定向分享改用 --scope direct 并以 --to 指定接收组织的 recipient 公钥，内容加密给该接收方。
+
+```sh
+harness methods publish ITEM --org studio --scope public --book outward.json --dir mirror
+harness methods publish ITEM --org studio --scope public --book outward.json --dir mirror --digest PREVIEW
+harness methods sync mirror --issuer PUBLICKEY
+harness methods find "告警排序"
+harness methods show EDITION
+harness methods adopt EDITION --digest CANDIDATE --positive "偏移量已知时顺序正确" --negative "偏移量缺失时不判定"
+harness methods withdraw RELEASE --org studio --dir mirror --digest PREVIEW
+```
+
+以预览返回的摘要和发布编号为准。变更目录、受众或内容需重新确认。同步仅核验发布方并保存候选。按目标在本地查找，检查内容并用新材料试跑正反例后再采纳。两项结果是人工观察记录。组织接收时在接收命令加 --org，采纳时另加 --role。拒绝候选不影响启用中的版本。若需切换同名方法，先明确停用旧版。
+
+撤回时签名通知替代原版本，接收方再次同步后生效。即使相邻记录损坏导致同步报错，已核验的撤回仍会生效。离线副本在刷新前仍可能继续工作。发布中断会在历史中留下待写入标记，可重试同一条确认命令。目录无法证明所有接收方已停用，应及时刷新镜像，另行核对状态未知的副本。
 
 ## 开发入口
 

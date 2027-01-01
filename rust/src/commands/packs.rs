@@ -501,9 +501,22 @@ pub fn cmd_packs_new(args: &Args) -> Result<i32> {
     Ok(EXIT_OK)
 }
 
+fn cmd_field(args: &Args) -> Result<i32> {
+    crate::field::run(args)
+}
+
+fn cmd_methods(args: &Args) -> Result<i32> {
+    crate::methods::run(args)
+}
+
 /// The commands of this file, by the path typed on the command line.
 pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
     let run: fn(&Args) -> Result<i32> = match name {
+        "field start" | "field show" | "field submit" | "field transfer" => cmd_field,
+        "methods init" | "methods member" | "methods bind" | "methods suggest" | "methods list"
+        | "methods show" | "methods submit" | "methods approve" | "methods reject"
+        | "methods discard" | "methods disable" | "methods publish" | "methods withdraw"
+        | "methods sync" | "methods find" | "methods adopt" => cmd_methods,
         "packs sync" => cmd_packs_sync,
         "packs list" => cmd_packs_list,
         "packs show" => cmd_packs_show,

@@ -1,8 +1,12 @@
 //! Domain knowledge the planner can combine. Playbooks have no command fields,
 //! provider bindings, or authority. Only the runtime can attest an observation.
-use crate::util::{HarnessError, Result};
+use crate::{
+    org_packs,
+    paths::Project,
+    util::{HarnessError, Result},
+};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{json, Value};
 use std::{collections::BTreeMap, fs, path::Path};
 
 type Catalogue = BTreeMap<String, Value>;
@@ -44,9 +48,7 @@ struct Playbook {
     examples: Vec<String>,
 }
 
-fn register(books: &mut Catalogue, source: &str, id: &str, text: &str) -> Result<()> {
-    let book: Playbook = toml::from_str(text)
-        .map_err(|e| HarnessError::new(format!("{source} playbook {id}: {e}")))?;
+fn validate(book: &Playbook, source: &str, id: &str) -> Result<()> {
     let valid_id = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit();
     if book.name != id
         || !id.starts_with(valid_id)
@@ -82,13 +84,31 @@ fn register(books: &mut Catalogue, source: &str, id: &str, text: &str) -> Result
     if book.description.trim().is_empty() {
         crate::bail!("{source} playbook {id}: empty description");
     }
+    Ok(())
+}
+
+/// Submitted methods and installed TOML books have the same data-only grammar.
+pub(crate) fn validate_book(book: &Value) -> Result<()> {
+    let parsed: Playbook = serde_json::from_value(book.clone())
+        .map_err(|e| HarnessError::new(format!("invalid playbook: {e}")))?;
+    validate(&parsed, "submitted", &parsed.name)
+}
+
+fn register(books: &mut Catalogue, source: &str, id: &str, text: &str) -> Result<()> {
+    let book: Playbook = toml::from_str(text)
+        .map_err(|e| HarnessError::new(format!("{source} playbook {id}: {e}")))?;
+    validate(&book, source, id)?;
+    let data = serde_json::to_value(book).map_err(|e| HarnessError::new(e.to_string()))?;
+    insert(books, source, id, data)
+}
+
+fn insert(books: &mut Catalogue, source: &str, id: &str, mut data: Value) -> Result<()> {
     if let Some(existing) = books.get(id) {
         crate::bail!(
             "ambiguous playbook {id} from {} and {source}",
             existing["source"]
         );
     }
-    let mut data = serde_json::to_value(book).map_err(|e| HarnessError::new(e.to_string()))?;
     data["source"] = Value::from(source);
     books.insert(id.into(), data);
     Ok(())
@@ -136,18 +156,108 @@ fn load(books: &mut Catalogue, source: &str, dir: &Path) -> Result<()> {
 /// No source overrides another. An enterprise can add its own supplement
 /// under a distinct name and the planner can select both.
 pub fn catalogue(root: &Path) -> Result<BTreeMap<String, Value>> {
+    scoped_catalogue(root, true)
+}
+
+fn scoped_catalogue(root: &Path, personal: bool) -> Result<Catalogue> {
     let mut books = BTreeMap::new();
     for (id, text) in BUILTINS {
         register(&mut books, "builtin", id, text)?;
     }
-    load(
-        &mut books,
-        "engineer",
-        &crate::paths::home().join("playbooks"),
-    )?;
+    if personal {
+        load(
+            &mut books,
+            "engineer",
+            &crate::paths::home().join("playbooks"),
+        )?;
+    }
     let project = root.join(".harness");
     if directory(&project)? {
         load(&mut books, "project", &project.join("playbooks"))?;
+    }
+    Ok(books)
+}
+
+fn pack_text(path: &Path) -> Result<String> {
+    let meta = fs::symlink_metadata(path)?;
+    if !meta.is_file() || meta.len() > 64 * 1024 {
+        crate::bail!(
+            "expected a regular org pack file up to 64 KiB: {}",
+            path.display()
+        );
+    }
+    Ok(fs::read_to_string(path)?)
+}
+
+/// Only approved methods for this project's authenticated member reach the
+/// planner. Bind their identity and version to the subject, never candidates,
+/// credentials or permissions. A pinned Git pack contributes prose only.
+pub(super) fn project_catalogue(project: &Project, subject: &mut Value) -> Result<Catalogue> {
+    let context = crate::methods::project_context(project)?;
+    let enabled = context["playbooks"]
+        .as_object()
+        .ok_or_else(|| HarnessError::new("invalid enabled playbooks"))?;
+    let org = context["org"]
+        .as_str()
+        .ok_or_else(|| HarnessError::new("missing methods organization"))?;
+    let snapshot = org_packs::workflow_snapshot(project)?;
+    let mut books = scoped_catalogue(&project.root, org.is_empty() && snapshot.is_none())?;
+    if let Some(pin) = &snapshot {
+        // Old pinned projects need no methods binding, but may only combine
+        // books after the project is explicitly bound to that organization.
+        if org != pin.meta.org_id && (!org.is_empty() || !enabled.is_empty()) {
+            crate::bail!("pinned org packs do not match the project's methods organization")
+        }
+    }
+    subject["methods"] = json!({
+        "org":org, "member":context["member"], "roles":context["roles"], "version":context["version"]
+    });
+    for (id, value) in enabled {
+        let mut book = value.clone();
+        let source = book
+            .as_object_mut()
+            .and_then(|b| b.remove("source"))
+            .ok_or_else(|| HarnessError::new("missing enabled playbook source"))?;
+        let source = source
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| HarnessError::new("invalid enabled playbook source"))?;
+        validate_book(&book)?;
+        if book["name"] != *id {
+            crate::bail!("enabled playbook name does not match {id}");
+        }
+        insert(&mut books, source, id, book)?;
+    }
+    if let Some(snapshot) = snapshot {
+        let meta = snapshot.meta;
+        subject["packs"] = json!({
+            "org":meta.org_id, "rev":meta.rev, "commit":meta.commit, "digest":meta.digest
+        });
+        for pack in snapshot.packs {
+            let markdown = pack_text(&snapshot.dir.join(pack.body_path()))?;
+            let mut bindings = BTreeMap::new();
+            let dir = snapshot.dir.join(&pack.path).join("bindings");
+            if directory(&dir)? {
+                for file in fs::read_dir(dir)? {
+                    let file = file?;
+                    let name = file
+                        .file_name()
+                        .into_string()
+                        .map_err(|_| HarnessError::new("invalid binding filename"))?;
+                    bindings.insert(name, pack_text(&file.path())?);
+                }
+            }
+            insert(
+                &mut books,
+                "org-pack",
+                &pack.id,
+                json!({
+                    "name":pack.id, "version":meta.commit, "kind":pack.kind,
+                    "scope":pack.scope, "extends":pack.extends,
+                    "markdown":markdown, "bindings":bindings
+                }),
+            )?;
+        }
     }
     Ok(books)
 }

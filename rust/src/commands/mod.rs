@@ -40,6 +40,10 @@ use crate::bail;
 /// The command in whichever file serves it; `None` when no file does. The order is the order the
 /// files were ported in; a path is served by one file only.
 pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
+    // Field work and the method library can start from a directory without a project.
+    if name.starts_with("field ") || name.starts_with("methods ") {
+        return packs::dispatch(name, args);
+    }
     // Machine-wide, even with a broken project. Never recreate a gate pointer on exit.
     if name == "uninstall" || name.starts_with("telemetry ") {
         return work::dispatch(name, args);

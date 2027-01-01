@@ -115,6 +115,11 @@ exchange join	--as --from
 exchange leave	
 exchange list	
 exchange sync	
+field	
+field show	--org
+field start	--material --org
+field submit	--org --result
+field transfer	--goal --material --org
 followup	
 followup request	
 followup serve	
@@ -194,6 +199,23 @@ memory share	--from --to
 memory shared	
 memory show	
 memory withdraw	
+methods	
+methods adopt	--digest --negative --org --positive --role
+methods approve	--digest --org --role
+methods bind	
+methods disable	--digest --org
+methods discard	--digest
+methods find	--org
+methods init	
+methods list	--org
+methods member	--org --remove --role --transfer
+methods publish	--book --digest --dir --org --scope --to
+methods reject	--digest --org
+methods show	--org
+methods submit	--org
+methods suggest	
+methods sync	--issuer --org
+methods withdraw	--digest --dir --org
 packs	
 packs check	--json
 packs list	--dir --json

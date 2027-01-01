@@ -4,6 +4,63 @@
 
 A development agent needs two kinds of information. Domain playbooks describe how to reason about a result. Infrastructure plugins describe what this organization can observe and operate now. They are independently versioned. Neither supplies a list of workflows.
 
+## Work from a goal and materials
+
+An employee can ask the host agent to “put these alerts in order and tell me what is uncertain”. Use only files approved for this purpose. In a plain directory with no Git checkout, the agent can begin with
+
+```sh
+harness field start "Put these alerts in order" --material alerts.txt --material handover.txt
+harness field show WORK
+harness field submit WORK --result answer.json
+```
+
+Replace WORK with the returned id. Use UTF-8 text or JSON, at most 16 regular files, 64 KiB each and 256 KiB total. The prompt includes source text and enabled methods. Run it only in an approved host. Keep the answer outside shared directories. The host selects the steps and returns claims, citations and missing facts. For example, a source with the single line “Clock offset unknown.” supports this answer
+
+```json
+{"claims":[{"text":"Clock offset unknown.","evidence":[{"source":"S1","quote":"Clock offset unknown."}]}],"missing":["Obtain the offset from the recorder owner."],"workflow":[{"id":"read","goal":"Check the clock","needs":[],"reason":"Use the original record","claims":[0]},{"id":"order","goal":"Compare times","needs":["read"],"reason":"Ordering requires comparable clocks","missing":[0]}]}
+```
+
+The host names any selected active method in a step's optional method field. Each zero-based claim or missing index belongs to one step. A dependent cannot claim success after a blocked step. The CLI reopens the originals, checks digests and citations and marks interpretations for review. A checked quote alone cannot settle a policy decision. The record keeps local paths and citations, so retain the source files. Material work has no external actions. Leave any requested system change open until a trusted project bridge can verify it.
+
+## Internal review and project binding
+
+The local trust boundary is one OS account on one managed installation. Members are existing local engineer profiles, selected by the host. This does not authenticate mutually untrusted users sharing a filesystem. Isolate untrusted installations. Use an authorized human channel for membership, transfer, submission, review, binding and distribution. The agent can prepare a draft and preview it. The first human creates the organization and becomes its owner.
+
+```sh
+harness methods init studio
+harness methods member sam --org studio --role desk --transfer
+harness field start "Check the record" --org studio --material alerts.txt
+harness field transfer WORK --org studio --goal "Check the record" --material S1
+harness methods list
+harness methods show DRAFT
+harness methods submit DRAFT --org studio
+harness methods show ITEM --org studio
+harness methods approve ITEM --org studio --role desk --digest REVIEW
+harness methods bind studio
+```
+
+Run the member steps as the actual member. Use the new work id and repeat --org on show and submit. A transfer creates fresh work from selected sources. Reassign the same role without --transfer to stop transfers, or use --remove to revoke membership. A reusable lesson in an answer becomes a private draft. To prepare one separately, use `harness methods suggest lesson.json` with the prompt's schema and two distinct synthetic examples. Inspect the contents and destination before submitting. Scrubbing direct copies and likely secrets cannot identify every sensitive paraphrase. A private draft can be discarded with `harness methods discard DRAFT --digest HASH`.
+
+ITEM and REVIEW come from the submitted edition. The owner may reject it, or later disable an active method with its digest. Changing content requires another review. Bind from inside the trusted project. The binding is local to the member and checkout. Remove it with `harness methods bind -`. A pinned Git organization pack retains its installation and revision checks. It can only combine with the same organization. Ambiguous names stop planning. A role, a method and a previous result confer no action permissions.
+
+## Public and directed editions
+
+Create a separate, empty distribution directory. Prepare an outward-facing JSON edition with the approved name and version. Remove internal rules, customer data, thresholds, identifiers and actual examples. Public distribution uses a local directory or an independently mirrored snapshot. No hosted directory or network upload is required. Only mirror the distribution directory. Use the signing public key from a trusted source. For direct sharing specify --scope direct and --to with the recipient organization's public recipient key. The payload is sealed to that key.
+
+```sh
+harness methods publish ITEM --org studio --scope public --book outward.json --dir mirror
+harness methods publish ITEM --org studio --scope public --book outward.json --dir mirror --digest PREVIEW
+harness methods sync mirror --issuer PUBLICKEY
+harness methods find "order alerts"
+harness methods show EDITION
+harness methods adopt EDITION --digest CANDIDATE --positive "Ordered two known offsets" --negative "Held one unknown offset"
+harness methods withdraw RELEASE --org studio --dir mirror --digest PREVIEW
+```
+
+Use the exact preview digest and release id. Changes to the destination, audience or book invalidate that preview. Sync verifies the publisher and stores candidates. Select by goal locally. Inspect and try both cases on fresh examples before adoption. The two results are human observations. For organization intake add --org on the receiving commands and --role on adoption. Rejection leaves the active version alone. Disable the active edition before explicitly selecting another of the same name.
+
+A withdrawal replaces that edition with a signed notice. Sync again to apply it. A bad neighboring record fails sync but verified withdrawals still take effect. Offline copies can keep operating until refreshed. Publication history reports a pending write after an interruption. Retry the same confirmed command. A directory alone cannot prove every recipient has stopped using a copy. Keep mirrors fresh and investigate unknown copies separately.
+
 ## Host loop
 
 1. In a trusted project with an infrastructure manifest, start a task with its goal and acceptance criteria. Task creation and the brief point the host to `harness workflow prompt`. This reads the current catalogue. The resulting JSON includes the task, changed paths, available playbooks, capabilities, resources, the last attempt and a short history of previous capability choices.

@@ -54,6 +54,7 @@ pub mod evolve;
 mod exchange;
 pub mod expected;
 mod far;
+mod field;
 mod followup;
 mod followup_team;
 mod followup_worker;

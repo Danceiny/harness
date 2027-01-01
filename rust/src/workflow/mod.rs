@@ -60,8 +60,11 @@ struct Context {
 }
 impl Context {
     fn read(p: &Project, t: &Task, previous: &Value) -> Result<Self> {
-        let subject = subject(p, t)?;
-        let books = playbooks::catalogue(&p.root)?;
+        // The command may span a planner invocation or several observations.
+        // Re-read the contract and task rather than relying on the cached Project.
+        let fresh = Project::named(&p.root, p.id());
+        let mut subject = subject(&fresh, &tasks::load(&t.id)?)?;
+        let books = playbooks::project_catalogue(&fresh, &mut subject)?;
         let plugins = infra::discover(&p.root)?;
         if plugins.as_object().is_none_or(|m| m.is_empty()) {
             bail!("no infrastructure plugins: add a trusted .harness/infra manifest")
@@ -86,8 +89,17 @@ impl Context {
                 }
             }
         }
-        let past = experience(p);
+        let past = experience(p, &self.subject);
         let history = util::read_jsonl(&past);
+        // Neither facts nor planner text from another membership or approval
+        // version belong in the new planner's input.
+        let previous = if previous["status"] != "not_started"
+            && scope(&previous["subject"]) != scope(&self.subject)
+        {
+            json!({"status":"stale"})
+        } else {
+            previous.clone()
+        };
         Ok(
             json!({"instructions":GUIDE,"context":self.token,"subject":self.subject,
             "changes":tasks::changed_files(&p.root,t)?,"playbooks":self.books,"infrastructure":public,
@@ -96,8 +108,13 @@ impl Context {
     }
 }
 
-fn experience(p: &Project) -> PathBuf {
-    crate::paths::project_state_dir(&p.id()).join("workflow-experience.jsonl")
+fn scope(subject: &Value) -> String {
+    digest(&json!([subject["methods"], subject["packs"]]))
+}
+
+fn experience(p: &Project, subject: &Value) -> PathBuf {
+    crate::paths::project_state_dir(&p.id())
+        .join(format!("workflow-experience-{}.jsonl", scope(subject)))
 }
 
 fn record(p: &Project, t: &Task, run: &Value) -> Result<()> {
@@ -111,7 +128,7 @@ fn record(p: &Project, t: &Task, run: &Value) -> Result<()> {
         .flatten()
         .map(|s| &s["capability"])
         .collect();
-    let path = experience(p);
+    let path = experience(p, &run["subject"]);
     std::fs::create_dir_all(path.parent().unwrap())?;
     util::append_jsonl(
         &path,
@@ -282,11 +299,11 @@ fn drive(p: &Project, t: &Task, ctx: &Context, run: &mut Value, resume: bool) ->
         }
         run["facts"] = json!(facts);
         verify_checks(&plan, &facts, Some(id))?;
+        if Context::read(p, t, run)?.stamp != ctx.stamp {
+            bail!("workflow inputs or membership changed during execution; refresh the prompt")
+        }
         run["active"] = Value::Null;
         util::write_json(&file(t), run, 0o600)?;
-    }
-    if subject(p, t)? != ctx.subject {
-        bail!("checkout changed while running; refresh the prompt")
     }
     verify_checks(&plan, &facts, None)?;
     run["status"] = json!(if plan.explore { "observed" } else { "passed" });
@@ -303,7 +320,7 @@ fn verify(p: &Project, t: &Task, run: &Value) -> Result<()> {
     }
     let ctx = Context::read(p, t, run)?;
     if run["stamp"] != ctx.stamp {
-        bail!("catalogue, goal, plugins or worktree changed; refresh the prompt")
+        bail!("catalogue, membership, goal, plugins or worktree changed; refresh the prompt")
     }
     if !crate::testbed::ledger::Ledger::load(&tasks::task_dir(&t.id))?
         .holds_task()
@@ -394,6 +411,18 @@ pub fn execute(p: &Project, t: &Task, action: &str, planner: &str) -> Result<(Va
             if let Err(e) = verify(p, t, &run) {
                 run["status"] = json!("blocked");
                 run["reason"] = json!(e.message);
+            } else {
+                return Ok((run, true));
+            }
+        }
+        // A blocked or exploratory run can still contain observations and
+        // planner text. Check its audience without invoking a live plugin.
+        if run["status"] != "not_started" {
+            let mut subject = json!({});
+            if playbooks::project_catalogue(p, &mut subject).is_err()
+                || scope(&run["subject"]) != scope(&subject)
+            {
+                run = json!({"status":"blocked","reason":"workflow scope changed or unavailable; refresh the prompt"});
             }
         }
         return Ok((run, true));
@@ -410,7 +439,10 @@ pub fn execute(p: &Project, t: &Task, action: &str, planner: &str) -> Result<(Va
             return Ok((ctx.prompt(p, t, &prior)?, true));
         }
         let plan = if resume {
-            if prior["status"] != "running" || prior["stamp"] != ctx.stamp {
+            if prior["status"] != "running"
+                || prior["stamp"] != ctx.stamp
+                || prior["subject"] != ctx.subject
+            {
                 bail!("no interrupted run for this environment; refresh the workflow prompt")
             }
             prior["plan"].clone()
@@ -420,8 +452,8 @@ pub fn execute(p: &Project, t: &Task, action: &str, planner: &str) -> Result<(Va
             if candidate.context != ctx.token {
                 bail!("stale workflow context: refresh the prompt")
             }
-            if !planner.is_empty() && Context::read(p, t, &prior)?.token != ctx.token {
-                bail!("resources or worktree changed while planning; refresh the prompt")
+            if Context::read(p, t, &prior)?.token != ctx.token {
+                bail!("workflow inputs or membership changed while planning; refresh the prompt")
             }
             value
         };

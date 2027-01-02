@@ -15,7 +15,7 @@ Use `harness playbook planning` for complex choices or handoffs. Open `harness p
 
 | Moment | Do | Command |
 |---|---|---|
-| Work arrives | Default P2. Record impact and acceptance | `harness task new "<title>" --goal "<why>" --dod "<acceptance>" --check "<text> :: <command>"` |
+| New responsibility | Default P2. Record acceptance | `harness task new "<title>" --goal "<why>" --dod "<acceptance>" --check "<text> :: <command>"` |
 | Before starting | Read the handoff; load the method that fits | `harness handoff` · `harness playbook <name>` |
 | Someone else decides | Ask, say what you do meanwhile, go on | `harness ask add "<question>" --who <decider> --default "<choice>"` |
 | Users are harmed now | Stop it first, find the cause later | `harness incident "<what>" --fact "<proof>"` |
@@ -63,7 +63,7 @@ harness inbox triage M-4 --kind task|change|question|decision|feedback|stop|othe
 
 `task` → `harness task new … --from M-4` (needs the task: `--from M-4` or `--task <id>`). `change` → update DoD.
 `feedback` requires `--scope personal` (preferences), `--scope task` (this DoD) or `--scope project`
-(future contributors). Split mixed messages. Commit shared guidance first. For checkable rules, add or reuse a test and show a violation fails. Cite it with `harness inbox triage M-4 --kind feedback --scope project --rule 'AGENTS.md#make verify'`.
+(future contributors). Route steps and mixed intents via `harness inbox route M-4 --input -` (task-lifecycle). Commit shared guidance first. For checkable rules, add or reuse a test and show a violation fails. Cite it with `harness inbox triage M-4 --kind feedback --scope project --rule 'AGENTS.md#make verify'`.
 Keep private text out of Git. Explain exceptions with `--note`. Save personal feedback only if authorized after triage. See `harness playbook super-agent`.
 `stop` → pauses the task. Several tasks can be open; one is in hand (`harness board`, `harness task focus`).
 

@@ -4,6 +4,17 @@
 
 **任务**是看板上的承诺单位（标题、目标、完成标准、截止时间）。真实工作不会停留在单一粒度：一次对话会派生出探针、子 Agent、并行假设和侧线。harness 对这一点的建模，既不强迫「一个巨型任务」，也不强迫「一堆无关的新任务」。
 
+## 按责任分诊
+
+用 `harness inbox route M-4 --input - --dry-run --json` 预览 Agent 提交的意图，默认启用，去掉 --dry-run 后写入。
+在 `.harness/project.toml` 的 `[project]` 下设置 `task_lifecycle = false` 可停止新分诊和重开，已有记录仍可恢复、读取和履约。
+格式见 `harness playbook task-lifecycle`。查询版本只记录动作，调查账差新建一个排队任务，询问已有故障的进展则给原任务增加答复责任。分诊本身不会执行业务命令。
+
+用 `harness task obligations <id> --json` 查看本期责任。调查需要结论和可复核依据。
+若用户提供反证，用 `harness task reopen <id> --cycle 1 --from M-7 --why "同批次仍有差额"` 让原任务重新排队，
+旧结论保存在 closures。不同批次的独立事件另建任务。共用工程师目录的写入端需统一升级后再启用写入，
+旧客户端无法执行新增约束。升级前只使用预览模式。
+
 ## 两层
 
 | 层 | 角色 | 何时关闭 |
@@ -141,3 +152,13 @@ harness task inquire "当时为什么没选 HedgingStrategy B？" \
 - [概念——任务](concepts.zh-CN.md)
 - [任务 ID](task-ids.zh-CN.md)
 - [交接](concepts.zh-CN.md#交接)
+
+## 评估项目试用
+
+本地运行 `python3 scripts/task-lifecycle-replay.py labels.jsonl capture.jsonl`。
+每行一个消息对象，按 id 和 parts 中的 part_id 对齐。独立标注 route 及已有任务的 target，
+采集同一组标识下的分诊预览 JSON。停止检查用例需标注布尔值 released。
+测试程序实测后可在采集文件中补充 released、manual_calls、duplicate_tasks 和
+unauthorized_releases。工具读取这些测量值，不从消息推断。退出码 0 表示测量齐全且无差异，
+1 表示发现错误，2 表示输入非法，3 表示测量不全。采集结果留在本地。
+用 `python3 scripts/task-lifecycle-replay-test.py` 验证评估程序。

@@ -6,6 +6,20 @@ A **task** is the board's unit of commitment (title, goal, DoD, deadline). Real 
 one granularity: one chat spawns spikes, sub-agents, parallel hypotheses, and side threads. Harness
 models that without forcing either "one giant task" or "unrelated new tasks".
 
+## Route by responsibility
+
+Use `harness inbox route M-4 --input - --dry-run --json` to preview the agent's proposed intent batch.
+Routing is enabled by default. Omit --dry-run to record the batch. Set `task_lifecycle = false`
+under `[project]` in `.harness/project.toml` to stop new routing and reopening. Recovery, reading and settling existing obligations remain available. See `harness playbook task-lifecycle` for the JSON format. A version query
+is a step. A discrepancy investigation creates one queued task. A progress question for an existing
+incident adds an obligation to that task. No command execution is implied by a route.
+
+Inspect `harness task obligations <id> --json`. Satisfy an investigation with a conclusion and
+reproducible evidence. Use `harness task reopen <id> --cycle 1 --from M-7 --why "same batch still differs"`
+for new human evidence contradicting the first closure. The same ID returns to the queue, with the
+previous verdict in closures. A different incident has a separate outcome.
+Use the same routing-capable version for all writers sharing an engineer home. Use preview mode during rolling upgrades. Older clients cannot enforce these records.
+
 ## Two layers
 
 | Layer | Role | Closes when |
@@ -156,3 +170,14 @@ Implementation: [`task_recall.rs`](../rust/src/task_recall.rs), [`tasks::inquire
 - [Concepts — Task](concepts.md)
 - [Task ids](task-ids.md)
 - [Handoff](concepts.md#handoff)
+## Evaluate routing
+
+Run `python3 scripts/task-lifecycle-replay.py labels.jsonl capture.jsonl` locally.
+Use one object per message. Independently label each id with parts containing part_id,
+route and target for existing tasks. Capture the JSON output of the route preview with
+the same identifiers. Supply a Boolean released label for Stop cases. Add observed
+released, manual_calls, duplicate_tasks and unauthorized_releases from the test driver
+when measured. The tool reads those values and does not infer them from prompt text.
+Exit 0 requires all measurements and no mismatches. Exit 1 means a failure, 2 invalid
+input and 3 incomplete measurement. Keep captures local. Use
+`python3 scripts/task-lifecycle-replay-test.py` to exercise the evaluator.

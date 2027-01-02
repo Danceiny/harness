@@ -1894,6 +1894,7 @@ fn prompt(run: &mut Run) -> Result<()> {
     if !refused {
         let spoke = util::iso(util::now());
         state.turn = spoke.clone();
+        state.rest.remove("step_receipt");
         state.turn_message = record.as_ref().map(|m| m.id.clone()).unwrap_or_default();
         state.turn_queue = requests_queue(&text);
         state.reply = None;
@@ -2698,6 +2699,14 @@ fn post_tool(run: &mut Run) -> Result<()> {
     }
     let mut state = load_session(run);
     state.tools += 1;
+    // Remember only the operation, never the command output or user-supplied arguments.
+    if !run.delegated() && !state.turn_message.is_empty() {
+        if let Some(command) = step_receipt(&run.payload) {
+            state
+                .rest
+                .insert("step_receipt".into(), Value::String(command));
+        }
+    }
     if crate::governance::enabled() && !run.delegated() {
         if let Some(line) = crate::governance::notice(session_task(run, &state)?.as_ref(), false) {
             run.say(&format!("{MARK} {line}"));
@@ -3090,6 +3099,50 @@ fn closed_done_this_session(project: &Project, state: &SessionState) -> bool {
     })
 }
 
+fn step_receipt(payload: &Value) -> Option<String> {
+    let command = payload["tool_input"]["command"].as_str()?.trim();
+    if !matches!(
+        command,
+        "git status"
+            | "git status -sb"
+            | "git diff"
+            | "git log -1"
+            | "git fetch"
+            | "git branch --show-current"
+            | "git rev-parse HEAD"
+    ) {
+        return None;
+    }
+    let (exit, cut, _) = how_it_ended(payload);
+    (exit == 0 && !cut && !payload["tool_response"].is_null()).then(|| command.to_owned())
+}
+
+fn direct_result(message: &str, command: &str) -> bool {
+    let line = message.trim().trim_end_matches(['.', '。']);
+    !command.is_empty()
+        && (line == format!("{command} completed")
+            || line == format!("已执行 {command}")
+            || line == format!("{command} 执行成功"))
+}
+
+// Only definite first-person commitments. Questions, quoted text and suggestions do not bind.
+fn commitments(message: &str) -> impl Iterator<Item = &str> {
+    message.split(['。', '\n', '.']).map(str::trim).filter(|s| {
+        !s.contains(['?', '？'])
+            && [
+                "我会继续观察",
+                "我会跟进",
+                "我会在",
+                "I'll monitor ",
+                "I will monitor ",
+                "I will follow up ",
+                "I'll follow up ",
+            ]
+            .iter()
+            .any(|p| s.starts_with(p))
+    })
+}
+
 fn stop(run: &mut Run) -> Result<()> {
     if run.delegated() || !is_adopted(run) {
         return Ok(());
@@ -3207,6 +3260,14 @@ fn stop(run: &mut Run) -> Result<()> {
         None
     };
     let held = task.as_ref().or(paused.as_ref());
+    if let Some(t) = held.filter(|t| t.rest.contains_key("obligations") && !exempt) {
+        for promise in commitments(message) {
+            if !crate::obligations::promise_registered(t, promise) {
+                marks.push(format!("promise:{}", util::digest(promise, 8)));
+                reasons.push(format!("Record the commitment with task obligations {} (source promise:, goal: {promise}) before stopping.", t.id));
+            }
+        }
+    }
     let todo = todos::challenge(
         project,
         &run.session,
@@ -3279,7 +3340,7 @@ fn stop(run: &mut Run) -> Result<()> {
             reasons.push(format!(
                 "The human's message is not triaged: {}.\nSay what each is: `harness inbox triage {} \
                  --kind task|change|question|decision|feedback|stop|other [--scope project|task|personal] [--task <id>] [--note \
-                 \"<their intent in one line>\"]`. New work becomes a task: `harness task new \
+                 \"<their intent in one line>\"]`. Route distinct outcomes and steps with inbox route. New responsibility: `harness task new \
                  \"<title>\" --from {} --due <when> --dod \"<acceptance>\"`.",
                 shown,
                 waiting
@@ -3335,7 +3396,20 @@ fn stop(run: &mut Run) -> Result<()> {
                 reasons.extend(gaps);
             }
         }
-        if !open_items.is_empty() && !choice {
+        let waiting = crate::obligations::waiting(task)
+            && crate::claims::claims(message).is_empty()
+            && open_items.iter().all(|item| {
+                item.id.starts_with("O-")
+                    || (item.id == "D1"
+                        && task.dod.iter().any(|d| {
+                            d.id == "D1"
+                                && d.rest.contains_key("route_source")
+                                && d.check.is_empty()
+                                && d.signer.is_empty()
+                                && d.text == util::one_line(&task.goal, 240)
+                        }))
+            });
+        if !open_items.is_empty() && !choice && !waiting {
             marks.extend(open_items.iter().map(|item| item.id.clone()));
             let mut lines = vec![format!(
                 "Task {} \"{}\" is not done — {}. Open Definition-of-Done items:",
@@ -3522,7 +3596,19 @@ fn stop(run: &mut Run) -> Result<()> {
                         m.session == run.session && m.kind == "question" && m.task.is_empty()
                     });
                 let claimed = crate::claims::reply_claims(message, discussion);
-                if !claimed.is_empty() {
+                let step = state
+                    .rest
+                    .get("step_receipt")
+                    .and_then(Value::as_str)
+                    .is_some_and(|command| {
+                        direct_result(message, command)
+                            && inbox::get(project, &state.turn_message).is_ok_and(|m| {
+                                m.session == run.session
+                                    && crate::routing::only_steps(&m)
+                                    && m.text.contains(command)
+                            })
+                    });
+                if !claimed.is_empty() && !step {
                     let closed = closed_done_this_session(project, &state);
                     // A session that closed a task with `harness done` this turn is reporting a
                     // verified record; any other session with no task in hand must record one.
@@ -5590,7 +5676,7 @@ mod tests {
             outcome.stdout
         );
         assert!(
-            outcome.stdout.contains("harness task new"),
+            outcome.stdout.contains("harness inbox route M-1"),
             "{}",
             outcome.stdout
         );
@@ -11450,5 +11536,34 @@ mod borrowed_payload_tests {
         assert_eq!(flat["tool_name"], "Bash");
         assert_eq!(flat["tool_input"]["command"], "git push --force");
         assert_eq!(flat["stop_hook_active"], false);
+    }
+}
+
+#[cfg(test)]
+mod lifecycle_tests {
+    use super::*;
+    #[test]
+    fn bounded_command_result_is_not_a_delivery_claim() {
+        let mut payload = serde_json::json!({"tool_input":{"command":"git status"},"tool_response":{"exit_code":0}});
+        assert_eq!(step_receipt(&payload).as_deref(), Some("git status"));
+        assert!(direct_result("git status completed.", "git status"));
+        assert!(!direct_result(
+            "git status completed. Release is live.",
+            "git status"
+        ));
+        payload["tool_response"]["exit_code"] = Value::from(1);
+        assert!(step_receipt(&payload).is_none());
+        payload["tool_input"]["command"] = Value::from("git status && git push");
+        payload["tool_response"]["exit_code"] = Value::from(0);
+        assert!(step_receipt(&payload).is_none());
+    }
+
+    #[test]
+    fn distinguish_promises_from_quotes_and_questions() {
+        assert_eq!(commitments("我会继续观察两小时。").count(), 1);
+        assert_eq!(
+            commitments("> I will monitor this.\n我会跟进吗？").count(),
+            0
+        );
     }
 }

@@ -7,6 +7,13 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- Route mixed messages by outcome. Direct operations need no separate task. Routing is on by default. <!-- cli feature intent-routing -->
+- Track commitments and observation windows through closure, with reproducible evidence for investigations. <!-- cli feature responsibility-acceptance -->
+- Reopen the same incident when new evidence contradicts a result, preserving earlier closure records. <!-- cli feature task-cycles -->
+- Compare labelled routing trials offline and flag missing measurements. <!-- cli feature lifecycle-replay -->
+[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.27...HEAD
+[0.2.27]: https://github.com/Danceiny/harness/compare/v0.2.26...v0.2.27
+[0.2.26]: https://github.com/Danceiny/harness/compare/v0.2.25...v0.2.26
 - **A task whose folder is gone can be checked and closed again.** <!-- cli fix task-folder-gone -->
   A worktree can be removed or given back while its task is open. After that nothing could check the task:
   `harness dod check` and `harness done` ended with `cannot tell what project … is`, or with `cannot read git status`.

@@ -9,6 +9,10 @@ All notable changes to this project are recorded here. The format follows
 ## [Unreleased]
 - An agent's declaration that names a command is read by the tripwires first. A command that needs no approval files no request, and one that reads as a red line or another scenario is not filed under the name it was declared as. What the human types is filed as written. <!-- cli fix approval-declared-command -->
 - `harness auth replay` reports `operation_chains`: which prompts asked again for the same operation, read by its pull request, branch, inputs or words, and what the earlier filing was when the later one opened. <!-- cli feature approval-operation-chains -->
+- One yes covers one merge: the same pull request, head and method asked again in another shape, from another checkout or through a declaration, waits as the request already on file, spends its unspent yes when the command runs, and keeps a refusal the human chose. A changed head or method is a new question, and a red line is asked every time. <!-- cli feature approval-one-merge-one-yes -->
+- A contract question is answered once in a repository: what the human answered for the same words in another checkout settles a checkout that comes to them later, for a month after a yes; nothing is filed and nobody is asked again. <!-- cli feature approval-contract-per-repository -->
+- The approval notice ends with an `Always:` line for an ordinary question about a target of its own: the `--always` form of the approval, and how many times that target was approved before. <!-- cli feature approval-always-line -->
+- `operation_chains` in `harness auth replay` reads a push's mode and a dispatch's repository, keeps merges of another repository apart, counts under `chains` only the operations with a re-filing, and reports `same_second_ties`. <!-- cli fix approval-chains-hardening -->
 
 ## [Desktop 0.0.6] - 2027-01-02
 - Open sharing settings for an active task from the sidebar. <!-- desktop feature onboard-sidebar -->

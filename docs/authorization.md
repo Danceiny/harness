@@ -155,7 +155,10 @@ agent   harness auth plan R-20260301-a1b2c3 --impact "Two commits of Kim's leave
 - On a [red line](#red-lines) you are not disturbed until the agent has filed its plan. Any other question
   reaches you at once.
 - You are notified through your `[notify]` channel. When none is set, the agent is told so and must say in
-  its reply that a request is waiting.
+  its reply that a request is waiting. For an ordinary question about a target of its own, the notice ends with
+  an `Always:` line — the `--always` form of the approval, and how many times you have approved that target
+  before (see [Continuous authorization](#continuous-authorization-three-in-a-row)). A red line, a change
+  freeze and a contract question carry no such line.
 - The agent is told to **keep working** on what does not need the answer, and how long waiting is worth it
   given the task's deadline (see [the clock](concepts.md#the-clock)).
 
@@ -211,6 +214,16 @@ An approval covers exactly that request and is spent when the same action runs a
 the same directory, in the same project. An unused approval expires after four hours (thirty minutes on a red line), an unanswered request
 after twenty-four (`approval_ttl_hours`, `request_ttl_hours`).
 
+**One merge, one yes.** A pull request merge is read as what it does: the repository, the pull request, the
+head it pins with `--match-head-commit`, and the method. The same merge asked again — in another shape or
+wrapper, from another checkout of the repository, declared by an agent instead of read by the tool gate — is
+the question already on file. While that request waits, the later command waits for it; a yes not yet spent is
+spent by the command at the gate, and a declaration is answered by it and leaves the yes for the command; a
+refusal you chose stands for the merge, while a keyboard default stops only the checkout it was given in. A
+changed head or method is a new question, and so is a merge the reader does not know whole: another flag, two
+merges in one command, no repository named. A red line, a change freeze and a change on other machines are
+asked every time. Two merges that pin no head are the same question: the pull request as it stands.
+
 Each request records the **checkout** it came from — a short digest of the checkout's git directory (the
 main checkout `.git` and each linked worktree `.git/worktrees/<name>` differ). `harness auth list` and the
 brief show every waiting request of the project, across its worktrees, because the human's inbox is one
@@ -223,9 +236,12 @@ filed before requests carried a checkout belongs to the main checkout.
 A change to the [project contract](#the-project-contract) is a text, and the same text in every worktree that has
 it. So when several worktrees wait with exactly the same question about the contract, you are told once, the lists
 and the brief show it once and count who asks ("asked by 9 checkouts, one answer settles it"), the apps show one
-card, and your yes or no settles all that wait at that moment. A worktree that asks later is a new question: no
-answer is stretched to cover it. Each worktree uses its yes the next time it looks at its file, and asks again if
-that takes longer than an approval holds.
+card, and your yes or no settles all that wait at that moment; each worktree uses its yes the next time it
+looks at its file, and asks again if that takes longer than an approval holds. A worktree that comes to the
+same words later is settled by what you answered in the repository: nothing is filed and you are not asked
+again. Your yes is remembered for a month, a no for as long as the ledger keeps the answered request, and
+after that the question is asked again. A worktree that holds a request of its own still spends or waits for
+that one, and a question the repository made a [red line](#red-lines) is asked every time.
 
 If several checkouts file the same ordinary contract change while a channel is still
 accepting the first notification, they wait for its receipt before sending another.
@@ -962,16 +978,20 @@ card for the same terms in another checkout. A withdrawal goes against the ID on
 the original card. These counts cannot show whether anyone read a message.
 
 `operation_chains` reads what each retained request does, apart from how it was asked. A merge is its
-repository and pull request, a push its remote and branch, a workflow run its inputs, a contract question its
-words; anything else is the same operation only when asked again word for word. `first_asks` and `refiled`
-split the requests that name a target, and the two `prompted_` counts keep those whose approval notice was
-delivered. `at_refiling` says what the earlier filing was when the later one opened: still `pending`,
-answered and not yet spent (`approved_unused`), `withdrawn_recently`, asked again `after_refusal`, or
-`closed_earlier`. `refiled_outcome` is what became of the later one, `heads` whether a re-filed merge kept
-its pinned head, `refiled_by_kind` the kind of operation, and `repeat_decisions` the human decisions spent
-on a re-filing. `differing_answer_pairs` counts a re-filing the human answered other than the filing it
-repeats; nothing that joins requests may join one of those. A link explains prompts. It files, delays and
-authorizes nothing.
+repository and pull request, a push its remote, branches and mode, a workflow run its repository, workflow and
+inputs, a contract question its words; anything else is the same operation only when asked again word for
+word. `first_asks` and `refiled` split the requests that name a target, and the two `prompted_` counts keep
+those whose approval notice was delivered. `at_refiling` says what the earlier filing was when the later one
+opened: still `pending`, answered and not yet spent while its approval lived (`approved_unused`),
+`withdrawn_recently`, asked again `after_refusal`, or `closed_earlier`. `refiled_outcome` is what became of the
+later one, `heads` whether a re-filed merge kept its pinned head, `refiled_by_kind` the kind of operation —
+`pull-request-merge`, `push`, `dispatch`, or, for what names no target the readers know, `contract`, `declared`
+or `tripwire` by what filed it — and `repeat_decisions` the human decisions spent on a re-filing. `chains`
+counts the operations with a re-filing, and `same_second_ties` those whose filings opened in the same second,
+where the order is the ids', not the clock's. `differing_answer_pairs` counts a re-filing the human answered
+other than the filing it repeats; nothing that joins requests may join one of those. A link here explains
+prompts: it files, delays and authorizes nothing. The one place a reading joins requests in order to act on
+them is the same merge at the gate, under [Answering](#answering).
 
 The separate `shadow` section asks whether the requester will withdraw an ordinary shared
 change in under 30 seconds with no recorded answer or external merge observation.
@@ -1056,8 +1076,13 @@ can appear in any order. Reordering them between filing and execution changes th
 This applies with local distillation on and ordinary shared-change policy. With counting
 enabled, the command must also name the repository explicitly. A new prepared answer
 cannot accumulate or become a standing grant. Older declarations keep their original meaning. The prepared
-answer is for one exact command in the original checkout. The tool gate consumes it.
-A fresh refusal holds for that request's lifetime. Changing the head needs a new decision.
+answer is for one merge in the original checkout: the command the gate runs for it consumes it, in any shape
+that reads as the same repository, pull request, head and method. A fresh refusal holds for that request's
+lifetime. Changing the head or the method needs a new decision.
+
+A declaration that names a merge already on file in the project — asked by the gate or by a declaration, in
+any checkout — is answered by that request and files nothing: it waits while that one waits, and is told
+approved while that one's yes is unspent. See [Answering](#answering).
 
 For a standard-review task, an agent declaring an explicit repository and PR without
 a head can first get a reminder to verify the PR state and reviewed commit. This works
@@ -1092,7 +1117,9 @@ When an agent retries a pinned merge on its own after requesting it inside `harn
 the same task and checkout can also get a reminder to check the earlier question and PR state.
 The original question must still be pending for less than a day or have been withdrawn by its
 requester less than fifteen minutes ago without evidence of an answer. The estimate counts
-these matches under `prior_proof`. Neither command can use the other's answer.
+these matches under `prior_proof`. The reminder still comes first; once the agent runs the bare
+command, the gate answers it from the wrapped one's request, because both read as the same merge
+(see [Answering](#answering)).
 Even without a previous request, the tool hook can ask the agent to inspect the PR first
 when a proof command names the current standard-review task and ends in a single pinned
 merge. A refusal on that target or a contrary proof example within the seven-day window

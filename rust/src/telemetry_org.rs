@@ -14,6 +14,8 @@ use std::{
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Profile {
+    #[serde(default = "crate::telemetry_policy::default_categories")]
+    pub categories: Vec<String>,
     pub org: String,
     pub endpoint: String,
     pub ingest_key: String,
@@ -29,7 +31,8 @@ impl Profile {
             .split([':', '/'])
             .next()
             .unwrap_or("");
-        slug(&self.org)
+        crate::telemetry_policy::valid_categories(&self.categories)
+            && slug(&self.org)
             && crate::telemetry_policy::valid_endpoint(&self.endpoint)
             && host.contains('.')
             && host
@@ -455,8 +458,18 @@ mod tests {
         .is_err());
         assert!(check(vec![json!({"state":"pending"})]).is_err());
         assert!(check(vec![member.clone(), json!({"private":false})]).is_err());
-        assert!(check(vec![member.clone(), repo.clone(), profile.clone()]).is_ok());
+        let default = check(vec![member.clone(), repo.clone(), profile.clone()]).unwrap();
+        assert_eq!(default.categories, crate::telemetry_policy::CATEGORIES);
+        let mut limited = profile.clone();
+        limited["categories"] = json!(["basic", "operations"]);
+        let restricted = check(vec![member.clone(), repo.clone(), limited]).unwrap();
+        assert_eq!(restricted.categories, ["basic", "operations"]);
         for (key, value) in [
+            ("categories", json!(null)),
+            ("categories", json!([])),
+            ("categories", json!(["business"])),
+            ("categories", json!(["basic", "basic"])),
+            ("categories", json!(["basic", "custom"])),
             ("org", json!("other")),
             ("endpoint", json!("https://localhost/v1/aggregates")),
             ("endpoint", json!("http://host.com/v1/aggregates")),

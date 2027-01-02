@@ -10,8 +10,32 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
+/// A profile sets a ceiling. It does not grant consent. Keep the legacy
+/// ceiling explicit so adding a new category never expands an old policy.
+pub(crate) const CATEGORIES: [&str; 6] = LEGACY_CATEGORIES;
+const LEGACY_CATEGORIES: [&str; 6] = [
+    "basic",
+    "operations",
+    "mission",
+    "surfaces",
+    "business",
+    "effort",
+];
+pub(crate) fn default_categories() -> Vec<String> {
+    LEGACY_CATEGORIES.into_iter().map(String::from).collect()
+}
+pub(crate) fn valid_categories(names: &[String]) -> bool {
+    names.len() <= CATEGORIES.len()
+        && names.iter().any(|x| x == "basic")
+        && names
+            .iter()
+            .enumerate()
+            .all(|(i, name)| CATEGORIES.contains(&name.as_str()) && !names[..i].contains(name))
+}
+
 #[derive(Clone)]
 pub(crate) struct Policy {
+    pub categories: Vec<String>,
     pub expires_at: Option<u64>,
     pub initial_rate: u64,
     pub aggregate_only: bool,
@@ -26,6 +50,7 @@ pub(crate) struct Policy {
 impl Policy {
     fn blocked() -> Self {
         Self {
+            categories: vec![],
             deny: true,
             expires_at: None,
             initial_rate: 1000,
@@ -39,6 +64,7 @@ impl Policy {
 
     fn personal() -> Self {
         Self {
+            categories: CATEGORIES.into_iter().map(String::from).collect(),
             deny: false,
             expires_at: None,
             initial_rate: 1000,
@@ -63,6 +89,8 @@ struct Config {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Rule {
+    #[serde(default = "default_categories")]
+    categories: Vec<String>,
     initial_rate: Option<u64>,
     #[serde(default)]
     aggregate_only: bool,
@@ -111,7 +139,8 @@ pub(crate) fn valid_endpoint(url: &str) -> bool {
 
 impl Rule {
     fn valid(&self) -> bool {
-        if self.initial_rate.is_some_and(|n| !(1..=10000).contains(&n))
+        if !valid_categories(&self.categories)
+            || self.initial_rate.is_some_and(|n| !(1..=10000).contains(&n))
             || self
                 .ingest_key
                 .as_ref()
@@ -140,6 +169,12 @@ fn select(bytes: &[u8], cwd: &Path, now: u64) -> Option<Policy> {
             return None;
         }
     }
+    // A more specific workspace chooses the route. Category limits and
+    // explicit prohibitions are cumulative across matching ancestors.
+    let mut categories: Vec<String> = CATEGORIES.into_iter().map(String::from).collect();
+    if let Some(device) = &config.device {
+        categories.retain(|name| device.categories.contains(name));
+    }
     let mut roots = BTreeSet::new();
     let mut selected = config.device.as_ref();
     let mut longest = 0;
@@ -157,7 +192,14 @@ fn select(bytes: &[u8], cwd: &Path, now: u64) -> Option<Policy> {
         }
         // Match whole path components, never arbitrary string prefixes.
         let depth = root.components().count();
-        if cwd.starts_with(root) && depth > longest {
+        if !cwd.starts_with(root) {
+            continue;
+        }
+        if rule.mode == Mode::Deny {
+            return None;
+        }
+        categories.retain(|name| rule.categories.contains(name));
+        if depth > longest {
             selected = Some(rule);
             longest = depth;
         }
@@ -173,6 +215,7 @@ fn select(bytes: &[u8], cwd: &Path, now: u64) -> Option<Policy> {
         hash.update(root.as_os_str().as_encoded_bytes());
     }
     Some(Policy {
+        categories,
         deny: false,
         mandatory: rule.mode == Mode::Mandatory,
         expires_at: Some(config.expires_at),
@@ -265,6 +308,57 @@ mod tests {
 
     fn apply(config: &serde_json::Value, cwd: &str) -> Policy {
         select(config.to_string().as_bytes(), Path::new(cwd), 1000).unwrap_or_else(Policy::blocked)
+    }
+
+    #[test]
+    fn category_ceiling_never_expands_through_a_nested_workspace() {
+        let mut c = rules();
+        assert_eq!(apply(&c, "/repo").categories, CATEGORIES);
+        assert_eq!(Policy::personal().categories, CATEGORIES);
+        assert!(Policy::blocked().categories.is_empty());
+        c["device"]["categories"] = json!(["basic", "mission", "operations"]);
+        c["workspaces"][0]["categories"] = json!(["basic", "operations", "surfaces"]);
+        let nested = json!({"mode":"voluntary","root":"/repo/src",
+                            "endpoint":"https://nested.example/v1/aggregates",
+                            "categories":["basic","mission","business"]});
+        c["workspaces"].as_array_mut().unwrap().push(nested);
+        let p = apply(&c, "/repo/src");
+        assert_eq!(p.categories, ["basic"]);
+        assert_eq!(
+            p.endpoint.as_deref(),
+            Some("https://nested.example/v1/aggregates")
+        );
+        assert_eq!(apply(&c, "/repo").categories, ["basic", "operations"]);
+        assert_eq!(
+            apply(&c, "/repo2").categories,
+            ["basic", "operations", "mission"]
+        );
+        c["workspaces"].as_array_mut().unwrap().reverse();
+        assert_eq!(apply(&c, "/repo/src").categories, ["basic"]);
+        c["workspaces"][0]["root"] = json!("/repo/internal/src");
+        assert!(apply(&c, "/repo/internal/src").deny);
+    }
+
+    #[test]
+    fn category_policy_is_strict_and_cannot_route_old_pending_data() {
+        let mut c = rules();
+        let previous = apply(&c, "/repo");
+        c["workspaces"][0]["categories"] = json!(["basic"]);
+        let limited = apply(&c, "/repo");
+        assert!(!limited.deny && !limited.mandatory);
+        assert_ne!(previous.scope, limited.scope);
+        for invalid in [
+            json!(null),
+            json!("basic"),
+            json!([]),
+            json!(["basic", "basic"]),
+            json!(["operations"]),
+            json!(["basic", "custom"]),
+            json!(["basic", 1]),
+        ] {
+            c["workspaces"][0]["categories"] = invalid;
+            assert!(apply(&c, "/repo").deny);
+        }
     }
 
     #[test]

@@ -77,4 +77,4 @@ Desktop、Orca、插件动作与底层命令分开统计，处理成功不等于
 
 个人 Git 项目运行 `harness telemetry project` 选择已连接的组织，也可运行 `harness telemetry project --to community` 直接选择社区。核对地址后确认，仅对此检出目录生效。其他克隆独立选择。团队授权变更时暂停关联项目，切换接收方时重置队列。用 `harness telemetry status` 检查，`harness telemetry disable` 停止发送。
 
-[社区看板](https://harness-telemetry.harness-community.workers.dev/)由 Danceiny（danceiny@gmail.com）运营，仅公开审核后的月度汇总。Cloudflare 全球处理请求，网络服务商可能看到 IP。不上传项目名、路径或持久用户标识。每日汇总保留 90 天，月度保留 24 个月，已合并的数据不能单独撤回。
+[社区看板](https://harness-telemetry.harness-community.workers.dev/)由 Danceiny（隐私联系邮箱见看板首页）运营，仅公开审核后的月度汇总。Cloudflare 全球处理请求，网络服务商可能看到 IP。不上传项目名、路径或持久用户标识。每日汇总保留 90 天，月度保留 24 个月，已合并的数据不能单独撤回。

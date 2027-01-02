@@ -1354,10 +1354,12 @@ fn command(
             // A word that closes a block still carries what was redirected onto it: `{ gh …; }
             // > file` writes the file, and `} <<EOF` reads the body. It is a segment of its own,
             // not nothing.
+            // Not part of what the block hands on: a pipe after it still carries what the
+            // block's own command produced.
             if !values.is_empty()
                 && (!redirects.is_empty() || !stdin.is_empty() || !inputs.is_empty())
             {
-                let segment = Segment::new(
+                out.push(Segment::new(
                     values.clone(),
                     &values[0],
                     &env,
@@ -1366,9 +1368,7 @@ fn command(
                     inputs.clone(),
                     scope,
                     &[],
-                );
-                out.push(segment.clone());
-                made.push(segment);
+                ));
             }
             return made;
         }
@@ -2080,6 +2080,24 @@ mod tests {
                 .all(|segment| segment.name() == "gh"),
             "a block with nothing on it is only what it holds"
         );
+        // A block's closing word is a segment only when something is redirected onto it.
+        for (line, names) in [
+            ("echo x | { cat; } | tail -3", vec!["echo", "cat", "tail"]),
+            (
+                "echo x | { cat; } > /tmp/out | tail -3",
+                vec!["echo", "cat", "}", "tail"],
+            ),
+        ] {
+            let piped = read(dir.path(), line);
+            assert_eq!(
+                piped
+                    .iter()
+                    .map(|segment| segment.name())
+                    .collect::<Vec<_>>(),
+                names,
+                "{line}: {piped:?}"
+            );
+        }
     }
 
     #[test]

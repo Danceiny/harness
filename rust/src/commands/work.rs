@@ -639,6 +639,7 @@ pub fn cmd_version(_args: &Args) -> Result<i32> {
 // --- orientation ----------------------------------------------------------------------------
 
 pub fn cmd_brief(args: &Args) -> Result<i32> {
+    super::resource::recovery::kick();
     if args.flag("resume") && !args.opt("mode").is_empty() {
         bail!("choose either --resume or --mode");
     }

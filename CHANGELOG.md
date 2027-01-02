@@ -7,6 +7,16 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- Show a native placeholder before WebKit paints and keep a loading view until tasks arrive. <!-- desktop fix desktop-startup-first-paint -->
+- Inspect or copy startup timings from the Mac menu bar, even if the workbench is unavailable. <!-- desktop feature desktop-startup-diagnostics -->
+- After a WebKit content process crash, the window reloads automatically. Repeated crashes stop at a manual retry. <!-- desktop fix desktop-renderer-recovery -->
+- A failed workbench module now offers an immediate retry inside the window. <!-- desktop fix desktop-module-retry -->
+- See the last sync time and read-only task counts during startup when a recent summary belongs to the selected account. <!-- desktop feature desktop-count-snapshot -->
+- Paired phones and the desktop share in-flight reads without locking the desk during a CLI call. <!-- desktop fix desktop-phone-reader -->
+- A change made while tasks are loading invalidates the older result before it can replace the new task state. <!-- desktop fix desktop-stale-write -->
+- Unchanged background polls no longer refresh the task view merely because the clock advanced. <!-- desktop fix desktop-unchanged-poll -->
+- A missing governance module no longer blocks other pages. Retry it from Task governance. <!-- desktop fix desktop-lazy-governance -->
+- Reload a stalled window from the Mac menu bar without quitting the app or stopping phone access. <!-- desktop fix desktop-manual-reload -->
 - **What a task started is found and given back from any directory.** <!-- cli fix leases-by-task -->
   A lease registered for a task from another project, or from outside any project, was invisible to the task's `leases`
   item and to `harness gc --task`: the server still ran, the item said `PASS` and the task could be finished. Both now go
@@ -21,6 +31,10 @@ All notable changes to this project are recorded here. The format follows
   `harness resource run` selects Go, TypeScript, Rust, Gradle, PHPUnit or Python from the tool
   invoked and collects rebuildable entries unmodified for seven days while idle.
   Set HARNESS_RESOURCE_AUTOCLEAN=off to disable. [Scope and preview](docs/host-resources.md).
+- Recover cold workspace caches automatically when disk space runs low. Active builds take priority. <!-- cli feature cache-pressure-recovery -->
+- **Preview build caches across worktrees in one command.** <!-- cli feature workspace-cache-reclamation -->
+  `harness resource prune --under ~/work` discovers nested caches and reports bytes by root.
+  Add --apply to collect in batches. [Scope and limits](docs/host-resources.md).
 - **`--task` takes a part of a task id in every command that uses it, as its help says, and refuses a task that does not exist.** <!-- cli fix task-option-names-a-task -->
   `prove`, `auth request`, `worker use`, `worker deliver`, `evidence list` and `archive` took the words as typed: a run
   proven for `load-test` was kept under `load-test`, and the evidence of the task did not show it. A name that fitted no
@@ -40,6 +54,26 @@ All notable changes to this project are recorded here. The format follows
   waited for it, with its slot and its time limit running, and a run that was stopped had a few seconds for it: a busy Mac
   whose security software looks at every file removes as few as eight in a second. What another user's run left stays, and
   so does what does not say whose it is.
+- **Give agents a specific check before they ask.** <!-- cli fix approval-context-check -->
+  A protected push around an input block or a pinned merge inside a proof can prompt a check.
+  A contrary example in the same project suspends that clue. Replay separates these estimates,
+  repeat checks and missed quick withdrawals. Filings in the same second now train together
+  so request IDs cannot change a prediction.
+- **Keep one approval request for a pinned merge.** <!-- cli fix approval-pinned-order -->
+  The method, repository and full head can appear in any order after the PR number.
+  The command must match exactly at execution. Manual decision counts exclude unconfirmed
+  terminal stops. Withdrawal forecasts separate returned approvals from unanswered requests.
+- **Separate policy stops, timeouts and expired approvals in replay.** <!-- cli fix approval-wait-recovery -->
+  The end of a task's wait budget leaves the request open. Concurrent retries share one form
+  suggestion for five seconds when the initial wait ends.
+- **Keep terminal defaults out of approval training.** <!-- cli fix approval-keyboard-default -->
+  Empty input, EOF and a mistyped target still prevent execution. Only explicit new refusals
+  teach a negative preference. Legacy terminal records alone cannot validate refusal detection.
+- **Check the PR result before repeating a spent merge request.** <!-- cli fix approval-spent-merge-check -->
+  An exact retry on the same task and checkout first checks the outcome. A merge retried outside
+  its original proof command can also prompt a check. A fresh execution still needs
+  authorization. Approval replay separates withdrawals after an answer and excludes late predictions
+  from graded observations. A separate offline comparison tests a cold-start hypothesis for pinned merges.
 - **Work that another session hands out no longer counts as something you said.** <!-- cli fix given-is-not-said -->
   Where one session starts another in Claude's desktop app, and where Orca dispatches work, the instructions stand where a person types. `harness session distill` sent them to the model as your words, so a proposal could quote them as what you want, and `harness govern` counted them among your requests. Both now go by who began the turn and by how such instructions open. The sessions stay in `harness session list` under the same titles; one in which nobody but a program spoke is not read. Where a tool does not say who wrote a message, it still counts as yours ([what is sent](docs/sessions.md#what-they-are-worth-remembering)). Proposals from before keep their mark: read the quote before you keep one. In `harness govern`, sessions with such work come up for review once more: what you decided stays decided, and what was open waits for that review.
 - **What you type while Qoder is at work counts as yours.** <!-- cli fix typed-while-qoder-works -->

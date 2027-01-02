@@ -878,15 +878,49 @@ abstentions. The last fifth by opening time also gets a frozen evaluation. All-p
 cannot demonstrate the ability to recognize a refusal. Saved interruptions remain unknown without
 observation of human attention.
 
+When a terminal operation asks for approval, pressing Enter, closing the input or mistyping a
+required target still stops it. These defaults remain denied for enforcement. Replay counts them
+as unknown (`implicit_denials`) and keeps the original distinction after reconsideration. An
+explicit `n`, `no` or denial command still counts as a refusal. Earlier terminal refusals without
+this distinction (`legacy_tty_denials`) stay in the historical denominator but cannot by themselves
+establish the refusal class in the frozen test. The ledger never needs the mistyped text.
+
+Three counts explain why an action can stop without a human refusal.
+
+- `harness auth replay --everywhere` reports retained policy stop events in `policy_blocks`.
+  The self-approval guard also protects authority files and hooks. Some stops have no project,
+  so this field is null in project-only reports. Retried tool calls can produce multiple events.
+- `over_budget` counts retained requests that outlasted their task's wait budget. A person can
+  still approve them. Only approvals strictly after the marker count as later. Same-second
+  outcomes are ambiguous. Invalid timing is reported separately.
+- `expirations` separates requests that expired after approval, those with no evidence of
+  an answer, and unknowns. An expired request cannot be used. Its state alone says nothing
+  about whether the work happened. A single decision may cover multiple requests.
+
+`abstention_causes` separates missing context, unseen scenarios, sparse evidence and conflicting answers.
+The offline `merge_hypothesis` asks what would happen if a single, task-bound ordinary PR merge with an
+explicit matching repository, command fingerprint and full head pin predicted approval, and an explicit
+administrator override predicted refusal. A contrary example for that kind of merge in the same project
+and repository suspends the guess. Other requests keep the adaptive prediction. The comparison keeps
+the same denominator, time split and requirement for both outcomes in the frozen test. Its scores are
+exploratory. Retained fields may have changed on retry, and a test designed after seeing historical
+cases needs fresh validation. Its `target_met` applies only to the experiment. It cannot affect a live
+request, the main score or permission.
+
 The separate `shadow` section asks whether the requester will withdraw an ordinary shared
-change in under 30 seconds. This is not a vote. The score cannot grant permission, change
-a prompt or delay a request. A withdrawal may follow a human response.
+change in under 30 seconds with no recorded answer or external merge observation.
+Version 2 excludes returned approvals from positive examples. It ignores older weights
+and reports earlier predictions under `legacy` for coverage only. A withdrawal cannot
+prove that a person saw or avoided a prompt. The score cannot grant permission, change
+a prompt or delay a request.
 
 The personal distillation worker or `harness distill --tick` refreshes an encrypted local
 snapshot for this checkout. No resident process, download or network call is required.
 A seven-weight logistic model learns from at most 256 recent filings from this project
 in the last seven days, shortened by local retention. It uses the filing route, task
 presence and operation class. Each label has to age past the full observation window.
+Filings in the same second share one update using their mean gradient. Their IDs cannot
+change the score.
 It needs four examples and both outcomes. A missing, invalid or stale snapshot gives
 an unknown result. Snapshots expire within an hour or when the oldest input ages out.
 Pausing distillation and managed profiles disable this personal prediction.
@@ -895,12 +929,31 @@ Pausing distillation and managed profiles disable this personal prediction.
   on the same scored examples. The last fifth uses weights fixed at the split. These
   estimates use retained rows for older filings, which retries may have changed. They
   do not simulate refresh times or shorter retention. Lower Brier error is better.
+  Misses separate missing scores from scores at or below half. Replay also separates
+  empty, short and single-class histories. A live abstention has no inferred cause.
+- `command_check_estimate` tests two clues on retained command text, separately from
+  the model. An agent running a plain `harness auth check` can be prompted to inspect
+  an input block around a protected push or check the actual PR and head when a proof
+  wraps a pinned merge. A filing of that kind in this project that did not meet the
+  withdrawal target turns off the clue after the observation window, for the rest of
+  seven days from filing. The frozen estimate uses only counterexamples known at the split.
+  These estimates count opportunities, including filings with no recorded check or review
+  level. They cannot measure prompts shown or prevented. The live clue requires local
+  distillation, yields to answer evidence and skips high-bar tasks. It never files,
+  delays or authorizes an operation.
 - `observed` counts predictions and abstentions actually logged at filing. The existing
   local request journal adds a binding, a feature code, model version, suggested action
   and score in basis points when available. `settled` excludes unfinished or unresolvable
   outcomes. A score above half counts as a suggested recheck. No score is backfilled.
+  A prediction logged in the same second as the first decision or after it remains unresolved.
+  An earlier approval whose timestamp was overwritten by withdrawal also leaves the order unknown.
+  `settled_by_review` groups graded records by the requirement captured at filing. A system-level
+  or higher task or mandatory interrogation raises the bar. A missing record stays unknown.
 
-An agent checking a command sees related refusals and repeat patterns. At system level and above,
+An agent checking a command sees related refusals. Repeat advice requires the same project,
+checkout, scope, literal command and fingerprint. A shared target alone cannot establish a repeat.
+The dashboard counts manual decisions only when a terminal refusal is explicit.
+At system level and above,
 or when the project requires interrogation, challenge the precedent against the new target.
 When the configured notification command accepted a pending request and the latest response and a majority of the last three outcomes in seven days
 used the same registered channel without an intervening refusal, the agent may see a short receipt check before a second prompt. This is bounded by
@@ -926,7 +979,9 @@ check the actual result before asking again. The old approval cannot authorize a
 
 An agent that declares a single, literal `gh pr merge` with a numeric PR, a merge method and
 a full `--match-head-commit` can prepare the tool's own request. The repository scope must
-match what the tripwire reads. This applies with local distillation on, counting off and
+match what the tripwire reads. After the PR number, the method, optional repository and head
+can appear in any order. Reordering them between filing and execution changes the command.
+This applies with local distillation on, counting off and
 ordinary shared-change policy. Older declarations keep their original meaning. The prepared
 answer is for one exact command in the original checkout. The tool gate consumes it.
 A fresh refusal holds for that request's lifetime. Changing the head needs a new decision.
@@ -941,14 +996,32 @@ creates no request and notifies nobody. The CLI returns 3. If still needed after
 repeat the exact request within 15 minutes for normal authorization. Explicit waits, high-bar
 tasks, red lines, freezes and remote changes skip this early stop.
 
+The same task in the same checkout also checks the actual PR result before repeating a literal,
+head-pinned merge whose one-time answer was spent less than four hours ago. Spending says nothing
+about success. Check the PR and its original head. A squash merge can have a different commit ID.
+An existing denial still goes to the normal gate, even in the second it was recorded.
+When an agent retries a pinned merge on its own after requesting it inside `harness prove`,
+the same task and checkout can also get a reminder to check the earlier question and PR state.
+The original question must still be pending for less than a day or have been withdrawn by its
+requester less than fifteen minutes ago without evidence of an answer. The estimate counts
+these matches under `prior_proof`. Neither command can use the other's answer.
+Only requester withdrawals with no recorded answer can teach the withdrawal check.
+The `withdrawal_breakdown` in the estimate and follow-up distinguishes these from withdrawals
+after an answer, confirmed automatic closures and unknown sources. Missing evidence of an answer
+cannot establish that the human was undisturbed.
+
 During an interactive retry the agent can get a receipt check instead of another form
-instruction for up to 90 seconds, bounded by the task budget. A Codex form answer does
+instruction for up to 90 seconds. When guidance resumes, concurrent retries check the
+same receipt for up to five seconds from that offer. Checks never extend either window.
+Both waits are bounded by the task budget. A Codex form answer does
 not establish that an external notification works. Both retry clocks use bounded private
 caches of digests and timestamps. They cannot give permission.
 
 `preflight_estimate` replays historical opportunities before live policy, task, budget and
 client checks. It shows subsequent withdrawals and answers separately. `observed_preflight`
 counts distinct checks and requests with repeated form instructions held over seven days.
+Its `repeat_check_events` counts extra seconds with the same check key, regardless
+of whether the underlying evidence changed. It does not count human interruptions.
 Its `follow_up` section tracks the first 15-minute window for each distinct check.
 `filed` counts checks followed by a matching retained request, split into `answered`,
 `withdrawn` and `unresolved` based on the first filing. `seconds_to_filing_total` sums the

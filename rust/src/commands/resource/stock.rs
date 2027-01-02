@@ -2,6 +2,8 @@
 //! Loose file discovery runs outside the admission lock. Rust sessions also
 //! need profile locks and are inspected under admission. Commit checks
 //! every slot under that same lock so no cooperating build can start mid-unlink.
+pub(crate) mod recovery;
+pub(super) mod workspace;
 use super::{directory, open_lock, queue_path, slot_busy};
 use crate::util::{self, HarnessError, Result};
 use serde_json::{json, Value};
@@ -49,6 +51,7 @@ fn stamp(m: &Metadata) -> Option<Stamp> {
 struct Candidate {
     path: PathBuf,
     stamp: Stamp,
+    allocated: u64,
     kind: &'static str,
 }
 fn inspect(
@@ -57,7 +60,8 @@ fn inspect(
     device: u64,
     validate: impl FnOnce(&mut File, u64) -> bool,
 ) -> Option<Candidate> {
-    let before = stamp(&path.symlink_metadata().ok()?)?;
+    let meta = path.symlink_metadata().ok()?;
+    let before = stamp(&meta)?;
     if before.device != device || path.canonicalize().ok()? != path {
         return None;
     }
@@ -72,6 +76,7 @@ fn inspect(
     Some(Candidate {
         path: path.to_owned(),
         stamp: before,
+        allocated: meta.blocks() * 512,
         kind,
     })
 }
@@ -113,6 +118,10 @@ fn go_root() -> Result<Option<PathBuf>> {
         }
         output_path(&out.stdout)?
     };
+    checked_go_root(path)
+}
+
+fn checked_go_root(path: PathBuf) -> Result<Option<PathBuf>> {
     if path == Path::new("off") || !path.try_exists()? {
         return Ok(None);
     }
@@ -183,11 +192,18 @@ fn full(plan: &[Candidate]) -> bool {
 }
 
 fn go_entries(root: &Path, plan: &mut Vec<Candidate>) -> Result<()> {
+    if full(plan) {
+        return Ok(());
+    }
+    visit_go(root, |c| {
+        plan.push(c);
+        Ok(!full(plan))
+    })
+}
+
+fn visit_go(root: &Path, mut accept: impl FnMut(Candidate) -> Result<bool>) -> Result<()> {
     let dev = root.metadata()?.dev();
     for n in 0..256 {
-        if full(plan) {
-            break;
-        }
         let prefix = format!("{n:02x}");
         let bucket = root.join(&prefix);
         if !bucket
@@ -208,9 +224,8 @@ fn go_entries(root: &Path, plan: &mut Vec<Candidate>) -> Result<()> {
             if let Some(c) = inspect(&entry.path(), "go", dev, |f, len| {
                 valid_go(f, len, id, suffix == "d")
             }) {
-                plan.push(c);
-                if full(&plan) {
-                    break;
+                if !accept(c)? {
+                    return Ok(());
                 }
             }
         }
@@ -218,8 +233,9 @@ fn go_entries(root: &Path, plan: &mut Vec<Candidate>) -> Result<()> {
     Ok(())
 }
 
-fn checkout_root() -> Result<PathBuf> {
+fn checkout_root(at: &Path) -> Result<PathBuf> {
     let out = Command::new(util::git_program())
+        .current_dir(at)
         .args(["rev-parse", "--show-toplevel"])
         .output()?;
     if !out.status.success() {
@@ -335,7 +351,7 @@ fn valid_ts(file: &mut File, size: u64) -> bool {
     }) && (body["root"].is_array()
         || (body["fileNames"].is_array() && body["fileInfos"].is_array()))
 }
-fn idle(root: &Path) -> Result<bool> {
+pub(super) fn idle(root: &Path) -> Result<bool> {
     for n in 0..64 {
         let slot = root.join(n.to_string());
         if slot.try_exists()? {
@@ -349,6 +365,9 @@ fn idle(root: &Path) -> Result<bool> {
 }
 
 pub(super) fn sweep(runtime: &Path, kinds: &[&str], apply: bool, auto: bool) -> Result<Value> {
+    sweep_at(runtime, kinds, apply, auto, None, None)
+}
+fn check_context() -> Result<()> {
     if ["GIT_INDEX_FILE", "GIT_WORK_TREE", "GIT_DIR"]
         .iter()
         .any(|k| env::var_os(k).is_some())
@@ -357,18 +376,34 @@ pub(super) fn sweep(runtime: &Path, kinds: &[&str], apply: bool, auto: bool) -> 
             "refusing cache collection with a redirected Git context",
         ));
     }
+    Ok(())
+}
+
+fn sweep_at(
+    runtime: &Path,
+    kinds: &[&str],
+    apply: bool,
+    auto: bool,
+    at: Option<&Path>,
+    policy: Option<&recovery::Recovery>,
+) -> Result<Value> {
+    check_context()?;
     let go = if kinds.contains(&"go") {
         go_root()?
     } else {
         None
     };
     let java = if kinds.contains(&"java") {
-        gradle_root()?
+        gradle_root(at)?
     } else {
         None
     };
     let checkout = if kinds.iter().any(|k| project_kind(k) || *k == "rust") {
-        Some(checkout_root()?)
+        let root = checkout_root(at.unwrap_or_else(|| Path::new(".")))?;
+        if at.is_some_and(|p| root != p) {
+            return Err(HarnessError::new("checkout root changed"));
+        }
+        Some(root)
     } else {
         None
     };
@@ -400,6 +435,14 @@ pub(super) fn sweep(runtime: &Path, kinds: &[&str], apply: bool, auto: bool) -> 
             if full(&plan) {
                 break;
             }
+            if at.is_some()
+                && path.strip_prefix(root).map_or(true, |p| {
+                    p.components()
+                        .any(|c| c.as_os_str().to_str().is_some_and(workspace::skip))
+                })
+            {
+                continue;
+            }
             let candidate = match path.file_name().and_then(|n| n.to_str()) {
                 Some(name) if kinds.contains(&"ts") && name.ends_with(".tsbuildinfo") => {
                     inspect(&path, "ts", dev, valid_ts)
@@ -423,9 +466,17 @@ pub(super) fn sweep(runtime: &Path, kinds: &[&str], apply: bool, auto: bool) -> 
     if let Some(root) = &go {
         go_entries(root, &mut plan)?
     }
+    // An external compiler can start during inventory. Never hold admission
+    // while looking for open files, then recheck slots under the queue lock.
+    if policy.is_some()
+        && (!plan.is_empty() || kinds.contains(&"rust"))
+        && !at.is_some_and(super::cold::unused)
+    {
+        return Ok(json!({"state":"busy","removed":0}));
+    }
     let _guard = if apply {
         let guard = util::locked(&queue_path(runtime), Duration::from_secs(1))?;
-        if !idle(runtime)? {
+        if !idle(runtime)? || policy.is_some_and(|p| !p.proceed(runtime)) {
             return Ok(json!({"state":"busy","removed":0}));
         }
         Some(guard)
@@ -441,7 +492,7 @@ pub(super) fn sweep(runtime: &Path, kinds: &[&str], apply: bool, auto: bool) -> 
         HashSet::new()
     };
     let _gradle_lock = if apply && plan.iter().any(|c| c.kind == "java") {
-        if gradle_root()? != java {
+        if gradle_root(at)? != java {
             return Err(HarnessError::new("Gradle cache changed during inspection"));
         }
         let Some(lock) = gradle_lock(java.as_ref().unwrap())? else {
@@ -466,7 +517,7 @@ pub(super) fn sweep(runtime: &Path, kinds: &[&str], apply: bool, auto: bool) -> 
         if apply {
             fs::remove_file(&c.path)?;
         }
-        entries.push(json!({"path":c.path,"kind":c.kind,"logical_bytes":c.stamp.bytes}));
+        entries.push(json!({"path":c.path,"kind":c.kind,"logical_bytes":c.stamp.bytes,"allocated_bytes":c.allocated}));
     }
     let mut busy = false;
     if kinds.contains(&"rust") && !budget.full {
@@ -736,17 +787,21 @@ fn valid_pyc(file: &mut File, size: u64) -> bool {
 }
 
 // Gradle's local task-output cache only. Never inspect module stores or task outputs.
-fn gradle_root() -> Result<Option<PathBuf>> {
-    let Some(home) = env::var_os("GRADLE_USER_HOME")
-        .map(PathBuf::from)
-        .or_else(|| env::var_os("HOME").map(|h| PathBuf::from(h).join(".gradle")))
-    else {
+fn gradle_root(at: Option<&Path>) -> Result<Option<PathBuf>> {
+    let Some(home) = at.map(Path::to_owned).or_else(|| {
+        env::var_os("GRADLE_USER_HOME")
+            .map(PathBuf::from)
+            .or_else(|| env::var_os("HOME").map(|h| PathBuf::from(h).join(".gradle")))
+    }) else {
         return Ok(None);
     };
     if !home.is_absolute() || !home.symlink_metadata().is_ok_and(|m| m.is_dir()) {
         return Ok(None);
     }
     let root = home.canonicalize()?.join("caches/build-cache-1");
+    if at.is_some() && root != home.join("caches/build-cache-1") {
+        return Ok(None);
+    }
     if root.canonicalize().ok().as_ref() != Some(&root)
         || !root
             .join("build-cache-1.lock")

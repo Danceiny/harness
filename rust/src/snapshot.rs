@@ -300,6 +300,9 @@ pub fn request(record: &Value) -> Value {
     out["facts"] = record.get("facts").cloned().unwrap_or_else(|| json!([]));
     out["plan"] = record.get("plan").cloned().unwrap_or(Value::Null);
     out["once"] = json!(record.get("once").and_then(Value::as_bool).unwrap_or(false));
+    if let Some(implicit) = record.get("implicit_denial").and_then(Value::as_bool) {
+        out["implicit_denial"] = json!(implicit);
+    }
     // Names what is shown here, for `harness auth approve --shown`. Not a secret and not an approval.
     out["digest"] = json!(util::digest(&out.to_string(), 32));
     out

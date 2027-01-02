@@ -161,7 +161,7 @@ fn reason(rows: &[Value], candidate: &Value, at: util::Moment) -> Option<Check> 
             continue;
         }
         if decision.is_some_and(|end| end < at && at - end <= chrono::Duration::days(7))
-            && label(r) == Some(false)
+            && first(r)["state"] == "denied"
         {
             return None;
         }
@@ -718,6 +718,13 @@ mod tests {
         }
         let mut refused = merge(1, PINNED);
         refused["state"] = json!("denied");
+        assert_eq!(
+            reason(&[prior.clone(), refused.clone()], &current, at(4)),
+            None
+        );
+        refused["via"] = json!("tty");
+        refused["implicit_denial"] = json!(true);
+        assert_eq!(label(&refused), None);
         assert_eq!(reason(&[prior, refused], &current, at(4)), None);
     }
 

@@ -17,6 +17,16 @@ fn field<'a>(r: &'a Value, key: &str) -> &'a str {
 fn first(r: &Value) -> &Value {
     r.get("prior_denial").unwrap_or(r)
 }
+fn implicit_denial(row: &Value) -> bool {
+    let r = first(row);
+    r["state"] == "denied" && r["via"] == "tty" && r["implicit_denial"] == true
+}
+// Preserve the historical denominator, but old keyboard records cannot
+// establish that a person explicitly chose no in the validation period.
+fn legacy_tty_denial(c: &Case<'_>) -> bool {
+    let r = first(c.row);
+    !c.yes && r["via"] == "tty" && !r["implicit_denial"].is_boolean()
+}
 fn label(row: &Value) -> Option<bool> {
     let r = first(row);
     if row.get("prior_denial").is_some() && r["state"] != "denied" {
@@ -28,7 +38,7 @@ fn label(row: &Value) -> Option<bool> {
     }
     match field(r, "state") {
         "used" | "approved" | "expired" => Some(true),
-        "denied" => Some(false),
+        "denied" if !implicit_denial(row) => Some(false),
         _ => None,
     }
 }
@@ -228,6 +238,7 @@ fn replay(rows: &[Value], now: util::Moment) -> Value {
     let (mut sparse, mut conflicting, mut missing_context) = (0usize, 0usize, 0usize);
     let mut frozen = Score::default();
     let mut validation_denied = 0;
+    let mut validation_legacy = 0;
     let mut cold = 0;
     let mut starts: Vec<_> = data.iter().map(|c| c.opened).collect();
     starts.sort_unstable();
@@ -296,6 +307,7 @@ fn replay(rows: &[Value], now: util::Moment) -> Value {
             frozen.observe(prior.predict(), c.yes);
             pilot.observe(&data, index, split, prior.predict(), true);
             validation_denied += usize::from(!c.yes);
+            validation_legacy += usize::from(legacy_tty_denial(c));
         }
         exact.observe(h.exact.unanimous(), c.yes);
         related.observe(h.related.unanimous(), c.yes);
@@ -308,6 +320,7 @@ fn replay(rows: &[Value], now: util::Moment) -> Value {
     }
     let denied = data.iter().filter(|c| !c.yes).count();
     let tested = frozen.correct + frozen.wrong + frozen.abstained;
+    let both_classes = validation_denied > validation_legacy && validation_denied < tested;
     json!({"schema":"harness.auth.replay/v1","total":rows.len(),"states":states,"labeled":data.len(),
         "unscored_or_duplicate":rows.len()-data.len(),"denied":denied,
         "once":data.iter().filter(|c| first(c.row)["once"]==true).count(),
@@ -315,16 +328,18 @@ fn replay(rows: &[Value], now: util::Moment) -> Value {
         "exact":exact,"family":related,"scenario_majority":majority,"always_yes_baseline":baseline,
         "reconsidered":rows.iter().filter(|r|r.get("prior_denial").is_some()).count(),
         "unknown":unknown,"invalid_timing":invalid,"duplicate_rows":duplicates,
+        "implicit_denials":rows.iter().filter(|r|implicit_denial(r)).count(),
+        "legacy_tty_denials":data.iter().filter(|c|legacy_tty_denial(c)).count(),
         "cold_start":cold,"adaptive":adaptive,
         "abstention_causes":{"unseen":cold-missing_context,"missing_context":missing_context,
             "sparse":sparse,"conflict":conflicting},
-        "merge_hypothesis":pilot.report(data.len(),tested,validation_denied),
+        "merge_hypothesis":pilot.report(data.len(),tested,both_classes),
         "holdout":{"start":cutoff.map(util::iso),"total":tested,"denied":validation_denied,"adaptive":frozen},
         "routing_estimate":routing(rows,now),
         "preflight_estimate":preflight::estimate(rows,now),
         "full_history_perfect":!data.is_empty() && adaptive.correct==data.len(),
-        "target_met": validation_denied>0 && validation_denied<tested && frozen.correct==tested && adaptive.wrong==0 && adaptive.abstained==0,
-        "holdout_perfect_with_both_classes":validation_denied>0 && validation_denied<tested && frozen.correct==tested,
+        "target_met": both_classes && frozen.correct==tested && adaptive.wrong==0 && adaptive.abstained==0,
+        "holdout_perfect_with_both_classes":both_classes && frozen.correct==tested,
         "interruptions_saved":Value::Null})
 }
 
@@ -448,6 +463,13 @@ pub(crate) fn advice(
     }
     let now = util::now();
     let rows = auth::requests(Some(project), &[]).ok()?;
+    // A default stop is not a preference. It must not make the remaining
+    // positive examples look unanimous to the live advice path either.
+    let default_stop = rows.iter().any(|row| {
+        implicit_denial(row)
+            && row["scenario"] == scenario
+            && family(field(row, "scope")) == family(scope)
+    });
     let h = history(
         &cases(&rows, now),
         now,
@@ -470,6 +492,8 @@ pub(crate) fn advice(
     );
     if h.related.no > 0 {
         Some("A similar request was refused. Check what changed before asking again. Prior decisions give no permission.".into())
+    } else if default_stop {
+        None
     } else if check == "check" {
         Some("Repeated question. Check the existing receipt and actual result before prompting again. Prior answers give no permission.".into())
     } else if high && h.related.yes > 0 {
@@ -523,7 +547,7 @@ fn grace(rows: &[Value], request: &Value, now: util::Moment) -> Option<i64> {
         if answered < opened {
             return None;
         }
-        if label(row) == Some(false) {
+        if first(row)["state"] == "denied" {
             last_refusal = Some(last_refusal.map_or(answered, |t: util::Moment| t.max(answered)));
         }
         // A refusal is relevant even when the notification failed or the
@@ -712,6 +736,10 @@ mod tests {
         assert_eq!(grace(&missed, &r, now), None);
         past[1]["state"] = json!("denied");
         assert_eq!(grace(&past, &r, now), None);
+        past[1]["via"] = json!("tty");
+        past[1]["implicit_denial"] = json!(true);
+        assert_eq!(label(&past[1]), None);
+        assert_eq!(grace(&past, &r, now), None);
     }
     #[test]
     fn a_codex_form_does_not_predict_an_external_notification_reply() {
@@ -853,6 +881,18 @@ mod tests {
         assert_eq!(report["holdout"]["total"], 2);
         assert_eq!(report["holdout"]["denied"], 1);
         assert_eq!(report["holdout_perfect_with_both_classes"], true);
+        let mut ambiguous = rows.clone();
+        ambiguous[9]["via"] = json!("tty");
+        let now = util::parse_iso("2026-12-02T00:00:00Z").unwrap();
+        assert_eq!(
+            replay(&ambiguous, now)["holdout_perfect_with_both_classes"],
+            false
+        );
+        ambiguous[9]["implicit_denial"] = json!(false);
+        assert_eq!(
+            replay(&ambiguous, now)["holdout_perfect_with_both_classes"],
+            true
+        );
         assert_eq!(report["full_history_perfect"], false);
         assert_eq!(report["always_yes_baseline"]["false_positive"], 5);
     }

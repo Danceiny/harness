@@ -5261,6 +5261,48 @@ pub(crate) fn decide_checked(
     named: &str,
     displayed: Option<&Value>,
 ) -> Result<Outcome> {
+    record_decision(
+        request_id,
+        Reply::Explicit(approve),
+        via,
+        once,
+        note,
+        always,
+        within,
+        named,
+        displayed,
+    )
+}
+
+enum Reply {
+    Explicit(bool),
+    KeyboardDefault,
+}
+
+/// Empty input, EOF and a misspelled target still stop the operation.
+/// Keep only the distinction from an explicit refusal, never the text.
+pub(crate) fn decline_at_keyboard(request_id: &str, answer: &str) -> Result<Outcome> {
+    let reply = match answer {
+        "n" | "no" => Reply::Explicit(false),
+        _ => Reply::KeyboardDefault,
+    };
+    record_decision(request_id, reply, "tty", false, "", false, "", "", None)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn record_decision(
+    request_id: &str,
+    reply: Reply,
+    via: &str,
+    once: bool,
+    note: &str,
+    always: bool,
+    within: &str,
+    named: &str,
+    displayed: Option<&Value>,
+) -> Result<Outcome> {
+    let approve = matches!(reply, Reply::Explicit(true));
+    let implicit = matches!(reply, Reply::KeyboardDefault);
     let mut outcome = Outcome {
         request: Value::Null,
         grant: Value::Null,
@@ -5458,13 +5500,21 @@ pub(crate) fn decide_checked(
                             "via": request["via"], "by": request["by"], "decided": request["decided"],
                             "note": request["note"], "state": "denied", "once": request["once"]
                         });
+                        if let Some(value) =
+                            request.as_object_mut().unwrap().remove("implicit_denial")
+                        {
+                            request["prior_denial"]["implicit_denial"] = value;
+                        }
                         request.as_object_mut().unwrap().remove("note");
                     }
                     request["decided"] = Value::String(util::iso(util::now()));
                     request["via"] = Value::String(via.clone());
-                    request["by"] = Value::String(vouched_for(&via));
-                    // Who answered, not only through what (#234): read from the channel alone, and
-                    // written as unverified where the channel names nobody.
+                    // A keyboard default cannot be attributed to the owner of the terminal.
+                    request["by"] = Value::String(if implicit {
+                        UNVERIFIED.into()
+                    } else {
+                        vouched_for(&via)
+                    });
                     request["once"] = Value::Bool(once || (approve && frozen.is_some()));
                     if !note.is_empty() {
                         request["note"] = Value::String(util::one_line(&note, 300));
@@ -5474,6 +5524,9 @@ pub(crate) fn decide_checked(
                     }
                     if !approve {
                         request["state"] = Value::String("denied".into());
+                        if via == "tty" {
+                            request["implicit_denial"] = Value::Bool(implicit);
+                        }
                     } else {
                         // A native prompt is answered and spent in one step; anything else is
                         // approved now and spent when the action is retried.
@@ -5567,6 +5620,9 @@ pub(crate) fn decide_checked(
         ("via", Value::String(via.to_string())),
         ("once", outcome.request["once"].clone()),
     ];
+    if !approve && via == "tty" {
+        fields.push(("implicit_denial", Value::Bool(implicit)));
+    }
     if !emergency.is_empty() {
         fields.push(("emergency", Value::Bool(true)));
         fields.push(("note", Value::String(emergency)));
@@ -5696,7 +5752,15 @@ fn answer_the_same(state: &mut Value, request: &Value) -> Vec<String> {
         if state_of(other) != PENDING || !same_question(request, other) {
             continue;
         }
-        for name in ["state", "decided", "via", "by", "once", "note"] {
+        for name in [
+            "state",
+            "decided",
+            "via",
+            "by",
+            "once",
+            "note",
+            "implicit_denial",
+        ] {
             if let Some(value) = request.get(name) {
                 other[name] = value.clone();
             }
@@ -11923,6 +11987,40 @@ mod tests {
         withdraw(&ident, "Pushed a new branch instead of rewriting main").unwrap();
         assert_eq!(streaks().expect("reads"), before);
         assert!(grants(None).expect("reads").is_empty());
+    }
+
+    #[test]
+    fn default_keyboard_denial_still_stops_and_survives_reconsideration() {
+        let _home = Home::new("auth-default-denial-");
+        let (_dir, work) = work_dir("auth-default-denial-");
+        let id = force_push(&work).request["id"].as_str().unwrap().to_owned();
+        let original = plan_if_needed(&id);
+        let target = target_of(&original);
+        let denied = decline_at_keyboard(&id, "misspelled-private-target")
+            .unwrap()
+            .request;
+        assert_eq!(denied["state"], "denied");
+        assert_eq!(denied["implicit_denial"], true);
+        assert_eq!(denied["by"], UNVERIFIED);
+        assert_eq!(crate::snapshot::request(&denied)["implicit_denial"], true);
+        assert!(!denied.to_string().contains("misspelled-private-target"));
+        assert!(grants(None).unwrap().is_empty());
+        assert!(decide(&id, true, "chat", true, "", false, "").is_err());
+        let reviewed = decide_checked(
+            &id,
+            true,
+            "tty",
+            true,
+            "",
+            false,
+            "",
+            &target,
+            Some(&denied),
+        )
+        .unwrap();
+        assert_eq!(reviewed.request["prior_denial"]["implicit_denial"], true);
+        assert!(reviewed.request.get("implicit_denial").is_none());
+        assert!(reviewed.grant.is_null());
     }
 
     #[test]

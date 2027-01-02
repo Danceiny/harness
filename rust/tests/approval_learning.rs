@@ -221,6 +221,46 @@ fn replay_uses_only_answers_known_at_request_time_and_leaves_authority_untouched
 }
 
 #[test]
+fn approval_replay_keeps_keyboard_defaults_out_of_refusal_labels() {
+    let home = Home::new();
+    let bin = env!("CARGO_BIN_EXE_harness");
+    let project = format!("demo@{}", harness::paths::place(&home.0.join("user/repo")));
+    let mut ledger = json!({"requests": {}, "grants": [], "streaks": {}, "agents": []});
+    for i in 0..4 {
+        let id = format!("R-20270101-{i:06x}");
+        let row = &mut ledger["requests"][&id];
+        *row = json!({
+            "id":id, "project":project, "scenario":"shared-change", "scope":"demo",
+            "origin":"declared", "state":"denied", "via":"tty",
+            "created":format!("2027-01-01T00:0{i}:00Z"),
+            "decided":format!("2027-01-01T00:0{i}:01Z")
+        });
+        match i {
+            0 => row["implicit_denial"] = json!(true),
+            1 => {
+                row["prior_denial"] = json!({"state":"denied","via":"tty",
+                    "decided":row["decided"], "implicit_denial":true});
+                row["state"] = json!("approved");
+            }
+            2 => row["implicit_denial"] = json!(false),
+            _ => {} // A legacy terminal denial has no input provenance.
+        }
+    }
+    let path = home.0.join("home/engineers/default/auth.json");
+    let bytes = serde_json::to_vec(&ledger).unwrap();
+    fs::write(&path, &bytes).unwrap();
+    let r: Value = serde_json::from_slice(&home.run(bin, &["auth", "replay"])).unwrap();
+    assert_eq!(r["labeled"], 2);
+    assert_eq!(r["denied"], 2);
+    assert_eq!(r["implicit_denials"], 2);
+    assert_eq!(r["legacy_tty_denials"], 1);
+    assert_eq!(r["unknown"], 2);
+    assert_eq!(r["states"]["denied"], 3);
+    assert_eq!(r["target_met"], false);
+    assert_eq!(fs::read(path).unwrap(), bytes);
+}
+
+#[test]
 fn approval_replay_compares_bounded_and_override_merges_without_acting() {
     let home = Home::new();
     let bin = env!("CARGO_BIN_EXE_harness");

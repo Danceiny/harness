@@ -131,20 +131,6 @@ fn file_request(
     )
 }
 
-fn decide(
-    request_id: &str,
-    approve: bool,
-    via: &str,
-    once: bool,
-    note: &str,
-    always: bool,
-    named: &str,
-) -> Result<Outcome> {
-    auth::decide_checked(
-        request_id, approve, via, once, note, always, "", named, None,
-    )
-}
-
 // --- authorization ----------------------------------------------------------------------------
 
 fn request_line(request: &Value) -> String {
@@ -169,6 +155,9 @@ fn request_within(request: &Value, width: usize) -> String {
     }
     if request["external_merge_observation"] == true {
         return format!("{base} — {}", text_of(request, "note"));
+    }
+    if request["implicit_denial"] == true {
+        return format!("{base} — terminal default");
     }
     if via.is_empty() || via == "asker" {
         return base;
@@ -868,6 +857,8 @@ pub fn cmd_auth_show(args: &Args) -> Result<i32> {
     let decided = text_of(&request, "decided");
     if !decided.is_empty() && request["external_merge_observation"] == true {
         say(&format!("Observed: {decided}"));
+    } else if !decided.is_empty() && request["implicit_denial"] == true {
+        say(&format!("Stopped: {decided} (terminal default)"));
     } else if !decided.is_empty() {
         say(&format!(
             "Answered: {} via {}{}",
@@ -3064,7 +3055,7 @@ pub(crate) fn ask_for_operation(
                     "",
                 )?;
             } else {
-                decide(&text_of(&request, "id"), false, "tty", false, "", false, "")?;
+                auth::decline_at_keyboard(&text_of(&request, "id"), &answer)?;
                 say("Not run.");
                 return Ok(Some(auth::EXIT_DENY));
             }
@@ -7101,6 +7092,24 @@ targets = ["pull-request-merge:*"]
         .unwrap();
         assert!(hint.contains("High-bar review"), "{hint}");
         assert_eq!(fs::read(paths::auth_state()).unwrap(), before);
+        let latest = &mut state["requests"]["R-20261218-000002"];
+        latest["state"] = json!("denied");
+        latest["implicit_denial"] = json!(true);
+        fs::write(paths::auth_state(), serde_json::to_vec(&state).unwrap()).unwrap();
+        let advice = || {
+            crate::distillation::approval::advice(
+                &sandbox.project(),
+                &text_of(&decision, "scenario"),
+                &text_of(&decision, "scope"),
+                &high.id,
+            )
+        };
+        assert_eq!(advice(), None);
+        let earlier = &mut state["requests"]["R-20261218-000001"];
+        earlier["state"] = json!("denied");
+        earlier["implicit_denial"] = json!(false);
+        fs::write(paths::auth_state(), serde_json::to_vec(&state).unwrap()).unwrap();
+        assert!(advice().unwrap().contains("was refused"));
     }
 
     #[test]

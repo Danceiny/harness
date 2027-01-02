@@ -131,11 +131,11 @@ impl Pilot {
         }
     }
 
-    pub(super) fn report(&self, labels: usize, tested: usize, denied: usize) -> Value {
+    pub(super) fn report(&self, labels: usize, tested: usize, both_classes: bool) -> Value {
         json!({
             "version":1, "matched":self.matched, "challenged":self.challenged,
             "rolling":self.rolling, "holdout": self.holdout,
-            "target_met":denied>0 && denied<tested && self.holdout.correct==tested && self.rolling.correct==labels,
+            "target_met":both_classes && self.holdout.correct==tested && self.rolling.correct==labels,
         })
     }
 }

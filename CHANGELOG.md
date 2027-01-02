@@ -7,6 +7,9 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **Keep terminal defaults out of approval training.** <!-- cli fix approval-keyboard-default -->
+  Empty input, EOF and a mistyped target still prevent execution. Only explicit new refusals
+  teach a negative preference. Legacy terminal records alone cannot validate refusal detection.
 - **Check the PR result before repeating a spent merge request.** <!-- cli fix approval-spent-merge-check -->
   An exact retry on the same task and checkout first checks the outcome. A merge retried outside
   its original proof command can also prompt a check. A fresh execution still needs

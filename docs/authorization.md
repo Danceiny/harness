@@ -878,6 +878,13 @@ abstentions. The last fifth by opening time also gets a frozen evaluation. All-p
 cannot demonstrate the ability to recognize a refusal. Saved interruptions remain unknown without
 observation of human attention.
 
+When a terminal operation asks for approval, pressing Enter, closing the input or mistyping a
+required target still stops it. These defaults remain denied for enforcement. Replay counts them
+as unknown (`implicit_denials`) and keeps the original distinction after reconsideration. An
+explicit `n`, `no` or denial command still counts as a refusal. Earlier terminal refusals without
+this distinction (`legacy_tty_denials`) stay in the historical denominator but cannot by themselves
+establish the refusal class in the frozen test. The ledger never needs the mistyped text.
+
 `abstention_causes` separates missing context, unseen scenarios, sparse evidence and conflicting answers.
 The offline `merge_hypothesis` asks what would happen if a single, task-bound ordinary PR merge with an
 explicit matching repository, command fingerprint and full head pin predicted approval, and an explicit

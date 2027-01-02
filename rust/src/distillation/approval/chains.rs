@@ -371,6 +371,8 @@ fn at_refiling(prior: &Value, at: util::Moment) -> &'static str {
     // whatever became of the row later.
     let first_denial = prior
         .get("prior_denial")
+        // Nobody chose a keyboard default: it stopped that filing, and says nothing for the next.
+        .filter(|denial| denial["implicit_denial"] != true)
         .and_then(|denial| util::parse_iso(field(denial, "decided")).ok());
     if first_denial.is_some_and(|denied| denied < at) {
         return "after_refusal";
@@ -459,10 +461,10 @@ pub(super) fn report(rows: &[Value], now: util::Moment) -> Value {
     let mut heads = Heads::default();
     let mut differing = 0;
     let mut by_kind: BTreeMap<&'static str, usize> = BTreeMap::new();
-    let mut decisions: Vec<(util::Moment, String)> = Vec::new();
+    let mut decisions: Vec<(util::Moment, String, String)> = Vec::new();
     // What one reply settled together with a first ask: a copy answered in
     // that same second, on the same words, is no second decision.
-    let mut settled_with_first: Vec<(util::Moment, String)> = Vec::new();
+    let mut settled_with_first: Vec<(util::Moment, String, String)> = Vec::new();
     let mut chained: BTreeSet<String> = BTreeSet::new();
     for row in rows {
         let Some(op) = operation(row) else { continue };
@@ -479,7 +481,7 @@ pub(super) fn report(rows: &[Value], now: util::Moment) -> Value {
             first += 1;
             prompted_first += usize::from(row["notified"] == true);
             if let Some(end) = ended(row) {
-                settled_with_first.push((end, scope(row).to_string()));
+                settled_with_first.push((end, op.key.clone(), scope(row).to_string()));
             }
             continue;
         };
@@ -510,7 +512,11 @@ pub(super) fn report(rows: &[Value], now: util::Moment) -> Value {
         // word is one; a copy one reply settled with the first ask is not
         // another.
         if label(row).is_some() {
-            let stamp = (ended(row).unwrap_or(at), scope(row).to_string());
+            let stamp = (
+                ended(row).unwrap_or(at),
+                op.key.clone(),
+                scope(row).to_string(),
+            );
             if !settled_with_first.contains(&stamp) {
                 decisions.push(stamp);
             }
@@ -603,6 +609,25 @@ mod tests {
             "gh pr merge 13 --repo acme/shop",
         );
         assert_ne!(key(&one), key(&other));
+        // A merge posted through the API is the same pull request.
+        let posted = row(
+            "f",
+            "2027-01-01T04:00:00Z",
+            "shared-change#1111111111",
+            "gh api -X PUT repos/acme/shop/pulls/12/merge -f merge_method=squash",
+        );
+        assert!(merge(&posted, scope(&posted))
+            .is_some_and(|(repo, number, _)| repo == "acme/shop" && number == 12));
+        // Words that are not ASCII, a carriage return and an empty command are read, never cut.
+        for odd in [
+            "gh pr merge 12 --repo acme/shop --squash --body \"合并：ok\"\r",
+            "gh pr merge 12 --repo acme/商店 --squash",
+            "gh pr merge １２ --repo acme/shop --squash",
+            "",
+        ] {
+            let odd = row("g", "2027-01-01T05:00:00Z", "shared-change#2222222222", odd);
+            key(&odd);
+        }
         let mut elsewhere = row(
             "e",
             "2027-01-01T03:00:00Z",
@@ -1165,6 +1190,7 @@ mod tests {
 
     #[test]
     fn a_reconsidered_refiling_is_classified_by_its_current_answer() {
+        let _home = crate::testutil::Home::new("chains-reconsidered");
         let now = at("2027-01-05T00:00:00Z");
         let first = settled(
             row("a", "2027-01-01T00:00:00Z", "contract#7f63a39d1139", ""),
@@ -1172,34 +1198,61 @@ mod tests {
             "expired",
             "tty",
         );
-        // Approved, then reconsidered into an explicit refusal.
+        // Refused, then reconsidered into an approval the human chose: one answered filing.
         let mut second = settled(
             row("b", "2027-01-01T01:00:00Z", "contract#7f63a39d1139", ""),
             "2027-01-01T02:00:00Z",
-            "denied",
-            "chat",
-        );
-        second["prior_denial"] = json!({
-            "decided":"2027-01-01T01:10:00Z","state":"approved","via":"tty"
-        });
-        second["implicit_denial"] = json!(false);
-        let first_report = report(&[first.clone(), second.clone()], now);
-        assert_eq!(first_report["refiled_outcome"]["answered_again"], 1);
-        assert_eq!(first_report["refiled_outcome"]["other"], 0);
-        // Refused, then reconsidered into an approval.
-        let mut third = settled(
-            row("c", "2027-01-01T03:00:00Z", "contract#7f63a39d1139", ""),
-            "2027-01-01T04:00:00Z",
             "approved",
             "chat",
         );
-        third["prior_denial"] = json!({
-            "decided":"2027-01-01T03:10:00Z","state":"denied","via":"chat","implicit_denial":false
+        second["prior_denial"] = json!({
+            "decided":"2027-01-01T01:10:00Z","state":"denied","via":"chat"
         });
+        let first_report = report(&[first.clone(), second.clone()], now);
+        assert_eq!(first_report["refiled_outcome"]["answered_again"], 1);
+        assert_eq!(first_report["refiled_outcome"]["other"], 0);
+        assert_eq!(first_report["repeat_decisions"], 1);
+        // The filing that comes after it comes after a refusal the human chose.
+        let third = settled(
+            row("c", "2027-01-01T03:00:00Z", "contract#7f63a39d1139", ""),
+            "2027-01-01T04:00:00Z",
+            "expired",
+            "tty",
+        );
         let second_report = report(&[first, second, third], now);
-        assert_eq!(second_report["refiled_outcome"]["answered_again"], 2);
-        assert_eq!(second_report["refiled_outcome"]["other"], 0);
-        assert_eq!(second_report["repeat_decisions"], 1);
+        assert_eq!(second_report["at_refiling"]["after_refusal"], 1);
+    }
+
+    #[test]
+    fn a_keyboard_default_reconsidered_is_no_refusal_to_the_filing_that_comes_after() {
+        let _home = crate::testutil::Home::new("chains-reconsidered-keyboard");
+        let now = at("2027-01-05T00:00:00Z");
+        let first = settled(
+            row("a", "2027-01-01T00:00:00Z", "contract#7f63a39d1139", ""),
+            "2027-01-01T00:10:00Z",
+            "expired",
+            "tty",
+        );
+        // Nobody was at the keyboard, and the filing was reconsidered into a yes: what the
+        // next filing comes after is a closed one, not a refusal.
+        let mut second = settled(
+            row("b", "2027-01-01T01:00:00Z", "contract#7f63a39d1139", ""),
+            "2027-01-01T02:00:00Z",
+            "approved",
+            "chat",
+        );
+        second["prior_denial"] = json!({
+            "decided":"2027-01-01T01:10:00Z","state":"denied","via":"tty","implicit_denial":true
+        });
+        let third = settled(
+            row("c", "2027-01-01T05:00:00Z", "contract#7f63a39d1139", ""),
+            "2027-01-01T06:00:00Z",
+            "expired",
+            "tty",
+        );
+        let report = report(&[first, second, third], now);
+        assert_eq!(report["at_refiling"]["after_refusal"], 0);
+        assert_eq!(report["at_refiling"]["closed_earlier"], 1, "{report}");
     }
 
     #[test]

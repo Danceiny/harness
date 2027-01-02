@@ -526,6 +526,7 @@ pub(super) fn observations(
     let ids: BTreeSet<_> = rows.iter().map(|r| field(r, "id")).collect();
     let place = util::digest(&auth::project_key(Some(project)), 32);
     let mut checks = BTreeMap::new();
+    let mut check_times = BTreeSet::new();
     let mut repeats = BTreeSet::new();
     for e in &events {
         let Ok(at) = util::parse_iso(field(e, "ts")) else {
@@ -538,6 +539,7 @@ pub(super) fn observations(
             && (everywhere || e["place"] == place)
             && !field(e, "key").is_empty()
         {
+            check_times.insert((field(e, "key"), at));
             let start = checks.entry(field(e, "key")).or_insert(at);
             *start = (*start).min(at);
         }
@@ -546,6 +548,7 @@ pub(super) fn observations(
         }
     }
     json!({"days":7,"distinct_checks":checks.len(),"follow_up":follow_up(rows,&checks,now),
+        "repeat_check_events":check_times.len()-checks.len(),
         "requests_with_repeat_form_held":repeats.len()})
 }
 
@@ -579,6 +582,22 @@ mod tests {
     }
 
     const PINNED: &str = "gh pr merge 12 -R org/shop --squash --match-head-commit 1111111111111111111111111111111111111111";
+
+    #[test]
+    fn approval_preflight_counts_later_checks_without_moving_the_first_window() {
+        let mut home = crate::testutil::Home::new("preflight-events-");
+        let project = Project::new(home.dir.path().join("repo"));
+        std::fs::create_dir_all(project.dir()).unwrap();
+        for minute in [0, 0, 16] {
+            home.set_more("HARNESS_NOW", &util::iso(at(minute)));
+            journal::log("auth.preflight", None, vec![("key", json!("same"))]);
+        }
+        let result = observations(&project, true, &[], at(17));
+        assert_eq!(result["distinct_checks"], 1);
+        assert_eq!(result["repeat_check_events"], 1);
+        assert_eq!(result["follow_up"]["no_link_in_window"], 1);
+        assert_eq!(result["follow_up"]["window_open"], 0);
+    }
 
     #[test]
     fn approval_preflight_rechecks_a_merge_retried_outside_prove() {

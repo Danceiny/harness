@@ -956,14 +956,17 @@ pub(crate) fn approval_help(request: &Value) {
                 let local = request["project"] == auth::project_key(Some(&project))
                     && request["checkout"] == paths::checkout(&project.root)
                     && request["fingerprint"] == auth::fingerprint(&command);
-                approval_advice(
+                if let Some(hint) = crate::distillation::approval::advice(
                     &project,
                     &text_of(request, "scenario"),
                     &text_of(request, "scope"),
                     &text_of(request, "task"),
                     if local { &command } else { "" },
                     &text_of(request, "fingerprint"),
-                );
+                    None,
+                ) {
+                    say(&hint);
+                }
             }
         }
     }
@@ -1026,21 +1029,6 @@ fn report_wait(request: &Value) -> i32 {
 // request record, notification, decision card or machine-readable answer.
 fn approval_agent() -> bool {
     crate::commands::is_agent() || !auth::agent_origin().is_empty()
-}
-
-fn approval_advice(
-    project: &Project,
-    scenario: &str,
-    scope: &str,
-    task_id: &str,
-    command: &str,
-    mark: &str,
-) {
-    if let Some(hint) =
-        crate::distillation::approval::advice(project, scenario, scope, task_id, command, mark)
-    {
-        say(&hint);
-    }
 }
 
 fn cmd_auth_replay(args: &Args) -> Result<i32> {
@@ -2003,14 +1991,18 @@ pub fn cmd_auth_check(args: &Args) -> Result<i32> {
         if approval_agent() {
             if let Some(project) = project.as_ref() {
                 // The tripwire mark can include the actual commits a push will rewrite.
-                approval_advice(
+                use crate::distillation::approval;
+                if let Some(hint) = approval::advice(
                     project,
                     &decision.scenario,
                     &decision.scope,
                     "",
                     &command,
                     &decision.mark,
-                );
+                    Some(&decision),
+                ) {
+                    say(&hint);
+                }
             }
         }
     } else {
@@ -6746,11 +6738,14 @@ mod command_tests {
 
     #[test]
     fn approval_preflight_spent_merge_rechecks_the_result_once_at_the_original_bar() {
-        for (layer, review, refusal) in [
-            ("task", "standard", None),
-            ("system", "high", None),
-            ("task", "standard", Some(false)),
-            ("task", "standard", Some(true)),
+        for (layer, review, refusal, retry) in [
+            ("task", "standard", None, "09:02:00"),
+            ("task", "standard", None, "09:16:59"),
+            ("task", "standard", None, "09:17:00"),
+            ("task", "standard", None, "09:17:01"),
+            ("system", "high", None, "09:02:00"),
+            ("task", "standard", Some(false), "09:02:00"),
+            ("task", "standard", Some(true), "09:02:00"),
         ] {
             let mut sandbox = Sandbox::new("merge-observe-");
             sandbox.home.set_more("HARNESS_DISTILL", "on");
@@ -6840,8 +6835,17 @@ mod command_tests {
                 assert_eq!(fs::read(&log).unwrap(), before);
                 assert!(auth::pending(Some(&project)).unwrap().is_empty());
             }
-            // A high-bar task goes straight to the normal gate. A retry of
-            // a standard task does too. Neither can reuse the spent answer.
+            // Suppressing a second agent reminder after the retry window
+            // would send a human notice earlier. Keep the ordinary gate
+            // reachable on the next confirmed attempt.
+            sandbox.at(&format!("2026-12-18T{retry}Z"));
+            if retry >= "09:17:00" {
+                agent_merge(&mut sandbox, PINNED_MERGE)
+                    .ends_with("recheck after the window", auth::EXIT_ASK)
+                    .says("No approval requested");
+                assert_eq!(fs::read(&log).unwrap(), before);
+                assert!(auth::pending(Some(&project)).unwrap().is_empty());
+            }
             agent_merge(&mut sandbox, PINNED_MERGE)
                 .ends_with("fresh pending", auth::EXIT_ASK)
                 .says("Waiting for the human");
@@ -7061,6 +7065,40 @@ targets = ["pull-request-merge:*"]
     }
 
     #[test]
+    fn approval_command_check_shows_agent_clues_without_filing_or_changing_json() {
+        let mut sandbox = Sandbox::new("check-approval-command-");
+        sandbox.home.set_more("HARNESS_DISTILL", "on");
+        sandbox.policy("[defaults]\nauto_after = 0\n");
+        let command = format!("harness prove -- {PINNED_MERGE}");
+        let agent = &[("HARNESS_DRIVEN", "1")];
+        let argv = ["--", command.as_str()];
+        let machine = ["--json", "--", command.as_str()];
+        let check = |sandbox: &mut Sandbox, args: &[&str], env: &[(&str, &str)]| {
+            sandbox
+                .run("auth check", args, env)
+                .ends_with("normal approval", auth::EXIT_ASK)
+                .out
+                .clone()
+        };
+        let human = check(&mut sandbox, &argv, &[]);
+        assert!(!human.contains("Check the PR state"));
+        assert!(check(&mut sandbox, &argv, agent).contains("Check the PR state"));
+        assert_eq!(
+            check(&mut sandbox, &machine, agent),
+            check(&mut sandbox, &machine, &[])
+        );
+        sandbox.home.set_more("HARNESS_DISTILL", "off");
+        assert_eq!(check(&mut sandbox, &argv, agent), human);
+        sandbox.home.set_more("HARNESS_DISTILL", "on");
+        sandbox.ok(
+            "task new",
+            &["Check result", "--layer", "system", "--dod", "Inspect"],
+        );
+        assert_eq!(check(&mut sandbox, &argv, agent), human);
+        assert!(auth::pending(Some(&sandbox.project())).unwrap().is_empty());
+    }
+
+    #[test]
     fn approval_replay_leaves_authority_and_machine_answers_intact() {
         let mut sandbox = Sandbox::new("gates-approval-replay-");
         sandbox.home.set_more("HARNESS_DISTILL", "on");
@@ -7174,6 +7212,7 @@ targets = ["pull-request-merge:*"]
                     "",
                     &text,
                     &auth::fingerprint(&text),
+                    None,
                 ),
                 None
             );
@@ -7198,6 +7237,7 @@ targets = ["pull-request-merge:*"]
             &high.id,
             command,
             &mark,
+            None,
         )
         .unwrap();
         assert!(hint.contains("High-bar review"), "{hint}");
@@ -7214,6 +7254,7 @@ targets = ["pull-request-merge:*"]
                 &high.id,
                 command,
                 &mark,
+                None,
             )
         };
         assert_eq!(advice(), None);

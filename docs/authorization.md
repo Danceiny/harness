@@ -919,6 +919,8 @@ snapshot for this checkout. No resident process, download or network call is req
 A seven-weight logistic model learns from at most 256 recent filings from this project
 in the last seven days, shortened by local retention. It uses the filing route, task
 presence and operation class. Each label has to age past the full observation window.
+Filings in the same second share one update using their mean gradient. Their IDs cannot
+change the score.
 It needs four examples and both outcomes. A missing, invalid or stale snapshot gives
 an unknown result. Snapshots expire within an hour or when the oldest input ages out.
 Pausing distillation and managed profiles disable this personal prediction.
@@ -927,6 +929,18 @@ Pausing distillation and managed profiles disable this personal prediction.
   on the same scored examples. The last fifth uses weights fixed at the split. These
   estimates use retained rows for older filings, which retries may have changed. They
   do not simulate refresh times or shorter retention. Lower Brier error is better.
+  Misses separate missing scores from scores at or below half. Replay also separates
+  empty, short and single-class histories. A live abstention has no inferred cause.
+- `command_check_estimate` tests two clues on retained command text, separately from
+  the model. An agent running a plain `harness auth check` can be prompted to inspect
+  an input block around a protected push or check the actual PR and head when a proof
+  wraps a pinned merge. A filing of that kind in this project that did not meet the
+  withdrawal target turns off the clue after the observation window, for the rest of
+  seven days from filing. The frozen estimate uses only counterexamples known at the split.
+  These estimates count opportunities, including filings with no recorded check or review
+  level. They cannot measure prompts shown or prevented. The live clue requires local
+  distillation, yields to answer evidence and skips high-bar tasks. It never files,
+  delays or authorizes an operation.
 - `observed` counts predictions and abstentions actually logged at filing. The existing
   local request journal adds a binding, a feature code, model version, suggested action
   and score in basis points when available. `settled` excludes unfinished or unresolvable
@@ -1006,6 +1020,8 @@ caches of digests and timestamps. They cannot give permission.
 `preflight_estimate` replays historical opportunities before live policy, task, budget and
 client checks. It shows subsequent withdrawals and answers separately. `observed_preflight`
 counts distinct checks and requests with repeated form instructions held over seven days.
+Its `repeat_check_events` counts extra seconds with the same check key, regardless
+of whether the underlying evidence changed. It does not count human interruptions.
 Its `follow_up` section tracks the first 15-minute window for each distinct check.
 `filed` counts checks followed by a matching retained request, split into `answered`,
 `withdrawn` and `unresolved` based on the first filing. `seconds_to_filing_total` sums the

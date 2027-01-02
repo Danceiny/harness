@@ -316,6 +316,22 @@ target 或 rust/target。仅回收 debug 或 release 下已完成的 rustc 增�
 
 ## 默认回收冷缓存
 
+**盘点整个工作目录。** 在受信任的工作区外运行下面的命令。第一条只预览，第二条重新校验后执行。
+结果按缓存目录列出条目数、逻辑字节、分配字节和跳过原因。分配字节按文件系统报告的块数计算，
+快照、共享块或同期写入都会影响整盘可用空间。
+
+```sh
+harness resource prune --under ~/work --cold-builds
+harness resource prune --under ~/work --cold-builds --apply
+```
+
+指定 --under 时默认选择六类工具，也可加 --go 等选项缩小范围。只扫描指定目录所在的文件系统，
+跳过符号链接、Git 内部目录、.harness 和包存储。按缓存标记发现独立 Go 和 Gradle 缓存，其他栈按
+Git 仓库识别。不会回退到工作区外的全局缓存。Go 按分片遍历，每批执行前检查占用、缓存标记及准入锁。
+--cold-builds 还对 Harness 项目尝试下文的三种 Cargo 冷回收，遵守各自的 24 小时、锁和工作树条件。
+检查独立占用需 lsof。结果中 incomplete 为真时查看各行和 scan_errors。非 Go 预览遇到批次上限时
+标记 partial，执行会继续分批处理。不要在仍有独立写入者的目录上执行。正常构建不会递归扫描工作目录。
+
 `harness resource run` 默认只为直接运行的工具回收已有缓存。Go 对应 go，TypeScript 对应
 tsc、npm、pnpm、yarn、bun、npx，Rust 对应 cargo、rustc，Java 对应 gradle、gradlew，
 PHP 对应 php、phpunit、composer，Python 对应 python、python3、pytest、py.test。

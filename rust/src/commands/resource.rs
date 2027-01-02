@@ -1690,6 +1690,25 @@ fn report(disk: Option<&Args>) -> Result<i32> {
 
 fn cmd_prune(args: &Args) -> Result<i32> {
     let kinds: Vec<_> = stock::KINDS.into_iter().filter(|k| args.flag(k)).collect();
+    if !args.opt("under").is_empty() {
+        let selected = if kinds.is_empty() {
+            &stock::KINDS[..]
+        } else {
+            &kinds
+        };
+        let report = stock::workspace::run(
+            &root()?,
+            Path::new(args.opt("under")),
+            selected,
+            args.flag("cold-builds"),
+            args.flag("apply"),
+        )?;
+        say(&report.to_string());
+        return Ok(0);
+    }
+    if args.flag("cold-builds") {
+        return Err(HarnessError::new("--cold-builds requires --under"));
+    }
     if kinds.is_empty() {
         return Err(HarnessError::new(
             "select --go, --ts, --rust, --java, --php or --python",
@@ -1708,6 +1727,34 @@ fn cmd_archive(args: &Args) -> Result<i32> {
     Ok(0)
 }
 
+fn cargo_target(root: &Path, path: &str) -> Result<PathBuf> {
+    let target = root.join(path);
+    if target.canonicalize().ok().as_ref() != Some(&target)
+        || !target
+            .join(".rustc_info.json")
+            .symlink_metadata()
+            .is_ok_and(|m| m.is_file())
+        || ![root.join("Cargo.toml"), root.join("rust/Cargo.toml")]
+            .iter()
+            .any(|p| p.symlink_metadata().is_ok_and(|m| m.is_file()))
+    {
+        return Err(HarnessError::new(
+            "expected a local Cargo target and manifest",
+        ));
+    }
+    let tracked = Command::new(util::git_program())
+        .current_dir(root)
+        .args(["-c", "core.fsmonitor=false"])
+        .args(["ls-files", "--", path])
+        .output()?;
+    if !tracked.status.success() || !tracked.stdout.is_empty() {
+        return Err(HarnessError::new(
+            "refusing tracked outputs or unknown git state",
+        ));
+    }
+    Ok(target)
+}
+
 // Explicit legacy import boundary. Do not infer ownership from disk usage.
 // Only discard recognized rustc session files, never an entire target tree.
 fn cmd_reclaim(args: &Args) -> Result<i32> {
@@ -1724,29 +1771,7 @@ fn cmd_reclaim(args: &Args) -> Result<i32> {
     }
     let mut entries = Vec::new();
     for path in paths {
-        let target = root.join(&path);
-        if target.canonicalize().ok().as_ref() != Some(&target)
-            || !target
-                .join(".rustc_info.json")
-                .symlink_metadata()
-                .is_ok_and(|m| m.is_file())
-            || ![root.join("Cargo.toml"), root.join("rust/Cargo.toml")]
-                .iter()
-                .any(|p| p.symlink_metadata().is_ok_and(|m| m.is_file()))
-        {
-            return Err(HarnessError::new(
-                "expected a local Cargo target and manifest",
-            ));
-        }
-        let tracked = Command::new(util::git_program())
-            .current_dir(&root)
-            .args(["ls-files", "--", &path])
-            .output()?;
-        if !tracked.status.success() || !tracked.stdout.is_empty() {
-            return Err(HarnessError::new(
-                "refusing tracked outputs or unknown git state",
-            ));
-        }
+        let target = cargo_target(&root, &path)?;
         let mut modes = ["cold-deps", "cold-tests", "cold-project"]
             .into_iter()
             .filter(|mode| args.flag(mode));
@@ -1754,7 +1779,13 @@ fn cmd_reclaim(args: &Args) -> Result<i32> {
             if modes.next().is_some() {
                 return Err(HarnessError::new("select only one cold cleanup mode"));
             }
-            entries.push(cold::inspect(&root, &target, args.flag("apply"), mode)?);
+            entries.push(cold::inspect(
+                &root,
+                &target,
+                args.flag("apply"),
+                mode,
+                None,
+            )?);
             continue;
         }
         for profile in ["debug", "release"] {
@@ -1843,6 +1874,7 @@ fn collect_sessions(
             };
             let mut files = Vec::new();
             let mut bytes = 0;
+            let mut allocated = 0;
             for file in fs::read_dir(&path)? {
                 let file = file?;
                 let meta = file.metadata()?;
@@ -1857,6 +1889,9 @@ fn collect_sessions(
                     continue 'sessions;
                 }
                 bytes += meta.len();
+                if meta.nlink() == 1 {
+                    allocated += meta.blocks() * 512;
+                }
                 files.push((file.path(), meta));
             }
             if !files.iter().any(|(f, _)| f.ends_with("dep-graph.bin")) {
@@ -1884,7 +1919,7 @@ fn collect_sessions(
                 }
                 fs::remove_dir(&path)?;
             }
-            rows.push(json!({"path":path,"logical_bytes":bytes,"action":if apply {"removed"}else{"preview"}}));
+            rows.push(json!({"path":path,"logical_bytes":bytes,"allocated_bytes":allocated,"action":if apply {"removed"}else{"preview"}}));
         }
     }
     Ok(())

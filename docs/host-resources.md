@@ -516,6 +516,26 @@ by this operation. No automatic adoption of old build directories.
 
 ## Automatic cold cache reclamation
 
+**Inventory a workspace.** Run from outside the trusted directory. The first command previews,
+the second rechecks before applying. Each row reports a cache root, item count, logical and
+allocated bytes and the outcome. Allocated bytes count filesystem blocks. Snapshots, shared
+blocks and concurrent writers affect the change in volume free space.
+
+```sh
+harness resource prune --under ~/work --cold-builds
+harness resource prune --under ~/work --cold-builds --apply
+```
+
+With --under all six tools are selected unless narrowed by flags such as --go. Stay on
+one filesystem, skip symlinks, Git internals, .harness and package stores. Go and Gradle
+caches use markers. Other tools require a Git checkout. Global caches outside the directory
+are never used as a fallback. Go traverses shards once, checking open handles, markers and
+admission at each commit. --cold-builds also tries all three Cargo cold modes below for
+Harness projects, respecting their age, lock and checkout requirements. Checking independent
+users requires lsof. If incomplete is true, inspect scan_errors and the individual rows.
+Non-Go previews reaching a batch limit report partial. Apply continues in batches.
+Stop independent writers before applying. Regular jobs never walk the whole workspace.
+
 By default, `harness resource run` collects existing caches for the directly invoked tool.
 It recognizes go, tsc/npm/pnpm/yarn/bun/npx, cargo/rustc, gradle/gradlew,
 php/phpunit/composer and python/python3/pytest/py.test. Shells and make do not imply

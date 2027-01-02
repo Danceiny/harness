@@ -23,6 +23,9 @@ All notable changes to this project are recorded here. The format follows
   `harness resource run` selects Go, TypeScript, Rust, Gradle, PHPUnit or Python from the tool
   invoked and collects rebuildable entries unmodified for seven days while idle.
   Set HARNESS_RESOURCE_AUTOCLEAN=off to disable. [Scope and preview](docs/host-resources.md).
+- **Preview build caches across worktrees in one command.** <!-- cli feature workspace-cache-reclamation -->
+  `harness resource prune --under ~/work` discovers nested caches and reports bytes by root.
+  Add --apply to collect in batches. [Scope and limits](docs/host-resources.md).
 - **`--task` takes a part of a task id in every command that uses it, as its help says, and refuses a task that does not exist.** <!-- cli fix task-option-names-a-task -->
   `prove`, `auth request`, `worker use`, `worker deliver`, `evidence list` and `archive` took the words as typed: a run
   proven for `load-test` was kept under `load-test`, and the evidence of the task did not show it. A name that fitted no

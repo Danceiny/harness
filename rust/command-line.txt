@@ -279,7 +279,7 @@ resource archive	--apply --restore
 resource costs	--json
 resource disk	--apply --path
 resource mcp	--apply --grace --json --service
-resource prune	--apply --go --java --php --python --rust --ts
+resource prune	--apply --cold-builds --go --java --php --python --rust --ts --under
 resource reclaim	--apply --cold-deps --cold-project --cold-tests --path
 resource run	--adaptive --interactive --parent --priority --task -t
 resource status	

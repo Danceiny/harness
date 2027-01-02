@@ -5,6 +5,7 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- 子模块的 Orca 空快照与固定提交的文件完全一致时，不再阻止释放工作树。更早的快照有独有改动时仍会保留工作树。 <!-- cli fix empty-orca-checkpoint -->
 
 ## [0.2.32] - 2027-01-02
 - **你在 Orca 里打的字算你说的，Orca 加在上面的注释不算。** <!-- cli fix typed-under-orca-notes -->

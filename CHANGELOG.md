@@ -7,6 +7,7 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- An empty Orca checkpoint no longer blocks worktree release when its submodule files match the pinned commit. Changes in earlier snapshots still keep the worktree. <!-- cli fix empty-orca-checkpoint -->
 
 ## [0.2.32] - 2027-01-02
 - **What you type in Orca counts as yours, without the notes Orca puts above it.** <!-- cli fix typed-under-orca-notes -->

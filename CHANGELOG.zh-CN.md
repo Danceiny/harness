@@ -18,9 +18,6 @@
 - 跟踪承诺与观察期限，调查凭结论和可复核依据验收。 <!-- cli feature responsibility-acceptance -->
 - 新证据推翻旧结论时可重开原任务，保留历次闭环记录。 <!-- cli feature task-cycles -->
 - 支持离线比较人工标注与分诊结果，标出未测量的指标。 <!-- cli feature lifecycle-replay -->
-[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.27...HEAD
-[0.2.27]: https://github.com/Danceiny/harness/compare/v0.2.26...v0.2.27
-[0.2.26]: https://github.com/Danceiny/harness/compare/v0.2.25...v0.2.26
 - **目录没了的任务又能检查和关闭了。** <!-- cli fix task-folder-gone -->
   任务还没结束，它的工作树可能已被删掉或归还。此前这样的任务再也检查不了：`harness dod check` 和 `harness done` 以 `cannot tell what project … is` 结束，或者报 `cannot read git status`。现在它们会说明目录没了，以及哪条命令有用。在同一仓库的另一个检出里运行 `harness task focus <id>`，任务就跟着换过来，命令用一行说明，任务日志里也会记下。改动仍从任务开始的地方算起。目录还在、在另一个仓库里，或者这个检出缺它的一部分提交时，任务留在原处，缺的提交会被点名。harness 归还工作树时，会点名在那里检查的未结束任务（[怎么做](docs/concepts.zh-CN.md#任务)）。
 
@@ -2251,7 +2248,8 @@
 - **集成。** Claude Code（hook、skill、插件）、Codex CLI、ZCode、Qoder、MiniMax Code、dsh 及任何读取 `AGENTS.md` 的工具；通往 LoopX 和 OpenViking 的桥；与 Orca 和 CC Switch 共存；Key 渠道。
 - **一条命令安装与卸载**（`install.sh`），以及 `harness doctor`。
 
-[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.29...HEAD
+[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.30...HEAD
+[0.2.30]: https://github.com/Danceiny/harness/compare/v0.2.29...v0.2.30
 [0.2.29]: https://github.com/Danceiny/harness/compare/v0.2.28...v0.2.29
 [0.2.28]: https://github.com/Danceiny/harness/compare/v0.2.27...v0.2.28
 [0.2.27]: https://github.com/Danceiny/harness/compare/v0.2.26...v0.2.27

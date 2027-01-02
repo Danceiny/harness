@@ -788,7 +788,12 @@ pub fn of_range(cwd: &Path, asked: &str) -> Result<String> {
         short(&tip.commit)
     );
     match task_on(&root, &tip) {
-        Some(task) => tail.push_str(&format!("\nA task here works on it, {}: `harness review -t {}` has its record and how to sign", task.id, task.id)),
+        Some(task) => {
+            // A range page never discloses local command arguments. A matching task is a
+            // lead, not proof that a check ran against the commit under review.
+            page.recorded = runs(&task, Some(&tip.commit));
+            tail.push_str(&format!("\nA task here works on it, {}: `harness review -t {}` has its record and how to sign", task.id, task.id));
+        }
         None => tail.push_str("\nharness knows no open task for this branch here, so there is nothing to sign. Write each finding where the change is discussed; harness posts nothing."),
     }
     Ok(page.render(&head, &tail))
@@ -825,46 +830,56 @@ fn task_on(root: &Path, tip: &Side) -> Option<Task> {
 
 /// Show each command once per project. Keep earlier failures visible even
 /// when the latest run passed, without claiming that a failure is unresolved.
-fn runs(task: &Task) -> Vec<String> {
+fn runs(task: &Task, tip: Option<&str>) -> Vec<String> {
     let mut lines = Vec::new();
     for project in crate::claims::projects(task) {
         let rows = crate::evidence::entries(&project, 0, &task.id);
-        let mut seen = BTreeSet::new();
-        let mut failures = BTreeMap::<&str, Vec<&str>>::new();
-        for row in &rows {
-            if row["exit_code"].as_i64().is_some_and(|n| n != 0) {
-                if let (Some(cmd), Some(id)) = (row["command"].as_str(), row["id"].as_str()) {
-                    failures.entry(cmd).or_default().push(id);
-                }
-            }
-        }
-        for row in rows.iter().rev() {
-            let cmd = row["command"].as_str().unwrap_or("");
-            if !seen.insert(cmd) {
-                continue;
-            }
+        let (_, commands) = crate::delivery_review::history::summarize(rows.iter());
+        for command in commands {
+            let row = command.latest;
             let id = row["id"].as_str().unwrap_or("");
             let status = match row["exit_code"].as_i64() {
                 Some(0) => "passed",
                 Some(_) => "FAILED",
                 None => "unknown",
             };
-            let mut line = format!("{} {}: `{}`", plain(id, 80), status, plain(cmd, 100));
-            if let Some(prior) = failures.get_mut(cmd) {
-                prior.retain(|failed| *failed != id);
-                if let Some(last) = prior.last() {
-                    line.push_str(&format!(
-                        " ({} earlier failed, latest failure {})",
-                        prior.len(),
-                        plain(last, 80)
-                    ));
-                }
+            let mut line = format!("{} {}", plain(id, 80), status);
+            if let Some(tip) = tip {
+                let head = row["head"].as_str().unwrap_or("");
+                line.push_str(if head.len() < 12 {
+                    " (task run, revision unknown)"
+                } else if tip.starts_with(head) {
+                    " (task run at this commit, workspace may differ)"
+                } else {
+                    " (task run on another revision)"
+                });
+            } else {
+                let cmd = row["command"].as_str().unwrap_or("");
+                line.push_str(&format!(": `{}`", plain(cmd, 100)));
             }
-            lines.push(line)
+            if let Some(last) = command.previous_failure {
+                line.push_str(&format!(
+                    " ({} earlier failed, latest failure {})",
+                    command.prior_failures,
+                    plain(last, 80)
+                ));
+            }
+            // Place unsuccessful checks and retries ahead of clean checks on a bounded page.
+            let rank = match row["exit_code"].as_i64() {
+                Some(0) if command.prior_failures == 0 => 2,
+                Some(0) => 1,
+                _ => 0,
+            };
+            lines.push((rank, line));
         }
     }
-    lines
+    if !lines.is_empty() {
+        crate::telemetry::delivery_review();
+    }
+    lines.sort_by_key(|(rank, _)| *rank);
+    lines.into_iter().map(|(_, line)| line).collect()
 }
+
 /// `harness review -t <task>`: the same page for a task here, its work not yet committed included, and how to sign.
 pub fn of_task(task: &Task) -> Result<String> {
     if matches!(task.state.as_str(), "done" | "cancelled" | "integrated") {
@@ -965,7 +980,7 @@ pub fn of_task(task: &Task) -> Result<String> {
         page.said.push(format!("scope: {}", plain(&scope, 400)));
     }
     page.said.extend(said);
-    page.recorded = runs(task);
+    page.recorded = runs(task, None);
     let open = tasks::gaps(&results);
     page.open = open
         .iter()

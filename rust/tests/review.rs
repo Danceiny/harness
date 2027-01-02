@@ -404,3 +404,29 @@ fn a_task_ends_with_how_to_sign_and_its_own_session_still_cannot() {
         "{page}"
     );
 }
+
+#[test]
+fn normal_branch_review_includes_receipts_without_arguments_or_manual_tracking() {
+    let world = World::new("auto-evidence");
+    world.write("file.txt", "before");
+    world.commit("Begin");
+    world.run("worker", &["init", "--verify", "true", "--id", "demo"]);
+    world.commit("Adopt harness");
+    world.git(&["checkout", "-q", "-b", "feature"]);
+    world.run("worker", &["task", "new", "Edit file"]);
+    world.write("file.txt", "after");
+    world.commit("Edit file");
+    let out = world.run("worker", &["prove", "--", "echo", "private-argument"]);
+    let id = &out[out.find("E-").unwrap()..][..17];
+    let page = world.run("worker", &["review"]);
+    assert!(
+        page.contains(id) && !page.contains("private-argument"),
+        "{page}"
+    );
+    world.run("worker", &["telemetry", "local"]);
+    world.run("worker", &["review"]);
+    let counters = world.run("worker", &["telemetry", "preview"]);
+    let counts: serde_json::Value = serde_json::from_str(&counters).unwrap();
+    assert_eq!(counts["local"]["delivery/reviews"], 1, "{counters}");
+    assert!(!counters.contains(id) && !counters.contains("private-argument"));
+}

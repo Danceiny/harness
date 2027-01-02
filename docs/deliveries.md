@@ -2,6 +2,20 @@
 
 [简体中文](deliveries.zh-CN.md)
 
+## Everyday work needs no enrollment
+
+Suppose a release check fails and a formatter passes. On return, `harness brief --resume` shows the last pass and points to the other check's failure. Once the same command passes, that pointer clears. Reviewers can still find the original failure.
+
+- `harness review` brings in checks for a matching local task. Failures and retries come first. The branch page shows references and revision context without command arguments. Task history cannot establish the state of a branch.
+- `harness done` summarizes the task from the project's existing evidence index. It points to the last failing check when one remains. There is no new form or gate.
+- `harness record` shows coverage, tasks with checks, indexed runs, nonzero exits, commands later passing and commands last failing for each period. Older tasks without snapshots have unknown coverage. Retries match by a local digest of the full command. Legacy entries with only a shortened display stay separate. Identical commands can span revisions and environments.
+
+Local summaries work by default. Existing authorized [aggregate reporting](telemetry.md) automatically counts closures, closures with checks, checks, nonzero exits, commands later passing and review pages that displayed evidence. It sends no tasks, command text, digests, logs or evidence IDs. Without an authorized route the facts stay local. Reporting failures cannot block work.
+
+The optional business records below link multiple tasks, explicit human time and recipient feedback. Checks, waits and closures cannot establish labor savings or acceptance.
+
+## Replay a business cohort
+
 Run the [synthetic example](../rust/tests/fixtures/deliveries.json) from the repository root. Keep the source file so you can look up the attempt, event and call IDs in the JSON report.
 
 ```sh
@@ -14,7 +28,7 @@ With a version that includes this option, run `harness record --deliveries FILE 
 
 Run `harness delivery review -t TASK` on an existing local task. It lists intact run IDs, failed attempts, revision drift, dirty files as a flag, missing checks and the evidence cited by each completion item. It runs no tests and grants no approval. Review other repositories separately. Use `--json` for a machine-readable handoff. No enrollment is required.
 
-For ongoing work, link each task once. The example below uses synthetic references. Replace them with short references you can verify locally. Use the task in hand or add `-t TASK`, including after closure.
+For explicit business tracking, link each task once. The example below uses synthetic references. Replace them with short references you can verify locally. Use the task in hand or add `-t TASK`, including after closure.
 
 ```sh
 harness delivery track --id order-9 --link request-9 --kind portal --complexity small --model m1

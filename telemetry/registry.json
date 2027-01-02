@@ -543,9 +543,11 @@
     "autonomy_scored",
     "bind_error",
     "bind_ok",
+    "checks",
     "clock_ok",
     "closure_qualified",
     "closure_scored",
+    "closures",
     "correction_recorded",
     "decision_count",
     "denied",
@@ -554,6 +556,7 @@
     "eligible_7d",
     "evolve_kept",
     "evolve_reverted",
+    "failed_checks",
     "failure",
     "handoff_checked",
     "handoff_portable",
@@ -606,11 +609,13 @@
     "queue_drop",
     "queued",
     "receipt_retry",
+    "recovered_commands",
     "refresh_failed",
     "request_error",
     "request_ok",
     "returned_30d",
     "returned_7d",
+    "reviews",
     "rsi_needs_owner",
     "rsi_prepared",
     "shown",
@@ -631,6 +636,7 @@
     "usage_le_1m",
     "usage_unknown",
     "verify_retry",
-    "waited_external"
+    "waited_external",
+    "with_checks"
   ]
 }

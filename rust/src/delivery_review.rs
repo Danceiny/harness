@@ -7,6 +7,8 @@ use crate::{claims, evidence};
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
 
+pub(crate) mod history;
+
 // Task and project identifiers are part of this handoff. Free text, including
 // commands, the wording of an attestation and paths inside item ids, stays local.
 fn identifier(value: &str) -> bool {

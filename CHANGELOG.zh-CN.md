@@ -5,6 +5,8 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- **恢复工作时提示其他检查的失败，分支复核直接带出任务证据。** <!-- cli feature delivery-defaults -->
+  关单和周期报告自动汇总检查与重试。已授权的接收端可在私有看板中查看聚合计数。
 - **从任务整理复核材料，保留重试前的失败，跟踪交付反馈。** <!-- cli feature delivery-review -->
   分开记录人工、等待、实际使用的能力版本和回滚。已有任务复核页也会提示重试通过前的失败。
 - **按跨仓业务交付计算每笔合格交付的投入。** <!-- cli feature delivery-cost -->

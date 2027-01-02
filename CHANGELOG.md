@@ -7,6 +7,8 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **Surface missed failures on resume and include task checks in branch reviews.** <!-- cli feature delivery-defaults -->
+  Closure and period reports summarize checks and retries automatically. Authorized collectors receive aggregate counts for the private dashboard.
 - **Prepare a delivery review with earlier failures and track recipient outcomes.** <!-- cli feature delivery-review -->
   Record human work, waiting, versioned capability receipts and rollback separately. Ordinary task reviews retain prior failures after a rerun passes.
 - **Measure effort per qualified delivery across repositories.** <!-- cli feature delivery-cost -->

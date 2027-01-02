@@ -289,3 +289,90 @@ fn live_review_effort_followup_and_portable_replay() {
     );
     assert_eq!(combined["deliveries"][0]["cost"]["human_minutes"], 5.5);
 }
+
+/// The default path uses only ordinary commands. No setup for delivery or reporting.
+#[test]
+fn new_install_resumes_the_right_failure_and_closes_without_a_delivery_form() {
+    let scratch = TempDir::new("daily-delivery-").unwrap();
+    let root = scratch.path().canonicalize().unwrap();
+    let run = |args: &[&str], ok: bool| {
+        let out = Command::new(env!("CARGO_BIN_EXE_harness"))
+            .args(args)
+            .current_dir(&root)
+            .env_clear()
+            .env("PATH", std::env::var_os("PATH").unwrap())
+            .env("HOME", &root)
+            .env("HARNESS_HOME", root.join("machine"))
+            .env("HARNESS_UPDATE", "off")
+            .env("HARNESS_SESSION", "fresh-session")
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("HARNESS_PATIENCE", "600")
+            .env("HARNESS_NOW", START)
+            .output()
+            .unwrap();
+        let text = String::from_utf8_lossy(&out.stdout).to_string();
+        assert_eq!(
+            out.status.success(),
+            ok,
+            "{args:?} {text} {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        text
+    };
+    let cli = |args: &[&str]| run(args, true);
+    cli(&["init", "--verify", "true"]);
+    cli(&[
+        "task",
+        "new",
+        "check edit",
+        "--due",
+        "1h",
+        "--dod",
+        "one receipt",
+    ]);
+    let retry = ["prove", "--", "test", "-f", "private-probe-marker"];
+    let failed = run(&retry, false);
+    let id = &failed[failed.find("E-").unwrap()..][..17];
+    let check = cli(&["prove", "--", "test", "-d", "."]);
+    let proof = &check[check.find("E-").unwrap()..][..17];
+    let resumed = cli(&["brief", "--resume"]);
+    assert!(
+        resumed.contains(id)
+            && resumed.contains(proof)
+            && !resumed.contains("private-probe-marker"),
+        "{resumed}"
+    );
+    fs::write(root.join("private-probe-marker"), "ok").unwrap();
+    cli(&retry);
+    assert!(!cli(&["brief", "--resume"]).contains(id));
+    cli(&[
+        "dod",
+        "attest",
+        "D1",
+        "--evidence",
+        proof,
+        "--quote",
+        "test -d .",
+    ]);
+    cli(&["checkpoint", "-m", "Evidence ready for independent review"]);
+    let done = cli(&["done", "--summary", "Finished without manual tracking"]);
+    assert!(
+        !done.contains("last failed") && !done.contains("delivery track"),
+        "{done}"
+    );
+    let report = || serde_json::from_str::<Value>(&cli(&["record", "--json"])).unwrap();
+    let first = report();
+    let stats = &first["projects"][0]["current"]["delivery_review"];
+    assert_eq!(stats["observed"], 1, "{first}");
+    assert_eq!(stats["with_checks"], 1);
+    assert!(stats["checks"].as_u64().unwrap() >= 3);
+    assert_eq!(stats["failed_checks"], 1);
+    assert_eq!(stats["recovered_commands"], 1);
+    assert_eq!(stats["latest_failures"], 0);
+    assert_eq!(first, report());
+    assert!(!first.to_string().contains("private-probe-marker"));
+    assert!(cli(&["record"]).contains("commands later passing 1"));
+    let state: Value = serde_json::from_str(&cli(&["telemetry", "status"])).unwrap();
+    assert_eq!(state["sending"], false);
+}

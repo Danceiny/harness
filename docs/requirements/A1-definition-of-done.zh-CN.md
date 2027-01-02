@@ -122,7 +122,7 @@ SHA-256 摘要逐行列入 `/etc/harness/approved-file-checks`，验收时仍须
 |---|---|---|
 | 验收项、判定、关闭 | [tasks.rs](../../rust/src/tasks.rs) | `BUILTIN_ITEMS`、`evaluate`、`dod_add`、`dod_remove`、`dod_waive_with`、`close` |
 | 证明可以依据什么 | [claims.rs](../../rust/src/claims.rs) | `attestation`、`human_word`、`PROVES_NOTHING` |
-| 检查被放松 | [loosened.rs](../../rust/src/loosened.rs) | `found`、`gate_changes`、`fewer_tests`、`look` |
+| 检查被放松 | [loosened.rs](../../rust/src/loosened.rs) | `found`、`gate_changes`、`test_changes`、`look` |
 | 证明命令 | [work.rs](../../rust/src/commands/work.rs) | `cmd_dod_attest` |
 | 已接受的契约 | [contract.rs](../../rust/src/contract.rs) | `weakenings`、`in_force` |
 | 签收人、签收记录、失效 | [tasks.rs](../../rust/src/tasks.rs)、[auth.rs](../../rust/src/auth.rs) | `Sign`、`sign_digest`、`signer_speaking`、`moved_since_sign_off`、`project_dod_attest`、`vouched_for` |

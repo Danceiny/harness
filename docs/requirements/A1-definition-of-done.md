@@ -155,7 +155,7 @@ authorizing distribution or satisfying a separate sign-off.
 | Items, evaluation, closing | [tasks.rs](../../rust/src/tasks.rs) | `BUILTIN_ITEMS`, `evaluate`, `dod_add`, `dod_remove`, `dod_waive_with`, `close` |
 | What an attestation may rest on | [claims.rs](../../rust/src/claims.rs) | `attestation`, `human_word`, `PROVES_NOTHING` |
 | Signers, sign-offs, invalidation | [tasks.rs](../../rust/src/tasks.rs), [auth.rs](../../rust/src/auth.rs) | `Sign`, `sign_digest`, `signer_speaking`, `moved_since_sign_off`, `project_dod_attest`, `vouched_for` |
-| Loosened checks | [loosened.rs](../../rust/src/loosened.rs) | `found`, `gate_changes`, `fewer_tests`, `look` |
+| Loosened checks | [loosened.rs](../../rust/src/loosened.rs) | `found`, `gate_changes`, `test_changes`, `look` |
 | The command behind an attestation | [work.rs](../../rust/src/commands/work.rs) | `cmd_dod_attest` |
 | The accepted contract | [contract.rs](../../rust/src/contract.rs) | `weakenings`, `in_force` |
 | Offline verifier pilot | [pilot.py](../../experiments/idv/pilot.py) | `evaluate`, `recheck_only` |

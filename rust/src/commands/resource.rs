@@ -1016,7 +1016,7 @@ fn sample_host_in_process() -> Sample {
         "source": "sysctl",
     });
     let available = free_percent.is_some() || swap_used.is_some();
-    let level = classify_macos(free_percent, None, None, page_size);
+    let level = classify_macos(free_percent, None, None, page_size, swap_used, swap_total);
     Sample {
         source: Some("macos"),
         level,

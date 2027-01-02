@@ -1283,14 +1283,14 @@ fn submodule_stays(path: &Path) -> Option<String> {
         if !subgit.starts_with(util::realpath(&wtgit)) {
             continue;
         }
-        // Match the branch check above. Subtract current remote tips and their ancestors
-        // even when a reflog names them. Keep other refs (including checkpoints) and
-        // old reflog positions that neither the gitlink nor a remote holds.
-        let (listed, extra, _) = util::git(
+        // Read every extra tree, including older snapshots behind an empty checkpoint.
+        // Remote history is recoverable even when a reflog names it.
+        let (listed, trees, _) = util::git(
             &child,
             &[
                 "rev-list",
-                "-1",
+                "--format=%T",
+                "--no-commit-header",
                 "--all",
                 "--reflog",
                 "--not",
@@ -1301,11 +1301,37 @@ fn submodule_stays(path: &Path) -> Option<String> {
         if listed != 0 {
             return Some("a submodule's history cannot be read".to_string());
         }
-        if !extra.trim().is_empty() {
-            return Some(
-                "a submodule has history that would be lost with the worktree".to_string(),
-            );
+        if trees.is_empty() {
+            continue;
         }
+        let (read, pinned, _) = util::git(&child, &["rev-parse", &format!("{oid}^{{tree}}")]);
+        if read != 0 || pinned.trim().is_empty() {
+            return Some("a submodule's history cannot be read".to_string());
+        }
+        // Only Orca snapshots may be discarded for matching the pin. Keep even
+        // empty commits unique to other refs or recoverable only from a reflog.
+        if trees.lines().all(|tree| tree == pinned.trim()) {
+            let (listed, other, _) = util::git(
+                &child,
+                &[
+                    "rev-list",
+                    "-1",
+                    "--all",
+                    "--reflog",
+                    "--not",
+                    &oid,
+                    "--remotes",
+                    "--glob=refs/orca/checkpoints/*",
+                ],
+            );
+            if listed != 0 {
+                return Some("a submodule's history cannot be read".to_string());
+            }
+            if other.trim().is_empty() {
+                continue;
+            }
+        }
+        return Some("a submodule has history that would be lost with the worktree".to_string());
     }
     None
 }
@@ -3557,6 +3583,69 @@ mod tests {
         );
         git_here(&tree, &["submodule", "update", "--init", "-q"]);
         (repo, tree)
+    }
+
+    fn checkpoint(sub: &Path, name: &str, tree: &str) {
+        let (code, commit, err) = util::git(
+            sub,
+            &[
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@example.invalid",
+                "commit-tree",
+                tree,
+                "-p",
+                "HEAD",
+                "-m",
+                "orca checkpoint",
+            ],
+        );
+        assert_eq!(code, 0, "{err}");
+        git_here(
+            sub,
+            &[
+                "update-ref",
+                "--create-reflog",
+                &format!("refs/orca/checkpoints/test/turn-{name}"),
+                commit.trim(),
+            ],
+        );
+    }
+
+    #[test]
+    fn empty_orca_checkpoint_allows_release() {
+        let (home, repo, project) = sandbox("leases-empty-checkpoint-");
+        let (lease, tree) = leased_with_submodule(&home, &repo, &project);
+        checkpoint(&tree.join("mod"), "empty", "HEAD^{tree}");
+        assert_eq!(worktree_stays(&tree), None);
+        let (ok, message, _) = release(&lease.id, None).unwrap();
+        assert!(ok, "{message}");
+        assert_worktree_gone(&repo, &tree, &project);
+    }
+
+    #[test]
+    fn changed_orca_checkpoint_holds_even_alongside_an_empty_one() {
+        let (home, repo, project) = sandbox("leases-changed-checkpoint-");
+        let (_lease, tree) = leased_with_submodule(&home, &repo, &project);
+        let sub = tree.join("mod");
+        std::fs::write(sub.join("f.txt"), "unique work").unwrap();
+        git_here(&sub, &["add", "f.txt"]);
+        let (code, changed, err) = util::git(&sub, &["write-tree"]);
+        assert_eq!(code, 0, "{err}");
+        git_here(&sub, &["reset", "--hard", "HEAD"]);
+        checkpoint(&sub, "changed", changed.trim());
+        let protected = || {
+            assert!(worktree_stays(&tree)
+                .unwrap()
+                .contains("history that would be lost"))
+        };
+        protected();
+        checkpoint(&sub, "empty", "HEAD^{tree}");
+        protected();
+        // Both tips now match the pin. Only the reflog holds the changed tree.
+        checkpoint(&sub, "changed", "HEAD^{tree}");
+        protected();
     }
 
     #[test]

@@ -7,6 +7,7 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- An empty Orca checkpoint no longer blocks worktree release when its submodule files match the pinned commit. Changes in earlier snapshots still keep the worktree. <!-- cli fix empty-orca-checkpoint -->
 - An agent's declaration that names a command is read by the tripwires first. A command that needs no approval files no request, and one that reads as a red line or another scenario is not filed under the name it was declared as. What the human types is filed as written. <!-- cli fix approval-declared-command -->
 - `harness auth replay` reports `operation_chains`: which prompts asked again for the same operation, read by its pull request, branch, inputs or words, and what the earlier filing was when the later one opened. <!-- cli feature approval-operation-chains -->
 

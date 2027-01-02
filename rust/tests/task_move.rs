@@ -90,6 +90,12 @@ impl World {
         self.git("repo", &[&args[..], &["origin/main"]].concat());
     }
 
+    /// The worktree `name` is taken away, as `harness gc` does when its lease has run out.
+    fn take_away(&self, name: &str) {
+        let path = self.at(name).to_string_lossy().into_owned();
+        self.git("repo", &["worktree", "remove", &path]);
+    }
+
     /// Somebody else lands on the default branch: a test taken out and `files` files. The main checkout is
     /// brought up to date, as people do.
     fn others_land(&self, files: usize) {
@@ -141,8 +147,13 @@ impl World {
 
     /// A task made in the main checkout by the session `s1`, and in hand there.
     fn task(&self) -> String {
+        self.task_in("repo")
+    }
+
+    /// The same, made in `cwd`.
+    fn task_in(&self, cwd: &str) -> String {
         let title = ["task", "new", "Add retry", "--due", "2d", "--check"];
-        let said = self.ok("repo", &[&title[..], &["Retry works :: true"]].concat());
+        let said = self.ok(cwd, &[&title[..], &["Retry works :: true"]].concat());
         let mut words = said.split(['(', ')', ' ', '\n']);
         let id = words.find(|word| word.starts_with("T-demo"));
         id.unwrap_or_else(|| panic!("{said}")).to_string()
@@ -634,4 +645,239 @@ fn a_task_that_cannot_move_says_why_and_stays_as_it_was() {
     assert!(said.contains("It is queued, as it was."), "{said}");
     let shown = world.ok("feat", &["task", "show"]);
     assert!(shown.contains("Something else"), "{shown}");
+}
+
+/// The line that says a task moved along with whoever took it up.
+fn moved_here(said: &str) -> Option<&str> {
+    said.lines().find(|line| line.starts_with("Moved here: "))
+}
+
+/// The worktree a task was worked on in is taken away when its lease runs out. From then on the task could be
+/// neither checked nor closed, unless somebody put a link where the folder had been.
+#[test]
+fn a_task_whose_folder_is_gone_moves_to_the_checkout_it_is_taken_up_in() {
+    let world = World::new("gone", "true");
+    world.worktree("feat");
+    let task = world.task_in("feat");
+    let before = world.record(&task);
+    world.write("feat/retry.txt", "retry\n");
+    world.commit("feat", "Add retry");
+    world.ok("feat", &["verify"]);
+    world.git("", &["clone", "-q", "remote.git", "other"]);
+    world.write("other/theirs.txt", "theirs\n");
+    world.commit("other", "Theirs");
+    world.git("other", &["push", "-q", "origin", "main"]);
+    world.merge("feat");
+    world.git("repo", &["pull", "-q", "--ff-only"]);
+    world.take_away("feat");
+    let (from, to) = (world.at("feat"), world.at("repo"));
+    let (from, to) = (from.to_str().unwrap(), to.to_str().unwrap());
+
+    // Whoever looks is told what is wrong and what helps.
+    let way = format!("`harness task focus {task}`");
+    let summary = "A failed call is tried again";
+    for args in [
+        &["dod", "check", "-t", &task][..],
+        &["done", "-t", &task, "--summary", summary],
+    ] {
+        let said = world.refused("repo", args);
+        for part in [from, "is gone", &way] {
+            assert!(
+                said.contains(part),
+                "{args:?} does not say {part:?}: {said}"
+            );
+        }
+    }
+    assert_eq!(world.record(&task)["moves"], before["moves"]);
+
+    // Taken up by another session in the main checkout, it goes there, and says so in one line.
+    let (code, said) = world.harness("s2", "repo", &["task", "focus", &task]);
+    assert_eq!(code, 0, "{said}");
+    let line = moved_here(&said).unwrap_or_else(|| panic!("{said}"));
+    let start = text(&before["base"]);
+    assert!(line.contains(from) && line.contains(&start[..12]), "{line}");
+
+    // What it is measured from stays as it was.
+    let after = world.record(&task);
+    assert_eq!(text(&after["root"]), to);
+    assert_eq!(text(&after["branch"]), "main");
+    assert_eq!(after["base"], before["base"]);
+    for field in ["path", "place", "head", "tree"] {
+        let of = |record: &Value| record["baselines"][0][field].clone();
+        assert_eq!(of(&after), of(&before), "{field}");
+    }
+    let was = &after["moves"][0]["was"];
+    for field in ["root", "branch", "base", "baselines"] {
+        assert_eq!(was[field], before[field], "{field}");
+    }
+    let history = after["history"].as_array().unwrap();
+    let logged = |entry: &&Value| text(&entry["what"]).starts_with("moved: from ");
+    let logged = history
+        .iter()
+        .find(logged)
+        .map(|entry| text(&entry["what"]));
+    let logged = logged.unwrap_or_else(|| panic!("{history:?}"));
+    for part in [from, to, "where the task began", "its change is 1 file"] {
+        assert!(
+            logged.contains(part),
+            "the log does not say {part:?}: {logged}"
+        );
+    }
+
+    // Once more, there is nothing to move.
+    let said = world.ok("repo", &["task", "focus", &task]);
+    assert_eq!(moved_here(&said), None, "{said}");
+    assert_eq!(world.record(&task)["moves"], after["moves"]);
+
+    // Checked there, it closes.
+    let checked = world.verdicts("repo");
+    for item in ["committed", "pushed", "ownership", "verify", "D1"] {
+        assert_ne!(checked(item), "fail", "{item}");
+    }
+    world.ok("repo", &["checkpoint", "-m", "merged", "--next", "none"]);
+    let closed = world.ok("repo", &["done", "--summary", summary]);
+    assert!(closed.contains("DONE"), "{closed}");
+}
+
+/// Moving along is no way to be rid of what the task did: it still counts from where the task began.
+#[test]
+fn a_task_that_moved_along_still_answers_for_what_it_did() {
+    let world = World::new("gone-own", "true");
+    world.worktree("feat");
+    let task = world.task_in("feat");
+    world.write("feat/tests/test_app.py", "");
+    world.commit("feat", "Take the tests out");
+    world.git("", &["clone", "-q", "remote.git", "other"]);
+    world.merge("feat");
+    world.git("repo", &["pull", "-q", "--ff-only"]);
+    world.take_away("feat");
+    world.ok("repo", &["task", "focus", &task]);
+    let checked = world.verdicts("repo");
+    assert_eq!(checked("checks"), "fail", "its own doing");
+    assert_eq!(checked("untouched"), "none", "the work began elsewhere");
+}
+
+/// What a task is checked in changes only when it has to, and only within its own repository.
+#[test]
+fn a_task_stays_where_it_is_while_its_folder_is_there_and_in_another_repository() {
+    let world = World::new("gone-not", "true");
+    world.worktree("feat");
+    world.worktree("next");
+    let task = world.task_in("feat");
+    let place = |record: &Value| {
+        let fields = ["root", "branch", "base", "baselines", "moves"];
+        fields.map(|field| record[field].clone())
+    };
+    let before = place(&world.record(&task));
+    let stays = |cwd: &str| {
+        let said = world.ok(cwd, &["task", "focus", &task]);
+        assert_eq!(moved_here(&said), None, "in {cwd}: {said}");
+        assert_eq!(place(&world.record(&task)), before, "in {cwd}");
+    };
+    for cwd in ["feat", "next", "repo"] {
+        stays(cwd);
+    }
+
+    world.git("", &["clone", "-q", "remote.git", "clone"]);
+    world.git("", &["init", "-q", "-b", "main", "stranger"]);
+    world.write("stranger/a.txt", "a\n");
+    world.commit("stranger", "a");
+    fs::create_dir_all(world.at("plain")).unwrap();
+    world.take_away("feat");
+    for cwd in ["clone", "stranger", "plain"] {
+        stays(cwd);
+        // It says where the way out is, which is not here.
+        let said = world.refused(cwd, &["dod", "check", "-t", &task]);
+        for part in [
+            "is gone",
+            "another checkout of its repository",
+            "harness task focus",
+        ] {
+            assert!(said.contains(part), "in {cwd} no {part:?}: {said}");
+        }
+    }
+}
+
+/// The folder is gone and the work is on its branch. In a checkout that does not have that, the task would be
+/// checked and closed without its own work.
+#[test]
+fn a_task_does_not_move_to_a_checkout_that_lacks_its_work() {
+    let world = World::new("gone-lacks", "true");
+    world.worktree("feat");
+    let task = world.task_in("feat");
+    let before = world.record(&task);
+    world.write("feat/retry.txt", "retry\n");
+    world.commit("feat", "Add retry");
+    world.ok("feat", &["verify"]);
+    world.take_away("feat");
+
+    let stays = || {
+        let focus = world.ok("repo", &["task", "focus", &task]);
+        let check = world.refused("repo", &["dod", "check"]);
+        for said in [&focus, &check] {
+            for part in ["is gone", "Add retry", "harness task focus", "--why"] {
+                assert!(said.contains(part), "no {part:?}: {said}");
+            }
+        }
+        assert_eq!(moved_here(&focus), None, "{focus}");
+        assert_eq!(world.record(&task)["root"], before["root"]);
+    };
+    stays();
+    // Nor when the branch has another name by now: the checks of the task ran on that commit.
+    world.git("repo", &["branch", "-m", "feat", "fix-retry"]);
+    stays();
+
+    let again = world.at("again").to_string_lossy().into_owned();
+    world.git("repo", &["worktree", "add", "-q", &again, "fix-retry"]);
+    let said = world.ok("again", &["task", "focus", &task]);
+    assert!(moved_here(&said).is_some(), "{said}");
+    let after = world.record(&task);
+    assert_eq!(text(&after["root"]), again);
+    assert_eq!(text(&after["branch"]), "fix-retry");
+    assert_eq!(after["base"], before["base"]);
+    assert_eq!(after["moves"][0]["files"], 1);
+}
+
+/// A folder can be left behind without the checkout that was in it: a log, a build. What a check says there is
+/// not about the work.
+#[test]
+fn a_folder_that_is_no_checkout_any_more_is_gone_too() {
+    let world = World::new("gone-left", "true");
+    world.worktree("feat");
+    let task = world.task_in("feat");
+    world.take_away("feat");
+    world.write("feat/left.log", "log\n");
+    let said = world.refused("repo", &["dod", "check", "-t", &task]);
+    assert!(said.contains("is gone"), "{said}");
+    assert!(said.contains("harness task focus"), "{said}");
+    for wrong in ["cannot read git status", "Definition of Done"] {
+        assert!(!said.contains(wrong), "{said}");
+    }
+    let said = world.ok("repo", &["task", "focus", &task]);
+    assert!(moved_here(&said).is_some(), "{said}");
+    assert_ne!(world.verdicts("repo")("committed"), "fail");
+}
+
+/// Whoever gives a worktree back learns which open work was checked there, while they can still do something.
+#[test]
+fn giving_a_worktree_back_names_the_open_task_that_was_checked_in_it() {
+    let world = World::new("gone-lease", "true");
+    for (name, what) in [("feat", "open"), ("spare", "nobody's")] {
+        world.worktree(name);
+        let task = (what == "open").then(|| world.task_in(name));
+        let tree = world.at(name).to_string_lossy().into_owned();
+        let said = world.ok("repo", &["lease", "add", "worktree", &tree]);
+        let (lease, _) = said
+            .split_once(" holds ")
+            .unwrap_or_else(|| panic!("{said}"));
+        let said = world.ok("repo", &["lease", "release", lease]);
+        assert!(said.contains("worktree removed"), "{said}");
+        match task {
+            Some(task) => {
+                let way = format!("harness task focus {task}");
+                assert!(said.contains(&way), "{said}");
+            }
+            None => assert!(!said.contains("task"), "{said}"),
+        }
+    }
 }

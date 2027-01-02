@@ -4,7 +4,8 @@
 
 Run `harness gc --tasks --dry-run` for a local preview across this engineer's projects.
 A missing path can mean a moved checkout, a disconnected disk or lost access. Skip tasks
-you expect to resume. Check for outstanding dependencies before approving a group.
+you expect to resume: one whose worktree was removed [goes on in another checkout](concepts.md#task) of its repository.
+Check for outstanding dependencies before approving a group.
 Archiving preserves the original verdict, including missing acceptance. It removes the task
 from progress and scheduling and makes the original record read-only.
 

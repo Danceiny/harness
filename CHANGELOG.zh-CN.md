@@ -5,6 +5,8 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- **目录没了的任务又能检查和关闭了。** <!-- cli fix task-folder-gone -->
+  任务还没结束，它的工作树可能已被删掉或归还。此前这样的任务再也检查不了：`harness dod check` 和 `harness done` 以 `cannot tell what project … is` 结束，或者报 `cannot read git status`。现在它们会说明目录没了，以及哪条命令有用。在同一仓库的另一个检出里运行 `harness task focus <id>`，任务就跟着换过来，命令用一行说明，任务日志里也会记下。改动仍从任务开始的地方算起。目录还在、在另一个仓库里，或者这个检出缺它的一部分提交时，任务留在原处，缺的提交会被点名。harness 归还工作树时，会点名在那里检查的未结束任务（[怎么做](docs/concepts.zh-CN.md#任务)）。
 
 ## [0.2.29] - 2027-01-02
 - 为 LayerFS 冷启动挂载单独放宽超时，状态查询仍沿用短超时。 <!-- cli fix layerfs-mount-timeout -->

@@ -1467,6 +1467,7 @@ fn release_worktree(lease: &Lease, freed: &mut u64) -> (bool, String) {
     let unlocked = matches!(worktree_lock(path), Some(None));
     // Read before the removal, because afterwards there is nothing left to ask.
     let ignored = ignored_entries(path);
+    let stranded = crate::moves::stranded(path);
     *freed = util::dir_size(path);
     let root = if lease.root.is_empty() {
         PathBuf::from(&lease.reference)
@@ -1477,7 +1478,7 @@ fn release_worktree(lease: &Lease, freed: &mut u64) -> (bool, String) {
     let ok = code == 0;
     let message = if ok {
         format!(
-            "worktree removed ({}{}{})",
+            "worktree removed ({}{}{}){stranded}",
             if unlocked {
                 "a git lock that named no reason was released, "
             } else {

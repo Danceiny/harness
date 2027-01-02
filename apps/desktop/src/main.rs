@@ -154,7 +154,12 @@ fn check_merge(app: AppHandle, id: String, revision: String, number: u32) -> Opt
 }
 
 #[tauri::command(async)]
-fn enable_org_statistics(app: AppHandle, id: String, root: String) -> Result<(), Problem> {
+fn enable_org_statistics(
+    app: AppHandle,
+    id: String,
+    root: String,
+    scope: enrollment::Scope,
+) -> Result<(), Problem> {
     {
         let desk = app.state::<Desk>();
         let shown = desk.lock();
@@ -167,7 +172,7 @@ fn enable_org_statistics(app: AppHandle, id: String, root: String) -> Result<(),
         }
         enrollment::checkout(&shown.board, &id, &root)?;
     }
-    enrollment::open(&binary()?, &root)
+    enrollment::open(&binary()?, &root, scope)
 }
 
 #[tauri::command(async)]

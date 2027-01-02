@@ -52,7 +52,7 @@ reversible route), 4 denied. A red line first needs `harness auth plan <id> --im
 then ask. Check policy: auto_after=0 disables counting.
 Never run `harness auth approve` or edit policy; once approved, re-run that exact command.
 
-For all team statistics, the human runs `harness telemetry enable --all` in their project terminal.
+Human terminal only: `harness telemetry enable --all` (team) or `harness telemetry project` (one checkout).
 
 ## The human's messages
 

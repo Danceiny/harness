@@ -726,12 +726,7 @@ function statistics(data) {
   const selectProject = !panel && el('select', {'aria-label':tr('项目目录','Project folder')},
     projects.size > 1 && el('option', {value:'',disabled:true,selected:true},tr('选择项目','Choose project')),
     [...projects].map(([root]) => el('option', {value:root},root)))
-  return el('details', {'data-key':'org-sharing',class:'org-sharing'},
-    el('summary', {}, tr('组织统计设置','Organization statistics')),
-    el('p', {}, tr('向所选项目所属组织共享全部允许类别的汇总统计。首次加入请在终端核对接收地址。',
-      'Share all permitted aggregate categories with the selected project’s organization. Review the recipient in the terminal on first use.')),
-    selectProject,
-    button('org-enable',tr('开启全部组织统计','Share all with organization'),async event => {
+  const share = (scope, label) => button('share-'+scope,label,async event => {
       const control = event.currentTarget
       const root = selectProject && selectProject.value
       if (!panel && !projects.has(root)) {
@@ -740,11 +735,21 @@ function statistics(data) {
       }
       control.disabled = true
       try {
-        await tauri.core.invoke('enable_org_statistics', panel ? {} : {id:projects.get(root),root})
+        await tauri.core.invoke('enable_org_statistics', panel ? {scope} : {id:projects.get(root),root,scope})
         say(tr('请在终端查看实际生效范围。','Check the terminal for the effective selection.'))
       } catch (error) { say(wrong(error), 'error') }
       finally { control.disabled = false }
-    }))
+    })
+  return el('details', {'data-key':'org-sharing',class:'org-sharing'},
+    el('summary', {}, tr('统计共享设置','Share statistics')),
+    selectProject,
+    el('p', {}, tr('组织项目共享全部允许类别的汇总统计。首次加入请在终端核对接收地址。',
+      'Share all permitted aggregate categories. Check the recipient in the terminal on first use.')),
+    share('organization',tr('开启全部组织统计','Share all with organization')),
+    el('p', {}, tr('个人项目仅共享当前仓库的汇总统计。请在终端确认接收方。',
+      'Personal project? Share only this checkout’s aggregates. Confirm the recipient in the terminal.')),
+    share('community',tr('分享给 Harness 社区','Share with Harness community')),
+    share('project',tr('选择已连接的团队','Choose a connected team')))
 }
 
 function sidebar(data) {

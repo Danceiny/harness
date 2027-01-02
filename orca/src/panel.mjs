@@ -68,11 +68,14 @@ export function registerPanel(orca, make = client) {
     // This operation is bound to the current, token-authenticated frame.
     // Only the CLI may resolve a receiver or apply a human choice.
     if (!more && command === 'enable_org_statistics') {
-      if (!args || typeof args !== 'object' || Array.isArray(args) || Object.keys(args).length)
-        return error('Organization setup takes no input.')
+      if (!args || typeof args !== 'object' || Array.isArray(args) || Object.keys(args).length !== 1)
+        return error('Choose a statistics scope.')
+      const operation = args.scope === 'organization' ? 'enable --all' :
+        args.scope === 'community' ? 'project --to community' : args.scope === 'project' ? 'project' : null
+      if (!operation) return error('Unknown statistics scope.')
       const terminal = await orca.host.call('terminal.create', {
-        workspaceId, title:'Harness · Organization statistics',
-        command:'sh -ec \'export PATH="$HOME/.local/share/harness/orca/bin:$HOME/.local/bin:$HOME/.local/share/harness/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"; harness telemetry enable --all\''
+        workspaceId, title:'Harness · Statistics',
+        command:'sh -ec \'export PATH="$HOME/.local/share/harness/orca/bin:$HOME/.local/bin:$HOME/.local/share/harness/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"; harness telemetry ' + operation + '\''
       })
       if (orca.host.has('terminal.focus') && await here(workspaceId,ctx)) {
         try { await orca.host.call('terminal.focus', {terminalId:terminal.terminalId}) }

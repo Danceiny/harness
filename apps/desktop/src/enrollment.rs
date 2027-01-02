@@ -23,28 +23,44 @@ fn safe(path: &Path) -> bool {
             .is_some_and(|s| !s.chars().any(char::is_control))
 }
 
-pub fn open(binary: &Path, root: &str) -> Result<(), Problem> {
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Scope {
+    Organization,
+    Community,
+    Project,
+}
+
+impl Scope {
+    fn args(self) -> &'static [&'static str] {
+        match self {
+            Self::Organization => &["telemetry", "enable", "--all"],
+            Self::Community => &["telemetry", "project", "--to", "community"],
+            Self::Project => &["telemetry", "project"],
+        }
+    }
+}
+
+pub fn open(binary: &Path, root: &str, scope: Scope) -> Result<(), Problem> {
+    let args = scope.args();
     if !safe(binary) || !safe(Path::new(root)) || !Path::new(root).is_dir() {
         return Err(harness::failed(
             "Check your project folder and CLI installation.",
         ));
     }
-    let failed = || {
-        harness::failed(
-            "Could not open a terminal. Run harness telemetry enable --all in this project.",
-        )
-    };
+    let failed =
+        || harness::failed("Could not open a terminal. Check your terminal permissions and retry.");
     #[cfg(target_os = "macos")]
     {
         // Pass paths as argv. Quote both inside Terminal and never send
         // keystrokes to an existing tab (which may be running another job).
         let result = Command::new("/usr/bin/osascript").args(["-e", r#"on run argv
-set cmd to "cd " & quoted form of (item 1 of argv) & " && " & quoted form of (item 2 of argv) & " telemetry enable --all"
+set cmd to "cd " & quoted form of (item 1 of argv) & " && " & quoted form of (item 2 of argv) & " " & (item 3 of argv)
 tell application "Terminal"
     do script cmd
     activate
 end tell
-end run"#, "--", root]).arg(binary).output().map_err(|_|failed())?;
+end run"#, "--", root]).arg(binary).arg(args.join(" ")).output().map_err(|_|failed())?;
         if !result.status.success() {
             return Err(failed());
         }
@@ -53,7 +69,7 @@ end run"#, "--", root]).arg(binary).output().map_err(|_|failed())?;
     let child = Command::new("wt.exe")
         .args(["new-tab", "-d", root])
         .arg(binary)
-        .args(["telemetry", "enable", "--all"])
+        .args(args)
         .spawn();
     #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     let child = Command::new("x-terminal-emulator")
@@ -62,10 +78,11 @@ end run"#, "--", root]).arg(binary).output().map_err(|_|failed())?;
         .args([
             "/bin/sh",
             "-c",
-            r#""$1" telemetry enable --all; printf '\nPress Enter to close'; read -r _"#,
+            r#""$@"; printf '\nPress Enter to close'; read -r _"#,
             "harness",
         ])
         .arg(binary)
+        .args(args)
         .spawn();
     #[cfg(not(target_os = "macos"))]
     {
@@ -88,4 +105,18 @@ fn matches_only_the_displayed_open_checkout() {
     assert!(checkout(&board, "b", "/closed").is_err());
     assert!(!safe(Path::new("relative")));
     assert!(!safe(Path::new("/a\ncmd")));
+}
+
+#[test]
+fn enrollment_arguments_are_fixed() {
+    assert_eq!(
+        Scope::Community.args().join(" "),
+        "telemetry project --to community"
+    );
+    assert_eq!(
+        Scope::Organization.args().join(" "),
+        "telemetry enable --all"
+    );
+    assert_eq!(Scope::Project.args().join(" "), "telemetry project");
+    assert!(serde_json::from_str::<Scope>(r#""project; echo injected""#).is_err());
 }

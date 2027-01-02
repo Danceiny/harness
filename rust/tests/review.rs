@@ -311,6 +311,16 @@ fn a_task_ends_with_how_to_sign_and_its_own_session_still_cannot() {
 
     world.git(&["checkout", "-q", "-b", "keep"]);
     world.write("db/migrate/1_refund.sql", "create table refund;\n");
+    let check = ["prove", "--", "test", "-f", "retry-marker"];
+    let (failed, code) = world.told("worker", &check);
+    assert_ne!(code, Some(0));
+    let first = failed
+        .split_whitespace()
+        .find(|w| w.contains("E-"))
+        .unwrap()
+        .trim_matches(|c: char| !c.is_alphanumeric());
+    world.write("retry-marker", "ok");
+    world.run("worker", &check);
     world.run("worker", &["prove", "--", "true"]);
     let page = world.run("reviewer", &["review", "-t", &task]);
     assert!(
@@ -322,6 +332,7 @@ fn a_task_ends_with_how_to_sign_and_its_own_session_still_cannot() {
         "changes the structure of data",
         "Runs harness recorded",
         "passed: `true`",
+        &format!("passed: `test -f retry-marker` (1 earlier failed, latest failure {first})"),
         "Still open on the task\n- acceptance",
         "\n\nSigning: ",
         "harness dod add \"<finding>\" -t ",
@@ -392,4 +403,30 @@ fn a_task_ends_with_how_to_sign_and_its_own_session_still_cannot() {
             && page.contains(&format!("`harness review -t {another}` has its record")),
         "{page}"
     );
+}
+
+#[test]
+fn normal_branch_review_includes_receipts_without_arguments_or_manual_tracking() {
+    let world = World::new("auto-evidence");
+    world.write("file.txt", "before");
+    world.commit("Begin");
+    world.run("worker", &["init", "--verify", "true", "--id", "demo"]);
+    world.commit("Adopt harness");
+    world.git(&["checkout", "-q", "-b", "feature"]);
+    world.run("worker", &["task", "new", "Edit file"]);
+    world.write("file.txt", "after");
+    world.commit("Edit file");
+    let out = world.run("worker", &["prove", "--", "echo", "private-argument"]);
+    let id = &out[out.find("E-").unwrap()..][..17];
+    let page = world.run("worker", &["review"]);
+    assert!(
+        page.contains(id) && !page.contains("private-argument"),
+        "{page}"
+    );
+    world.run("worker", &["telemetry", "local"]);
+    world.run("worker", &["review"]);
+    let counters = world.run("worker", &["telemetry", "preview"]);
+    let counts: serde_json::Value = serde_json::from_str(&counters).unwrap();
+    assert_eq!(counts["local"]["delivery/reviews"], 1, "{counters}");
+    assert!(!counters.contains(id) && !counters.contains("private-argument"));
 }

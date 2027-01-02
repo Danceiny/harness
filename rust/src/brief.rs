@@ -157,7 +157,8 @@ fn reason_line(task: &Task) -> Option<String> {
 /// A receipt is historical, never a verdict on the current tree. Do not print command arguments
 /// or logs in a new terminal. Both can contain credentials.
 fn last_check(project: &Project, task: &Task) -> String {
-    let Some(row) = evidence::entries(project, 1, &task.id).pop() else {
+    let rows = evidence::entries(project, 0, &task.id);
+    let Some(row) = rows.last() else {
         return "No check recorded for this task.".into();
     };
     let Some(id) = row["id"]
@@ -187,7 +188,22 @@ fn last_check(project: &Project, task: &Task) -> String {
     } else {
         format!(" · {}", util::one_line(&run.label, 80))
     };
-    format!("{verdict}{label} ({id}) · {}", run.started)
+    let mut line = format!("{verdict}{label} ({id}) · {}", run.started);
+    // A successful unrelated check must not hide the last failure of a different command.
+    // Keep the handoff short and never echo a command or claim that an old failure still applies.
+    if run.exit_code == 0 {
+        let (snapshot, _) = crate::delivery_review::history::summarize(rows.iter());
+        if let Some(failed) = snapshot.last_failure {
+            if evidence::load_intact(project, &failed)
+                .is_ok_and(|e| e.id == failed && e.task == task.id && e.exit_code != 0)
+            {
+                line.push_str(&format!(
+                    " · Another check last failed: {failed} (harness evidence show {failed})"
+                ));
+            }
+        }
+    }
+    line
 }
 
 /// The template's first log entry is just the creation date. Read the newest dated note, even

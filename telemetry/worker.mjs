@@ -34,7 +34,8 @@ function priorMonth(day, n = 1) {
 
 // Keep fine-grained actions and outcome summaries out of breakdowns
 // and public releases, even where the public sample threshold is met.
-const privateFeature = (f) => f.startsWith('op_') || f.startsWith('ui_') || f === 'mission' || f === 'quality';
+const privateFeature = (f) => f.startsWith('op_') || f.startsWith('ui_') || f === 'mission' || f === 'quality' || f === 'delivery';
+const deliverySignals = new Set(['closures', 'with_checks', 'checks', 'failed_checks', 'recovered_commands', 'reviews']);
 const fields = ['schema', 'batch', 'rate', 'detail_rate', 'rows'];
 export function groups(data) {
     if (
@@ -56,6 +57,7 @@ export function groups(data) {
         if (
             !registry.features.includes(feature) ||
             !registry.metrics.includes(metric) ||
+            (deliverySignals.has(metric) && (feature !== 'delivery' || data.schema !== 2)) ||
             !categories.get(dimension)?.includes(value) ||
             !integer(count, 1, 1000000)
         )

@@ -15,6 +15,12 @@ All notable changes to this project are recorded here. The format follows
   where the task began. The task stays where it was while its folder is there, in another repository, and in a checkout
   that lacks some of its commits, which are then named. When harness gives a worktree back, it names the open tasks
   that were checked there ([how](docs/concepts.md#task)).
+- **Surface missed failures on resume and include task checks in branch reviews.** <!-- cli feature delivery-defaults -->
+  Closure and period reports summarize checks and retries automatically. Authorized collectors receive aggregate counts for the private dashboard.
+- **Prepare a delivery review with earlier failures and track recipient outcomes.** <!-- cli feature delivery-review -->
+  Record human work, waiting, versioned capability receipts and rollback separately. Ordinary task reviews retain prior failures after a rerun passes.
+- **Measure effort per qualified delivery across repositories.** <!-- cli feature delivery-cost -->
+  `harness record --deliveries FILE --json` reads an explicit local cohort, counts failed attempts, keeps missing costs unknown and checks follow-up evidence before comparing matched runs.
 - Show a native placeholder before WebKit paints and keep a loading view until tasks arrive. <!-- desktop fix desktop-startup-first-paint -->
 - Inspect or copy startup timings from the Mac menu bar, even if the workbench is unavailable. <!-- desktop feature desktop-startup-diagnostics -->
 - After a WebKit content process crash, the window reloads automatically. Repeated crashes stop at a manual retry. <!-- desktop fix desktop-renderer-recovery -->

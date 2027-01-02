@@ -241,3 +241,19 @@ test('UI events stay in operations and outcome bands use observed denominators',
     assert.match(ops, /界面 · desktop_section/);
     assert.doesNotMatch(ops, /plugin_open/);
 });
+
+test('daily delivery evidence is separate from commands, signoff and human effort', () => {
+    const sample = row('delivery', {
+        closures: 24, with_checks: 18, checks: 48, failed_checks: 6, recovered_commands: 5, reviews: 31,
+    });
+    const html = render([sample], today);
+    assert.match(html, /自动整理复核材料/);
+    assert.ok(html.includes('带检查记录的关单占比</span><strong>75.0%'));
+    assert.ok(html.includes('检查非零退出占比</span><strong>12.5%'));
+    assert.ok(html.includes('重试后通过的命令</span><strong>5<'));
+    assert.ok(html.includes('日常复核展示次数</span><strong>31<'));
+    assert.ok(html.includes('命令样本</span><strong>0<'));
+    assert.ok(render([row('delivery', { closures: 9 })], today).includes('带检查记录的关单占比</span><strong>0.0%'));
+    assert.ok(render([row('delivery', { reviews: 4 })], today).includes('日常复核展示次数</span><strong>—<'));
+    assert.doesNotMatch(render([row('delivery', { attempts: 21 })], today), /自动整理复核材料/);
+});

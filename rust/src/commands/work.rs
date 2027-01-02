@@ -3682,7 +3682,7 @@ pub fn cmd_done(args: &Args) -> Result<i32> {
         say(&item.line());
     }
     // The closure line: facts only, written right after the close, into the engineer home journal.
-    crate::record::log_closure(&Project::new(&root), &task, &results, &session);
+    let closure = crate::record::log_closure(&Project::new(&root), &task, &results, &session);
     let _ = crate::task_recall::index_closed_task(Some(&project), &task, &notes);
     // The commit the checks ran on: the same one the task record and the handoff name.
     let head = task
@@ -3713,6 +3713,11 @@ pub fn cmd_done(args: &Args) -> Result<i32> {
     }
     if !proof.is_empty() {
         say(&format!("  evidence: {}", proof.join(", ")));
+    }
+    if let Some(id) = closure["delivery_review"]["last_failure"].as_str() {
+        say(&format!(
+            "  Another recorded check last failed. Inspect its scope with `harness evidence show {id}`."
+        ));
     }
     for result in &results {
         if result.status == "waived" {

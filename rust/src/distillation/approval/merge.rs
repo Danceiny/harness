@@ -3,7 +3,7 @@
 //! an explicit administrator override predicts no. A contrary prior answer to
 //! that kind of merge in this project and repository suspends the hypothesis.
 //! History-only forecasts stay visible, including their cold-start abstentions.
-use super::{family, field, Case, Score};
+use super::{family, field, Case, Causes, History, Score};
 use crate::{auth, github_sync, util};
 use serde_json::{json, Value};
 
@@ -15,12 +15,13 @@ enum Kind {
 
 fn classify(row: &Value) -> Option<Kind> {
     let command = field(row, "command");
+    let origin = field(row, "origin");
     if row["scenario"] != "shared-change"
-        || row["level"] != "scenario"
-        || !matches!(field(row, "origin"), "declared" | "tripwire")
-        || matches!(field(row, "project"), "" | "-")
-        || field(row, "checkout").is_empty()
-        || field(row, "task").trim().is_empty()
+        || row["level"] != auth::ORDINARY
+        || !matches!(origin, "declared" | "tripwire")
+        || matches!(field(row, "project").trim(), "" | auth::NO_PROJECT)
+        || matches!(field(row, "task").trim(), "" | "-")
+        || field(row, "checkout").trim().is_empty()
         || row.get("freeze").is_some()
         || row.get("assistance").is_some()
         || !auth::remote_of(row).is_empty()
@@ -46,7 +47,7 @@ fn classify(row: &Value) -> Option<Kind> {
     let target = family(scope);
     let fingerprint = auth::fingerprint(command);
     if row["fingerprint"] != fingerprint
-        || match field(row, "origin") {
+        || match origin {
             "declared" => scope != format!("{target}#{}", &fingerprint[..10]),
             _ => scope != target || row["rule"] != "shared-change.pull-request-merge",
         }
@@ -59,22 +60,61 @@ fn classify(row: &Value) -> Option<Kind> {
     head.map(|_| kind)
 }
 
+// Score only the decisions that the baseline left open. Count lost
+// correct answers separately so a net gain cannot hide a regression.
+#[derive(Default, serde::Serialize)]
+struct Audit {
+    on_baseline_abstentions: Score,
+    lost_correct: usize,
+    #[serde(flatten)]
+    causes: Causes,
+    challenged: usize,
+}
+
+impl Audit {
+    fn observe(
+        &mut self,
+        c: &Case<'_>,
+        history: &History,
+        matched: bool,
+        prediction: Option<bool>,
+    ) {
+        match history.predict() {
+            None => self.on_baseline_abstentions.observe(prediction, c.yes),
+            Some(p) => self.lost_correct += usize::from(p == c.yes && prediction != Some(p)),
+        }
+        if prediction.is_some() {
+            return;
+        }
+        if matched {
+            self.challenged += 1;
+        } else {
+            self.causes.observe(c.row, history);
+        }
+    }
+}
+
 pub(super) struct Pilot {
     kinds: Vec<Option<Kind>>,
     rolling: Score,
     holdout: Score,
     matched: usize,
-    challenged: usize,
+    rolling_audit: Audit,
+    holdout_audit: Audit,
 }
 
 impl Pilot {
     pub(super) fn new(data: &[Case<'_>]) -> Self {
         Self {
-            kinds: data.iter().map(|c| classify(c.row)).collect(),
+            kinds: data
+                .iter()
+                .map(|c| super::at_opening(c.row).as_deref().and_then(classify))
+                .collect(),
             rolling: Score::default(),
             holdout: Score::default(),
             matched: 0,
-            challenged: 0,
+            rolling_audit: Audit::default(),
+            holdout_audit: Audit::default(),
         }
     }
 
@@ -118,15 +158,19 @@ impl Pilot {
         data: &[Case<'_>],
         i: usize,
         at: util::Moment,
-        baseline: Option<bool>,
+        history: &History,
         holdout: bool,
     ) -> Option<bool> {
-        let prediction = self.predict(data, i, at, baseline);
+        let prediction = self.predict(data, i, at, history.predict());
+        let matched = self.kinds[i].is_some();
         if holdout {
             self.holdout.observe(prediction, data[i].yes);
+            self.holdout_audit
+                .observe(&data[i], history, matched, prediction);
         } else {
-            self.matched += usize::from(self.kinds[i].is_some());
-            self.challenged += usize::from(self.kinds[i].is_some() && prediction.is_none());
+            self.matched += usize::from(matched);
+            self.rolling_audit
+                .observe(&data[i], history, matched, prediction);
             self.rolling.observe(prediction, data[i].yes);
         }
         prediction
@@ -134,7 +178,8 @@ impl Pilot {
 
     pub(super) fn report(&self, labels: usize, tested: usize, both_classes: bool) -> Value {
         json!({
-            "version":1, "matched":self.matched, "challenged":self.challenged,
+            "version":1, "matched":self.matched, "challenged":self.rolling_audit.challenged,
+            "rolling_audit":self.rolling_audit,"holdout_audit":self.holdout_audit,
             "rolling":self.rolling, "holdout": self.holdout,
             "target_met":both_classes && self.holdout.correct==tested && self.rolling.correct==labels,
         })

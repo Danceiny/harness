@@ -4704,6 +4704,22 @@ fn file_with(
                                 if !tool_use_id.is_empty() {
                                     stored["tool_use_id"] = Value::String(tool_use_id.clone());
                                 }
+                                // Only the current review controls authorization. Preserve the
+                                // original inputs for offline merge replay on the first change.
+                                if scenario == SHARED_CHANGE
+                                    && stored.get("opening_review").is_none()
+                                    && (stored["level"] != level
+                                        || (origin == "native" && stored["origin"] != "native")
+                                        || (freeze.is_some() && stored.get("freeze").is_none())
+                                        || (checkout.is_some()
+                                            && text_field(stored, "checkout").is_empty()))
+                                {
+                                    stored["opening_review"] = json!({
+                                        "origin":stored["origin"],"level":stored["level"],
+                                        "frozen":stored.get("freeze").is_some(),
+                                        "has_checkout":!text_field(stored,"checkout").trim().is_empty()
+                                    });
+                                }
                                 stored["level"] = Value::String(level.into());
                                 stored["state"] = Value::String(waits.into());
                                 if let Some(window) = &freeze {

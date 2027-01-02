@@ -483,6 +483,35 @@ fn approval_replay_compares_bounded_and_override_merges_without_acting() {
     let pilot = &report["merge_hypothesis"];
     assert_eq!(pilot["rolling"]["correct"], 10);
     assert_eq!(pilot["holdout"]["correct"], 2);
+    let recovered = &pilot["rolling_audit"]["on_baseline_abstentions"];
+    assert_eq!(recovered["correct"], report["adaptive"]["abstained"]);
+    assert_eq!(recovered["false_positive"], 0);
+    assert_eq!(pilot["rolling_audit"]["lost_correct"], 0);
+    // The later retry can change current review but cannot rewrite the
+    // features the experiment could have seen at first filing.
+    let mut retried = ledger.clone();
+    let row = &mut retried["requests"]["R-20270101-000000"];
+    row["opening_review"] =
+        json!({"origin":"tripwire","level":"scenario","has_checkout":true,"frozen":false});
+    row["origin"] = json!("native");
+    row["level"] = json!("red");
+    row["freeze"] = json!({});
+    assert_eq!(score(&retried)["merge_hypothesis"], *pilot);
+    // An eligible retry cannot promote a previously excluded filing.
+    for key in ["frozen", "has_checkout", "origin", "level"] {
+        let mut opened = ledger.clone();
+        let saved = &mut opened["requests"]["R-20270101-000000"]["opening_review"];
+        *saved = json!({"origin":"tripwire","level":"scenario","has_checkout":true,"frozen":false});
+        saved[key] = match key {
+            "frozen" => json!(true),
+            "has_checkout" => json!(false),
+            "origin" => json!("native"),
+            _ => json!("red"),
+        };
+        let result = score(&opened);
+        assert_eq!(result["merge_hypothesis"]["rolling_audit"]["unseen"], 1);
+        assert_eq!(result["merge_hypothesis"]["target_met"], false);
+    }
     assert_eq!(pilot["target_met"], true);
     assert_eq!(report["target_met"], false);
     let audit = &report["decision_validation"];
@@ -497,6 +526,31 @@ fn approval_replay_compares_bounded_and_override_merges_without_acting() {
     assert_eq!(independent["adaptive"], report["adaptive"]);
     assert_eq!(independent["target_met"], false);
     assert!(report["interruptions_saved"].is_null());
+    // The candidate can discard a correct baseline. The first admin
+    // override here was approved and suspends the next rolling guess.
+    let mut contrary = ledger.clone();
+    for i in 0..10 {
+        let row = &mut contrary["requests"][format!("R-20270101-{i:06x}")];
+        let extra = if i < 8 { "" } else { "--admin " };
+        let cmd = format!(
+            "gh pr merge {} -R acme/shop --merge {extra}--match-head-commit {:040x}",
+            i + 1,
+            i + 11
+        );
+        row["command"] = json!(cmd);
+        row["fingerprint"] = json!(harness::auth::fingerprint(&cmd));
+        row["state"] = json!("used");
+    }
+    let regression = score(&contrary);
+    let pilot = &regression["merge_hypothesis"];
+    assert_eq!(pilot["rolling_audit"]["lost_correct"], 2);
+    assert_eq!(pilot["holdout_audit"]["lost_correct"], 2);
+    assert_eq!(pilot["rolling_audit"]["challenged"], 1);
+    assert_eq!(pilot["holdout_audit"]["challenged"], 0);
+    assert_eq!(
+        pilot["rolling_audit"]["on_baseline_abstentions"]["correct"],
+        1
+    );
     // A change of wrapper or head cannot make a training PR independent.
     // The history-only fallback can still get the wrapped answer right.
     for wrapped in [1, 8] {
@@ -522,6 +576,14 @@ fn approval_replay_compares_bounded_and_override_merges_without_acting() {
         assert_eq!(audit["independence"]["overlap_rows"], 1);
         assert_eq!(audit["target_met"], false);
         let id = format!("R-20270101-{wrapped:06x}");
+        let mut retried = paired.clone();
+        let retry = &mut retried["requests"][&id];
+        retry["opening_review"] =
+            json!({"origin":"tripwire","level":"scenario","has_checkout":true,"frozen":false});
+        retry["level"] = json!("red");
+        retry["origin"] = json!("native");
+        retry["freeze"] = json!({});
+        assert_eq!(score(&retried)["decision_validation"], *audit);
         paired["requests"][id]["fingerprint"] = json!("unverified");
         let uncertain = score(&paired);
         let audit = &uncertain["decision_validation"];
@@ -536,6 +598,10 @@ fn approval_replay_compares_bounded_and_override_merges_without_acting() {
     let pilot = &changed["merge_hypothesis"];
     assert_eq!(pilot["rolling"]["false_positive"], 1);
     assert_eq!(pilot["holdout"]["false_positive"], 1);
+    assert_eq!(
+        pilot["holdout_audit"]["on_baseline_abstentions"]["false_positive"],
+        1
+    );
     assert_eq!(pilot["target_met"], false);
     // The last forecast must change in rolling evaluation, but the frozen
     // split cannot learn of a refusal inside that same split.
@@ -546,6 +612,8 @@ fn approval_replay_compares_bounded_and_override_merges_without_acting() {
     let challenged = score(&ledger);
     let pilot = &challenged["merge_hypothesis"];
     assert_eq!(pilot["challenged"], 1);
+    assert_eq!(pilot["rolling_audit"]["challenged"], 1);
+    assert_eq!(pilot["holdout_audit"]["challenged"], 0);
     assert_eq!(pilot["rolling"]["abstained"], 1);
     assert_eq!(pilot["holdout"]["false_positive"], 2);
     assert_eq!(pilot["target_met"], false);

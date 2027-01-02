@@ -919,14 +919,26 @@ Three counts explain why an action can stop without a human refusal.
   about whether the work happened. A single decision may cover multiple requests.
 
 `abstention_causes` separates missing context, unseen scenarios, sparse evidence and conflicting answers.
+Requests without a project (including the placeholder `-`) stay in the denominator. They cannot supply
+precedent for each other. Empty scenarios and scopes cannot supply precedent either.
 The offline `merge_hypothesis` asks what would happen if a single, task-bound ordinary PR merge with an
 explicit matching repository, command fingerprint and full head pin predicted approval, and an explicit
 administrator override predicted refusal. A contrary example for that kind of merge in the same project
 and repository suspends the guess. Other requests keep the adaptive prediction. The comparison keeps
 the same denominator, time split and requirement for both outcomes in the frozen test. Its scores are
-exploratory. Retained fields may have changed on retry, and a test designed after seeing historical
-cases needs fresh validation. Its `target_met` applies only to the experiment. It cannot affect a live
+exploratory. On a retry that changes the review, the ledger preserves the prior route, level, freeze
+and checkout presence for this comparison. A retry cannot change the first snapshot. The current
+review still governs execution. Older records may already have changed before capture. Its
+`target_met` applies only to the experiment. It cannot affect a live
 request, the main score or permission.
+
+Read `merge_hypothesis.rolling_audit` and `merge_hypothesis.holdout_audit` for the candidate's
+own abstentions. A suspended guess counts under `challenged` alone. The other four reasons
+follow the history model. `on_baseline_abstentions` scores only the questions the history model
+left open, including wrong predictions of approval. `lost_correct` counts previously correct
+answers the candidate missed or left open. The top-level `target_met` measures the history-only
+baseline, whose first question always lacks precedent. For the candidate's full test, read
+`decision_validation.target_met`.
 
 `decision_validation` also checks whether the frozen predictions stand up on separate tasks.
 It groups records by project and task, linking all copies of a shared contract and matching

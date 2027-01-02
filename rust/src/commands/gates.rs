@@ -6686,6 +6686,43 @@ mod command_tests {
     }
 
     #[test]
+    fn approval_replay_preserves_the_original_review_across_a_native_retry() {
+        let sandbox = Sandbox::new("opening-review-");
+        let project = sandbox.project();
+        let file = |origin| {
+            auth::file_request(
+                Some(&project),
+                "shared-change",
+                "pull-request-merge:acme/shop",
+                "merge",
+                PINNED_MERGE,
+                "shared-change.pull-request-merge",
+                origin,
+                "T-one",
+                "session",
+                "",
+                "",
+                "",
+            )
+            .unwrap()
+            .0
+        };
+        let initial = file("tripwire");
+        assert!(initial.get("opening_review").is_none());
+        let retry = file("native");
+        assert_eq!(retry["id"], initial["id"]);
+        assert_eq!(retry["origin"], "native");
+        assert_eq!(
+            retry["opening_review"],
+            json!({"origin":"tripwire","level":"scenario","has_checkout":true,"frozen":false})
+        );
+        let last = file("native");
+        assert_eq!(last["opening_review"], retry["opening_review"]);
+        assert_eq!(last["state"], auth::PENDING);
+        assert_eq!(auth::pending(Some(&project)).unwrap().len(), 1);
+    }
+
+    #[test]
     fn approval_preflight_prepares_one_question_spent_only_by_the_real_gate() {
         check_pinned_approval(PINNED_MERGE, 0);
         check_pinned_approval(PINNED_MERGE, 1);

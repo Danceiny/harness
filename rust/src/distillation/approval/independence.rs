@@ -77,7 +77,8 @@ pub(super) fn report(data: &[Case<'_>], cutoff: Option<Moment>, frozen: &[Option
     let mut parent: Vec<_> = (0..data.len()).collect();
     for (i, c) in data.iter().enumerate() {
         let same_tasks = tasks(c).flatten().filter_map(|key| by_task.insert(key, i));
-        let same_pr = if let Some(key) = pull_request(c.row) {
+        let same_pr = if let Some(key) = super::at_opening(c.row).as_deref().and_then(pull_request)
+        {
             prs.insert(key, i)
         } else {
             if let Some(scope) = &scopes[i] {

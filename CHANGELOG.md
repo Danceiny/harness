@@ -58,6 +58,10 @@ All notable changes to this project are recorded here. The format follows
   the hint. With an explicit repository, a pinned declaration can prepare one single-use
   question even when counting is on. Identical retries respect a fresh explicit refusal.
   Terminal reminders have a separate timer so the first available form can still appear.
+- **Explain which approval predictions changed.** <!-- cli fix approval-replay-provenance -->
+  Compare the merge candidate with previous abstentions and count lost correct predictions.
+  Unrelated requests without a project no longer teach each other. Review changes on retry
+  preserve earlier inputs for the offline comparison.
 - **Separate policy stops, timeouts and expired approvals in replay.** <!-- cli fix approval-wait-recovery -->
   The end of a task's wait budget leaves the request open. Concurrent retries share one form
   suggestion for five seconds when the initial wait ends.

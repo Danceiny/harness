@@ -138,6 +138,32 @@ impl History {
         None
     }
 }
+fn missing_context(project: &str, scenario: &str, scope: &str) -> bool {
+    matches!(project.trim(), "" | auth::NO_PROJECT)
+        || scenario.trim().is_empty()
+        || scope.trim().is_empty()
+}
+
+// A retry can change the live review. Only replay can read this projection.
+// Copy just the changed records and never infer a checkout identifier.
+fn at_opening(row: &Value) -> Option<std::borrow::Cow<'_, Value>> {
+    let Some(review) = row.get("opening_review") else {
+        return Some(std::borrow::Cow::Borrowed(row));
+    };
+    let mut first = row.clone();
+    first["origin"] = json!(review["origin"].as_str()?);
+    first["level"] = json!(review["level"].as_str()?);
+    if !review["has_checkout"].as_bool()? {
+        first.as_object_mut()?.remove("checkout");
+    }
+    if review["frozen"].as_bool()? {
+        first["freeze"] = json!(true);
+    } else {
+        first.as_object_mut()?.remove("freeze");
+    }
+    Some(std::borrow::Cow::Owned(first))
+}
+
 fn history(
     cases: &[Case<'_>],
     at: util::Moment,
@@ -146,11 +172,14 @@ fn history(
     scope: &str,
 ) -> History {
     let mut h = History::default();
-    if project.is_empty() || scenario.is_empty() || scope.is_empty() {
+    if missing_context(project, scenario, scope) {
         return h;
     }
     for c in cases.iter().take_while(|c| c.answered < at) {
-        if field(c.row, "project") != project || field(c.row, "scenario") != scenario {
+        if field(c.row, "project") != project
+            || field(c.row, "scenario") != scenario
+            || field(c.row, "scope").trim().is_empty()
+        {
             continue;
         }
         h.scenario.vote(c.yes);
@@ -163,6 +192,32 @@ fn history(
         }
     }
     h
+}
+
+#[derive(Default, Serialize)]
+struct Causes {
+    unseen: usize,
+    missing_context: usize,
+    sparse: usize,
+    conflict: usize,
+}
+
+impl Causes {
+    fn observe(&mut self, row: &Value, history: &History) {
+        if missing_context(
+            field(row, "project"),
+            field(row, "scenario"),
+            field(row, "scope"),
+        ) {
+            self.missing_context += 1;
+        } else if history.scenario.yes + history.scenario.no == 0 {
+            self.unseen += 1;
+        } else if history.scenario.yes > 0 && history.scenario.no > 0 {
+            self.conflict += 1;
+        } else {
+            self.sparse += 1;
+        }
+    }
 }
 
 #[derive(Default, Serialize)]
@@ -212,8 +267,10 @@ fn routing(rows: &[Value], now: util::Moment) -> Routing {
         if at > now {
             continue;
         }
-        let mut pending = row.clone();
-        pending["state"] = json!(auth::PENDING);
+        let Some(mut pending) = at_opening(row) else {
+            continue;
+        };
+        pending.to_mut()["state"] = json!(auth::PENDING);
         let Some(seconds) = grace(rows, &pending, at) else {
             continue;
         };
@@ -242,7 +299,7 @@ fn replay(rows: &[Value], now: util::Moment) -> Value {
     let mut adaptive = Score::default();
     let mut pilot = merge::Pilot::new(&data);
     let mut forecasts = vec![None; data.len()];
-    let (mut sparse, mut conflicting, mut missing_context) = (0usize, 0usize, 0usize);
+    let mut causes = Causes::default();
     let mut frozen = Score::default();
     let mut validation_denied = 0;
     let mut validation_legacy = 0;
@@ -290,19 +347,10 @@ fn replay(rows: &[Value], now: util::Moment) -> Value {
         }
         let prediction = h.predict();
         if prediction.is_none() {
-            if ["project", "scenario", "scope"]
-                .iter()
-                .any(|k| field(c.row, k).is_empty())
-            {
-                missing_context += 1;
-            } else if h.scenario.yes > 0 && h.scenario.no > 0 {
-                conflicting += 1;
-            } else if h.scenario.yes + h.scenario.no > 0 {
-                sparse += 1;
-            }
+            causes.observe(c.row, &h);
         }
         adaptive.observe(prediction, c.yes);
-        pilot.observe(&data, index, c.opened, prediction, false);
+        pilot.observe(&data, index, c.opened, &h, false);
         if let Some(split) = cutoff.filter(|t| c.opened >= *t) {
             let prior = history(
                 &data,
@@ -312,7 +360,7 @@ fn replay(rows: &[Value], now: util::Moment) -> Value {
                 field(c.row, "scope"),
             );
             frozen.observe(prior.predict(), c.yes);
-            forecasts[index] = pilot.observe(&data, index, split, prior.predict(), true);
+            forecasts[index] = pilot.observe(&data, index, split, &prior, true);
             validation_denied += usize::from(!c.yes);
             validation_legacy += usize::from(legacy_tty_denial(c));
         }
@@ -344,8 +392,7 @@ fn replay(rows: &[Value], now: util::Moment) -> Value {
         "implicit_denials":rows.iter().filter(|r|implicit_denial(r)).count(),
         "legacy_tty_denials":data.iter().filter(|c|legacy_tty_denial(c)).count(),
         "cold_start":cold,"adaptive":adaptive,
-        "abstention_causes":{"unseen":cold-missing_context,"missing_context":missing_context,
-            "sparse":sparse,"conflict":conflicting},
+        "abstention_causes":causes,
         "merge_hypothesis":hypothesis,
         "decision_validation":{"independence":validation,"target_met":candidate_met},
         "holdout":{"start":cutoff.map(util::iso),"total":tested,"denied":validation_denied,"adaptive":frozen},
@@ -723,7 +770,14 @@ fn may_wait(request: &Value) -> bool {
 // Preserve the original channel on first contact, after a refusal, on a
 // missed latest delivery, or when there is no time left to wait.
 fn grace(rows: &[Value], request: &Value, now: util::Moment) -> Option<i64> {
-    if request["notified"] != true || !may_wait(request) {
+    if request["notified"] != true
+        || !may_wait(request)
+        || missing_context(
+            field(request, "project"),
+            field(request, "scenario"),
+            field(request, "scope"),
+        )
+    {
         return None;
     }
     let start = util::parse_iso(field(request, "created")).ok()?;
@@ -763,6 +817,7 @@ fn grace(rows: &[Value], request: &Value, now: util::Moment) -> Option<i64> {
         // human replied through another interface. Only delivered requests
         // of this origin can establish a response-time precedent.
         if row["notified"] != true
+            || field(row, "scope").trim().is_empty()
             || field(request, "origin").is_empty()
             || row["origin"] != request["origin"]
         {
@@ -1222,6 +1277,50 @@ mod tests {
         );
         assert_eq!(report["full_history_perfect"], false);
         assert_eq!(report["always_yes_baseline"]["false_positive"], 5);
+    }
+
+    #[test]
+    fn approval_missing_context_is_never_a_shared_history() {
+        let now = util::parse_iso("2026-12-02T00:00:00Z").unwrap();
+        for (key, empty) in [
+            ("project", "-"),
+            ("project", "  "),
+            ("project", ""),
+            ("scenario", " "),
+            ("scope", " "),
+        ] {
+            let mut rows = [question(0), question(60)];
+            for row in &mut rows {
+                row[key] = json!(empty);
+            }
+            rows[1]["state"] = json!("denied");
+            let report = replay(&rows, now);
+            assert_eq!(report["labeled"], 2);
+            assert_eq!(report["abstention_causes"]["missing_context"], 2);
+            assert_eq!(report["adaptive"]["abstained"], 2);
+            assert_eq!(report["merge_hypothesis"]["rolling"]["false_positive"], 0);
+            assert_eq!(
+                report["merge_hypothesis"]["rolling_audit"]["missing_context"],
+                2
+            );
+            let mut third = question(120);
+            third[key] = json!(empty);
+            third["state"] = json!("pending");
+            rows[1]["state"] = json!("used");
+            assert_eq!(
+                grace(
+                    &rows,
+                    &third,
+                    util::parse_iso(field(&third, "created")).unwrap()
+                ),
+                None
+            );
+        }
+        let mut rows = [question(0), question(60), question(120), question(180)];
+        for row in &mut rows[..3] {
+            row["scope"] = json!("");
+        }
+        assert_eq!(replay(&rows, now)["adaptive"]["abstained"], 4);
     }
 
     #[test]

@@ -53,6 +53,10 @@ pub struct Segment {
     pub cwd: String,
     /// The variables the line had set when this command was read.
     pub variables: Bindings,
+    /// What the command was written behind and the reader looked through: a wrapper (`sudo`,
+    /// `env`, `timeout`, `xargs`), a runner (`dotenv run`, `mise exec`), `python -m`, or `harness`
+    /// running a command. Empty for a command written as itself.
+    pub through: Vec<String>,
 }
 
 impl Segment {
@@ -64,6 +68,7 @@ impl Segment {
         stdin: String,
         inputs: Vec<String>,
         scope: &Scope,
+        through: &[String],
     ) -> Self {
         Self {
             words,
@@ -75,6 +80,7 @@ impl Segment {
             remote: scope.remote.clone(),
             cwd: scope.cwd.clone(),
             variables: scope.variables.clone(),
+            through: through.to_vec(),
         }
     }
 
@@ -997,7 +1003,7 @@ fn simple(
             scope.variables.insert(name.clone(), value.clone());
         }
         if !targets.is_empty() {
-            let segment = Segment::new(Vec::new(), "", &env, targets, stdin, inputs, scope);
+            let segment = Segment::new(Vec::new(), "", &env, targets, stdin, inputs, scope, &[]);
             out.push(segment.clone());
             return vec![segment];
         }
@@ -1165,6 +1171,7 @@ fn command(
         stdin: &str,
         inputs: &[String],
         scope: &Scope,
+        through: &[String],
         out: &mut Vec<Segment>,
         made: &mut Vec<Segment>,
     ) -> Segment {
@@ -1176,6 +1183,7 @@ fn command(
             stdin.to_string(),
             inputs.to_vec(),
             scope,
+            through,
         );
         out.push(segment.clone());
         made.push(segment.clone());
@@ -1202,6 +1210,8 @@ fn command(
             .join(" ")
     };
 
+    // What the command still to be read was written behind, oldest first.
+    let mut through: Vec<String> = Vec::new();
     while !values.is_empty() {
         while !values.is_empty() && SKIP_WORDS.contains(&values[0].as_str()) {
             values.remove(0);
@@ -1222,6 +1232,7 @@ fn command(
             .iter()
             .find(|(known, _, _)| *known == name.as_str());
         if let Some((_, valued, positionals)) = wrapper {
+            through.push(name.clone());
             if name == "env" && rest.iter().take(3).any(|word| word == "-S") {
                 // env -S 'a b c': the string is the command line
                 emit(
@@ -1232,6 +1243,7 @@ fn command(
                     &stdin,
                     &inputs,
                     scope,
+                    &through,
                     out,
                     &mut made,
                 );
@@ -1256,6 +1268,7 @@ fn command(
                     &stdin,
                     &inputs,
                     scope,
+                    &through,
                     out,
                     &mut made,
                 );
@@ -1274,6 +1287,7 @@ fn command(
                         .any(|two| matches!(two, ["secret" | "resource" | "queue", "run"]))
             });
             if let Some(at) = runs.filter(|at| at + 1 < rest.len()) {
+                through.push(name.clone());
                 emit(
                     values.clone(),
                     &program,
@@ -1282,6 +1296,7 @@ fn command(
                     &stdin,
                     &inputs,
                     scope,
+                    &through,
                     out,
                     &mut made,
                 );
@@ -1290,6 +1305,7 @@ fn command(
             }
         }
         if values.len() > 2 && RUNNERS.contains(&(name.as_str(), values[1].as_str())) {
+            through.push(format!("{name} {}", values[1]));
             let mut inner = values[2..].to_vec();
             inner = match inner.iter().position(|word| word == "--") {
                 Some(at) => inner[at + 1..].to_vec(),
@@ -1313,6 +1329,7 @@ fn command(
                 .expect("checked above");
             if !rest[..at].iter().any(|word| word == "-c") {
                 // `python -m twine upload` is `twine upload`
+                through.push(format!("{name} -m"));
                 let next = rest[at + 1..].to_vec();
                 if !next.is_empty() {
                     values = next;
@@ -1330,6 +1347,7 @@ fn command(
             &stdin,
             &inputs,
             scope,
+            &through,
             out,
             &mut made,
         );
@@ -1820,6 +1838,43 @@ mod tests {
             read(dir.path(), "env A=b npm publish").last().unwrap().env,
             bindings(&serde_json::json!({"A": "b"}))
         );
+    }
+
+    #[test]
+    fn what_a_command_is_written_behind_stays_on_it() {
+        let dir = scratch_dir();
+        // (command, what the last segment was written behind, oldest first)
+        for (command, through) in [
+            ("npm publish", vec![]),
+            ("/usr/local/bin/npm publish", vec![]),
+            ("sudo -u root npm publish", vec!["sudo"]),
+            ("nohup timeout 60 npm publish", vec!["nohup", "timeout"]),
+            ("env -C sub npm publish", vec!["env"]),
+            ("env -S 'npm publish'", vec![]),
+            ("xargs -n1 npm publish", vec!["xargs"]),
+            ("npx npm publish", vec!["npx"]),
+            ("dotenv run -- npm publish", vec!["dotenv run"]),
+            ("mise exec node@20 -- npm publish", vec!["mise exec"]),
+            ("python3 -I -m npm publish", vec!["python3 -m"]),
+            ("harness prove -- npm publish", vec!["harness"]),
+            (
+                "sudo env A=b xargs npx npm publish",
+                vec!["sudo", "env", "xargs", "npx"],
+            ),
+            // Read anew inside a script or an eval: only what is written there is carried.
+            ("bash -c 'sudo npm publish'", vec!["sudo"]),
+            ("eval 'npx npm publish'", vec!["npx"]),
+            ("bash -c 'npm publish'", vec![]),
+        ] {
+            let last = read(dir.path(), command).pop().expect("a segment");
+            assert_eq!(last.name(), "npm", "{}", command);
+            assert_eq!(
+                last.through,
+                through.into_iter().map(String::from).collect::<Vec<_>>(),
+                "{}",
+                command
+            );
+        }
     }
 
     #[test]

@@ -7,7 +7,7 @@
 ## [Unreleased]
 - Agent 声明时带上的命令先由绊线读一遍。不需要审批的命令不开单；读出来是红线或另一场景的，不按声明的名义开单。人自己输入的声明照原样开单。 <!-- cli fix approval-declared-command -->
 - `harness auth replay` 新增 `operation_chains`：按 PR、分支、输入或文字认出同一操作的重提，并说明重提时前一张申请的状态。 <!-- cli feature approval-operation-chains -->
-- 一次同意只覆盖一次合并：同一仓库里同一 PR、同一头提交、同一合并方式换了写法、换了检出或改由声明提出时，沿用已立案的那张申请；还没用掉的同意由命令运行时用掉，人明确拒绝过的沿用拒绝。换头提交或合并方式是新问题；红线、变更冻结和其他机器上的变更每次都问；在合并之外多做了事的一行不算这个合并。对声明说的 `always` 不论命令怎么写都覆盖。 <!-- cli feature approval-one-merge-one-yes -->
+- 一次同意只覆盖一次合并：同一项目里同一仓库的同一 PR、同一头提交、同一合并方式换了写法、换了检出或改由声明提出时，沿用已立案的那张申请；还没用掉的同意由命令运行时用掉，人明确拒绝过的沿用拒绝。换头提交或合并方式是新问题；红线、变更冻结和其他机器上的变更每次都问；在合并之外多做了事、或把它藏在包装器后面的一行不算这个合并。对声明说的 `always` 不论命令怎么写都覆盖。 <!-- cli feature approval-one-merge-one-yes -->
 - 同一契约问题在一个仓库里只答一次：别的检出给出同一段文字的答复，会决定后来来到这段文字的检出，同意记一个月；不开单，也不再问人。 <!-- cli feature approval-contract-per-repository -->
 - 针对有自己目标的普通问题——某个接收方、某个仓库、某条依赖或所问的那件事本身——求批通知末尾多一行 `Always:`：带 `--always` 的批准写法，以及这个目标此前被批准的次数。 <!-- cli feature approval-always-line -->
 - `harness auth replay` 的 `operation_chains` 读出推送方式和触发工作流的仓库，不把不同仓库的合并相连，`chains` 只数有重提的操作，并报告 `same_second_ties`。 <!-- cli fix approval-chains-hardening -->

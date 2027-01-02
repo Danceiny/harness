@@ -160,8 +160,8 @@ agent   harness auth plan R-20260301-a1b2c3 --impact "Two commits of Kim's leave
   before (see [Continuous authorization](#continuous-authorization-three-in-a-row)). A target is a recipient,
   a repository, a dependency line or the exact action asked about; a whole class of change — any production
   data, any email, any merge — is not one. A red line, a change freeze, a change on another machine, a
-  contract question, an incident step, a question prepared for the gate or filed with a team's assistance,
-  and a scenario set to deny carry no such line.
+  contract question, the use of a credential, an incident step, a question prepared for the gate or filed
+  with a team's assistance, and a scenario set to deny carry no such line.
 - The agent is told to **keep working** on what does not need the answer, and how long waiting is worth it
   given the task's deadline (see [the clock](concepts.md#the-clock)).
 
@@ -223,11 +223,15 @@ another checkout of the repository, declared by an agent instead of read by the 
 already on file. While that request waits, the later command waits for it; a yes not yet spent is spent by the
 command at the gate, and a declaration is answered by it and leaves the yes for the command; a refusal you
 chose stands for the merge for that request's lifetime, while a keyboard default stops only the checkout it
-was given in. A changed head or method is a new question, and so is anything the reader does not know whole:
-another flag, a second merge, a command fed by a pipe, a variable the line sets, a file written, `gh` by a
-path, another machine. Beside the merge the line may hold only a `cd` before it and a filter of its output
-(`tail`, `head`, `cut`) after; a `cd` without a repository named joins nothing. A red line, a change freeze, a
-change on other machines and a merge answered in the client's own prompt are asked every time. Two merges that
+was given in. A declaration is joined to the merge only where the tool gate would ask its command as this
+same ordinary question, and a repository the declaration names must be the one the command merges. A changed
+head or method is a new question, and so is anything the reader does not know whole: another flag, a second
+merge, a command fed by a pipe, a variable the line sets, a file written, `gh` by a path or behind a wrapper
+or runner (`sudo`, `env`, `xargs`, `npx`), another machine. Beside the merge the line may hold only one `cd`
+before it and one filter of its output (`tail`, `head`, `cut`, written as itself, with literal arguments)
+after; a `cd` without a repository named joins nothing. A red line, a change freeze, a change on other
+machines, team assistance and a question answered in the client's own prompt (origin `native`) are asked every
+time. An identical declaration asked again in the same checkout spends the yes as before. Two merges that
 pin no head are the same question: the pull request as it stands. `always` said to a declaration is kept as
 the merge, so the command is covered however it is spelled.
 

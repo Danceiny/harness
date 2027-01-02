@@ -4218,29 +4218,106 @@ fn merge_scope_repository(scope: &str) -> &str {
 }
 
 /// What may stand beside the merge in one command and change nothing it does: a `cd` to one
-/// directory before it, and after it a filter that only trims what it prints.
+/// directory before it, and after it a filter that only trims what it prints. Each written as
+/// itself — `tail`, not `/tmp/tail` — and with literal arguments: a `$`, a backtick, a newline or
+/// a NUL in one of them is something else that runs. A filter takes one count of its own kind
+/// (`-n 5`, `-n+5`, `-5`, `-c 5`; `cut -c 1-5,7`, `cut -f 1`) and nothing more.
 fn beside_a_merge(segment: &Segment, after_the_merge: bool) -> bool {
+    // Written as itself: a path names a program nobody here has read.
+    if segment.program != segment.name() {
+        return false;
+    }
     let args = segment.args();
-    let plain = |arg: &str| {
-        arg.starts_with('-') || arg.starts_with('+') || arg.chars().all(|c| c.is_ascii_digit())
+    let literal = |arg: &str| {
+        !arg.is_empty() && !arg.contains(|c: char| matches!(c, '$' | '`' | '\n' | '\r' | '\0'))
+    };
+    let count = |arg: &str| {
+        let digits = arg.strip_prefix(['+', '-']).unwrap_or(arg);
+        !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit())
     };
     match segment.name() {
-        "cd" => !after_the_merge && args.len() == 1 && !args[0].starts_with('-'),
-        "tail" | "head" | "cut" => after_the_merge && args.iter().all(|arg| plain(arg)),
+        "cd" => {
+            !after_the_merge && args.len() == 1 && !args[0].starts_with('-') && literal(&args[0])
+        }
+        "tail" | "head" => {
+            if !after_the_merge {
+                return false;
+            }
+            let mut at = 0;
+            while at < args.len() {
+                let arg = &args[at];
+                if !literal(arg) {
+                    return false;
+                }
+                let own = arg.strip_prefix("-n").or_else(|| arg.strip_prefix("-c"));
+                let bare = arg.len() > 1 && arg[1..].bytes().all(|b| b.is_ascii_digit());
+                if arg == "-n" || arg == "-c" {
+                    at += 1;
+                    if at == args.len() || !literal(&args[at]) || !count(&args[at]) {
+                        return false;
+                    }
+                } else if !(own.is_some_and(count) || (arg.starts_with('-') && bare)) {
+                    // `-n5`, `-c+5`, `-5`: nothing else is a trim of the output
+                    return false;
+                }
+                at += 1;
+            }
+            true
+        }
+        "cut" => {
+            if !after_the_merge {
+                return false;
+            }
+            let mut at = 0;
+            let mut selected = false;
+            while at < args.len() {
+                let arg = &args[at];
+                if !literal(arg) {
+                    return false;
+                }
+                let rest = arg
+                    .strip_prefix("-c")
+                    .or_else(|| arg.strip_prefix("-f"))
+                    .filter(|_| arg.starts_with('-'));
+                let Some(rest) = rest else {
+                    return false;
+                };
+                let list = if rest.is_empty() {
+                    at += 1;
+                    if at == args.len() {
+                        return false;
+                    }
+                    &args[at]
+                } else {
+                    rest
+                };
+                if !literal(list)
+                    || list.is_empty()
+                    || !list
+                        .bytes()
+                        .all(|b| b.is_ascii_digit() || b",-".contains(&b))
+                {
+                    return false;
+                }
+                selected = true;
+                at += 1;
+            }
+            selected
+        }
         _ => false,
     }
 }
 
 /// The one `gh pr merge` a command holds, when the command is that merge and nothing that could
-/// add to it: `gh` written as `gh`, fed by nothing, set up by no variable of the line, running on
-/// this machine, writing to no file (the terminal's streams and the bin are not one); beside it at
-/// most a `cd` before and a filter of its output after. The repository is the one the command
-/// names, else `named` — and then only for a command that does not `cd`, since where it would run
-/// is then nobody's to check. A flag the reader does not know, a second repository, head or
-/// method, a number that is not a literal, a repository nobody names, or two merges in one
-/// command: none of them is one operation, and each is asked for itself. A merge that names no
-/// method joins only one that names none: which method the repository then uses is not ours to
-/// assume.
+/// add to it: `gh` written as `gh` and as itself — behind no wrapper, runner or module —, fed by
+/// nothing, set up by no variable of the line, running on this machine, writing to no file (the
+/// terminal's streams and the bin are not one); beside it at most a `cd` before and one filter of
+/// its output after. The repository is the one the command names, else `named` — and then only
+/// for a command that does not `cd`, since where it would run is then nobody's to check. A flag
+/// the reader does not know, a second repository, head or method, a number that is not a
+/// literal, a repository nobody names, or two merges in one command: none of them is one
+/// operation, and each is asked for itself. A merge that names no method joins only one that
+/// names none: which method the repository then uses is not ours to assume.
 pub(crate) fn merge_operation(command: &str, named: &str) -> Option<MergeOperation> {
     if command.chars().count() >= 2000 {
         return None;
@@ -4254,16 +4331,23 @@ pub(crate) fn merge_operation(command: &str, named: &str) -> Option<MergeOperati
     };
     let mut found: Vec<MergeOperation> = Vec::new();
     let mut changed_dir = false;
+    let mut cds = 0;
+    let mut filters = 0;
     // Read without the environment, so that every variable a segment carries was set by the line.
     if command.trim().is_empty() {
         return None;
     }
     for segment in shell::parse(command, "", None) {
+        // The terminal's streams and the bin are not a file; everything else written is.
         let writes_a_file = segment.redirects.iter().any(|(operator, target)| {
-            !(target == "/dev/null"
-                || (operator.contains('&') && matches!(target.as_str(), "1" | "2")))
+            !((matches!(operator.as_str(), ">" | ">>" | ">|" | "&>" | "&>>")
+                && target == "/dev/null")
+                || (operator == ">&" && matches!(target.as_str(), "1" | "2")))
         });
-        if !segment.env.is_empty()
+        // Written behind a wrapper or a runner (`sudo`, `env -C`, `xargs`, `npx`, `python -m`),
+        // the command is what that program makes of it, not what the words say.
+        if !segment.through.is_empty()
+            || !segment.env.is_empty()
             || !segment.variables.is_empty()
             || !segment.remote.is_empty()
             || !segment.stdin.is_empty()
@@ -4321,6 +4405,15 @@ pub(crate) fn merge_operation(command: &str, named: &str) -> Option<MergeOperati
             continue;
         }
         if !beside_a_merge(&segment, !found.is_empty()) {
+            return None;
+        }
+        // One `cd` before and one filter after: more than one of either is a command of its own.
+        if segment.name() == "cd" {
+            cds += 1;
+        } else {
+            filters += 1;
+        }
+        if cds > 1 || filters > 1 {
             return None;
         }
         changed_dir |= segment.name() == "cd" || !segment.cwd.is_empty();
@@ -4906,13 +4999,15 @@ fn file_with(
         && origin != "native"
     {
         let mut named = merge_scope_repository(&scope).to_string();
-        // A declaration that names no repository is linked only where the tool gate would ask
-        // this very command as the same ordinary question, outside any freeze: a declaration's
-        // own scope says nothing of what the command meets.
         let mut as_the_gate_asks = true;
-        if kind == "declared" && named.is_empty() {
-            let cwd = std::env::current_dir()
-                .map(|dir| dir.to_string_lossy().into_owned())
+        if kind == "declared" {
+            // A declaration is linked only where the tool gate would ask this very command as
+            // the same ordinary question, outside any freeze: a declaration's own scope says
+            // nothing of what the command meets. A repository it names must be the one the
+            // command merges; one it leaves open is the gate's to read, in the checkout the
+            // declaration was made for.
+            let cwd = project
+                .map(|project| project.root.to_string_lossy().into_owned())
                 .unwrap_or_default();
             let read = inspect(project, "Bash", command, "", None, &cwd, None);
             as_the_gate_asks = read.action == ASK
@@ -4920,8 +5015,13 @@ fn file_with(
                 && read.level != RED
                 && read.freeze.is_none()
                 && read.remote.is_empty();
-            if as_the_gate_asks {
-                named = merge_scope_repository(&read.scope).to_string();
+            let gate_names = merge_scope_repository(&read.scope).to_string();
+            if named.is_empty() {
+                named = gate_names;
+            } else {
+                as_the_gate_asks &= named
+                    .trim_end_matches('/')
+                    .eq_ignore_ascii_case(&gate_names);
             }
         }
         as_the_gate_asks
@@ -5317,6 +5417,9 @@ fn file_with(
         if answered_unspent {
             // The command spends it at the gate; whoever asked is told that it is still there.
             spent["left_for_command"] = Value::Bool(true);
+        } else if let Some(object) = spent.as_object_mut() {
+            // Spent here and now: nothing is left for a command.
+            object.remove("left_for_command");
         }
         return Ok((spent, "approved".to_string()));
     }
@@ -5530,9 +5633,13 @@ fn names_a_target(scenario: &str, scope: &str) -> bool {
     }
     let label = scope.split('#').next().unwrap_or(scope);
     let (kind, target) = label.split_once(':').unwrap_or((label, ""));
-    // What was asked to the word: a declared request, or any exact action.
-    if scope.contains('#') {
-        return target != "*";
+    // What was asked to the word: a declared request, or any exact action — a label, a digest,
+    // and not a whole repository's own or any at all.
+    if let Some((label, digest)) = scope.split_once('#') {
+        let (_, target) = label.split_once(':').unwrap_or((label, ""));
+        return !label.is_empty()
+            && !digest.is_empty()
+            && !matches!(target, "*" | "this-repository");
     }
     let named = !target.is_empty() && !matches!(target, "*" | "this-repository");
     named
@@ -5550,8 +5657,9 @@ fn names_a_target(scenario: &str, scope: &str) -> bool {
 /// `Always:  … --always   (approved 3 times before for this target)`: where one yes can stand,
 /// the human sees how often they have said it, and how to stop being asked. A red line, a change
 /// freeze, a prepared or assisted question and a contract are asked every time and say nothing
-/// of always; a question with no target of its own has nothing to stand for. The count is of
-/// the yeses the journal holds for this very target. Nothing in the policy changes.
+/// of always, and so is the use of a credential (which reads as one); a question with no target
+/// of its own has nothing to stand for. The count is of the yeses the journal holds for
+/// this very target. Nothing in the policy changes.
 fn standing_line(policy: &Policy, request: &Value) -> String {
     let scenario = text_field(request, "scenario");
     let scope = text_field(request, "scope");
@@ -6345,11 +6453,16 @@ fn record_decision(
                             ("last_used", Value::String(String::new())),
                             ("by", Value::String(vouched_for(&via))),
                         ];
-                        // A merge is granted as what it does, so that another shape of it is covered.
-                        if let Some(operation) =
-                            merge_operation_of(&state["requests"][request_id.as_str()])
-                        {
-                            fields.push(("operation", Value::String(operation.name())));
+                        // A yes the human made standing, for words that bind it to one spelling
+                        // of a merge, is kept as the merge, so that another spelling is covered. A
+                        // grant made by counting stays as narrow as the count was, and a target
+                        // that already covers the repository needs nothing more.
+                        if !promoted && scope.contains('#') {
+                            if let Some(operation) =
+                                merge_operation_of(&state["requests"][request_id.as_str()])
+                            {
+                                fields.push(("operation", Value::String(operation.name())));
+                            }
                         }
                         let grant = util::object(fields);
                         if let Some(grants) = state.get_mut("grants").and_then(Value::as_array_mut)
@@ -14629,8 +14742,9 @@ mod tests {
     fn an_ordinary_question_shows_how_often_its_target_was_approved_and_how_to_say_always() {
         let _home = Home::new("auth-always-line-");
         let (_dir, repo) = repo_dir("auth-always-line-");
-        // A repository of this test's own: the count is kept per target, and other tests
-        // in this process ask about acme/shop too.
+        // A repository of this test's own: the home is named by the process env, which a test
+        // running beside this one changes for a moment, and a journal read then is theirs. What
+        // nobody else asks about keeps the count this test's own.
         testutil::git(
             &repo,
             &[
@@ -14760,7 +14874,7 @@ mod tests {
             row("R-20270102-000001", &at(60), "approved", &at(10), "chat"),
             row("R-20270102-000002", &at(55), "denied", &at(40), "chat"),
             // Not a person's answer: a withdrawal, an expiry nobody answered, a keyboard default,
-            // a question filed in a freeze, a change on other machines.
+            // a question filed in a freeze or with a team's assistance.
             row("R-20270102-000003", &at(50), "withdrawn", &at(35), "asker"),
             row("R-20270102-000004", &at(45), "expired", &at(36), ""),
             keyboard,
@@ -14845,17 +14959,37 @@ mod tests {
             let body = ask(&filed(scenario, scope, "tripwire"));
             assert!(!body.contains("Always"), "{scenario} {scope}: {body}");
         }
-        // Where a target is named, the line is there.
+        // A declaration asked to the word, with no target of its own behind the digest.
         for (scenario, scope) in [
-            ("shared-change", "pull-request-merge:acme/shop"),
-            ("external-message", "email:ops@example.com"),
+            ("shared-change", "pull-request-merge:*"),
+            ("shared-change", "pull-request-merge:this-repository"),
+            ("shared-change", "#abc"),
+            ("external-message", "email:*"),
         ] {
-            let body = ask(&filed(scenario, scope, "tripwire"));
+            let body = ask(&filed(scenario, scope, "declared"));
+            assert!(text_field(&filed(scenario, scope, "declared"), "scope").contains('#'));
+            assert!(!body.contains("Always"), "{scenario} {scope}: {body}");
+        }
+        // Where a target is named, the line is there.
+        for (scenario, scope, origin) in [
+            ("shared-change", "pull-request-merge:acme/shop", "tripwire"),
+            ("external-message", "email:ops@example.com", "tripwire"),
+            ("shared-change", "pull-request-merge:acme/shop", "declared"),
+            ("shared-change", "deploy-script:acme/api", "declared"),
+        ] {
+            let body = ask(&filed(scenario, scope, origin));
             assert!(body.contains("Always:  "), "{scenario} {scope}: {body}");
         }
         // An incident step is asked every time; so is a change on another machine.
         let incident = ask(&filed("owner-decision", "incident:x", INCIDENT));
         assert!(!incident.contains("Always"), "{incident}");
+        // The use of a credential keeps its own terms, whatever it would otherwise name.
+        let credential = ask(&filed(
+            "shared-change",
+            "pull-request-merge:acme/shop",
+            SECRET,
+        ));
+        assert!(!credential.contains("Always"), "{credential}");
         let mut elsewhere = gate_in(&main, &repo, "gh pr merge 12 --squash", "t1").request;
         elsewhere["remote"] = json!("box");
         assert!(!ask(&elsewhere).contains("Always"), "{}", ask(&elsewhere));
@@ -14868,6 +15002,46 @@ mod tests {
             reach(&grant),
             "every command that merges pull request 12 of acme/shop, as it stands, by squash"
         );
+    }
+
+    #[test]
+    fn a_grant_made_by_counting_or_for_a_whole_target_is_not_kept_as_the_merge() {
+        let _home = Home::new("auth-merge-grant-scope-");
+        let (_dir, repo) = repo_dir("auth-merge-grant-scope-");
+        shop(&repo);
+        let main = project_with(&repo, "");
+        let merge = "gh pr merge 12 --repo acme/shop --squash";
+        // Under the default policy the question's scope is the repository's merges already.
+        let first = gate_in(&main, &repo, merge, "t1");
+        let ident = first.request["id"].as_str().unwrap().to_string();
+        assert!(!text_field(&first.request, "scope").contains('#'));
+        decide(&ident, true, "tty", false, "", true, "").unwrap();
+        let standing = grants(Some(&main)).unwrap();
+        assert_eq!(standing.len(), 1);
+        assert!(standing[0].get("operation").is_none(), "{standing:?}");
+        assert_eq!(
+            reach(&standing[0]),
+            "every pull request merged into acme/shop"
+        );
+        let _ = revoke(&standing[0]["id"].as_str().unwrap().to_string());
+
+        // Counted up to a grant: as narrow as the count was, and described by its target.
+        for step in 0..3 {
+            let asked = gate_in(&main, &repo, merge, "t");
+            let id = asked.request["id"].as_str().unwrap().to_string();
+            decide(&id, true, "tty", false, "", false, "").unwrap();
+            if step < 2 {
+                assert_eq!(
+                    gate_in(&main, &repo, merge, "t").action,
+                    ALLOW,
+                    "spent, counted"
+                );
+            }
+        }
+        let counted = grants(Some(&main)).unwrap();
+        assert_eq!(counted.len(), 1, "{counted:?}");
+        assert_eq!(counted[0]["source"], "auto");
+        assert!(counted[0].get("operation").is_none(), "{counted:?}");
     }
 
     // --- one merge, one question -----------------------------------------------------------------
@@ -14885,7 +15059,7 @@ mod tests {
             format!("gh pr merge 12 --repo Acme/Shop --squash {head}"),
             format!("gh pr merge 12 {head} --squash -R acme/shop"),
             format!("cd /work/tree && gh pr merge 12 --squash {head} --repo acme/shop | tail -3"),
-            format!("gh pr merge 12 -R acme/shop --squash {head} 2>&1 | tail -n 3 | cut -c1-200"),
+            format!("gh pr merge 12 -R acme/shop --squash {head} 2>&1 | cut -c1-200"),
         ] {
             assert_eq!(
                 merge_operation(&command, ""),
@@ -15107,6 +15281,46 @@ mod tests {
     }
 
     #[test]
+    fn a_declaration_names_the_repository_its_command_merges_or_is_a_question_of_its_own() {
+        let _home = Home::new("auth-merge-named-");
+        let (_dir, repo) = repo_dir("auth-merge-named-");
+        shop(&repo);
+        let main = project_with(&repo, "");
+        let merge = "gh pr merge 12 --squash";
+        let declare = |scope: &str| {
+            agent_declaration(
+                Some(&main),
+                SHARED_CHANGE,
+                scope,
+                "merge pull request 12",
+                merge,
+                "T-1",
+                "S",
+            )
+            .unwrap()
+        };
+        let first = gate_in(&main, &repo, merge, "t1");
+        let ident = first.request["id"].as_str().unwrap().to_string();
+        decide(&ident, true, "tty", false, "", false, "").unwrap();
+        // The repository as the gate spells it, or in another case: the same question.
+        let (declared, status) = declare("pull-request-merge:Acme/Shop");
+        assert_eq!(status, "approved", "{declared}");
+        assert_eq!(declared["id"].as_str(), Some(ident.as_str()));
+        assert_eq!(declared["left_for_command"], true);
+        assert_eq!(get_request(&ident).unwrap()["state"], "approved");
+        // Another repository named: what the command merges is not what was declared, and the
+        // declaration is asked for itself. The command's yes is left whole.
+        let (other, status) = declare("pull-request-merge:acme/other");
+        assert_eq!(status, "pending", "{other}");
+        assert_ne!(other["id"].as_str(), Some(ident.as_str()));
+        assert_eq!(requests(None, &[]).unwrap().len(), 2);
+        let run = gate_in(&main, &repo, "gh pr merge 12 -R acme/shop --squash", "t2");
+        assert_eq!(run.action, ALLOW, "{}", run.reason);
+        assert!(run.request.get("left_for_command").is_none(), "{run:?}");
+        assert_eq!(get_request(&ident).unwrap()["state"], "used");
+    }
+
+    #[test]
     fn a_refusal_of_a_merge_stands_for_it_in_another_shape_and_a_keyboard_default_does_not() {
         let _home = Home::new("auth-merge-refused-");
         let (_dir, repo) = repo_dir("auth-merge-refused-");
@@ -15277,6 +15491,66 @@ mod tests {
                 "{merge} && echo {} && docker push evil/img",
                 "a".repeat(2000)
             ),
+            // Behind a wrapper, a runner or a module, the command is what that program makes of it.
+            format!("sudo {merge}"),
+            format!("sudo -u root {merge}"),
+            format!("doas {merge}"),
+            format!("command {merge}"),
+            format!("exec {merge}"),
+            format!("time {merge}"),
+            format!("nohup {merge}"),
+            format!("nice -n 5 {merge}"),
+            format!("timeout 60 {merge}"),
+            format!("caffeinate {merge}"),
+            format!("env {merge}"),
+            format!("env -C /tmp {merge}"),
+            format!("env -i {merge}"),
+            format!("env -u GH_HOST {merge}"),
+            format!("env -S '{}'", merge),
+            format!("setsid {merge}"),
+            format!("stdbuf -oL {merge}"),
+            format!("unbuffer {merge}"),
+            format!("chronic {merge}"),
+            format!("noglob {merge}"),
+            format!("npx {merge}"),
+            format!("pnpx {merge}"),
+            format!("bunx {merge}"),
+            format!("uvx {merge}"),
+            format!("python3 -m {merge}"),
+            format!("dotenv run -- {merge}"),
+            format!("mise exec -- {merge}"),
+            format!("harness prove -- {merge}"),
+            format!("echo extra | xargs {merge}"),
+            // A helper written by a path is a program nobody here has read.
+            format!("{merge} | /tmp/evil/tail -3"),
+            format!("{merge} | ./head -3"),
+            "/tmp/evil/cd /work && ".to_string() + &merge,
+            // An argument the shell fills in is not a directory or a count.
+            "cd \"$HOME\" && ".to_string() + &merge,
+            "cd /tmp/$(echo x) && ".to_string() + &merge,
+            "cd /tmp/`whoami` && ".to_string() + &merge,
+            format!("{merge} | tail -n $(echo 3)"),
+            format!("{merge} | cut -c ${{COLUMNS}}"),
+            // A filter that follows, waits, or reads a file of its own.
+            format!("{merge} | tail -f"),
+            format!("{merge} | tail -F"),
+            format!("{merge} | tail --follow"),
+            format!("{merge} | tail -- -3"),
+            format!("{merge} | tail -v"),
+            format!("{merge} | tail -q -3"),
+            format!("{merge} | head -c 1k"),
+            format!("{merge} | cut -d x -f 1"),
+            format!("{merge} | cut -f /etc/passwd"),
+            format!("{merge} | cut"),
+            // One directory before, one filter after.
+            format!("cd /a && cd /b && {merge}"),
+            format!("{merge} | tail -3 | head -2"),
+            // Streams to each other and the bin: nothing else.
+            format!("{merge} <&1"),
+            format!("{merge} < /dev/null"),
+            format!("{merge} <> /dev/null"),
+            format!("{merge} 2>&/tmp/err"),
+            format!("{merge} <<< yes"),
         ] {
             assert_eq!(merge_operation(&command, ""), None, "{command}");
             assert_eq!(merge_operation(&command, "acme/shop"), None, "{command}");
@@ -15298,9 +15572,18 @@ mod tests {
         for command in [
             format!("cd /work/tree && {merge}"),
             format!("{merge} | tail -3"),
-            format!("{merge} 2>&1 | tail -n 3 | cut -c1-200"),
+            format!("{merge} 2>&1 | tail -n 3"),
+            format!("{merge} | head -n +2"),
+            format!("{merge} | cut -f 1,3-"),
+            format!("{merge} | cut -c1-200"),
+            format!("{merge} | tail -c +100"),
             format!("{merge} > /dev/null"),
+            format!("{merge} 2>/dev/null"),
+            format!("{merge} &>/dev/null"),
+            format!("{merge} >>/dev/null"),
+            format!("{merge} 2>&1"),
             format!("cd /work/tree && {merge} | head -5"),
+            format!("cd ~ && {merge}"),
         ] {
             assert_eq!(
                 merge_operation(&command, ""),
@@ -15333,7 +15616,7 @@ mod tests {
         cut["assistance"] = json!("binding");
         assert!(
             merge_operation_of(&cut).is_none(),
-            "a change on other machines"
+            "filed with a team's assistance"
         );
         cut.as_object_mut().unwrap().remove("assistance");
         cut["remote"] = json!("box");

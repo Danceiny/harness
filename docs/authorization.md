@@ -229,8 +229,9 @@ the declaration names must be the one the command merges. A changed head or meth
 anything the reader does not know whole: another flag, a second merge, a command fed by a pipe, a variable the
 line sets, a file written, a line that trips several wires, `gh` by a path or behind a wrapper or runner
 (`sudo`, `env`, `xargs`, `npx`), anything the shell would expand or quote, another machine. Beside the merge
-the line may hold only one `cd` before it and one filter of its output (`tail`, `head`, `cut`, written as
-itself, with literal arguments) after; a `cd` without a repository named joins nothing. A red line, a change
+the line may hold only one `cd` before it, joined by `&&`, and nothing after it: a pipe, an `||` or a `&`
+puts another command's exit status where the merge's would be. A `cd` without a repository named joins
+nothing. A red line, a change
 freeze, a change on other machines, team assistance and a question answered in the client's own prompt (origin
 `native`) are asked every time. An identical declaration asked again in the same checkout spends the yes as
 before, and so does a declaration the human types, which is the action itself. Two merges that pin no head

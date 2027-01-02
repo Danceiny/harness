@@ -3553,6 +3553,19 @@ pub fn inspect(
         decision.rule = "self-approval".to_string();
         return decision;
     }
+    // Written deeper than the reader goes: what runs in there is nobody's to see, and a line
+    // with such a stretch in it is not read as the commands around it.
+    if let Some(text) = segments.iter().find_map(Segment::unread) {
+        let mut decision = Decision::new(DENY);
+        decision.reason = format!(
+            "Written more than {} commands deep, and what runs in there cannot be read \
+             ({}). Write the steps as commands of their own.",
+            shell::MAX_DEPTH,
+            util::one_line(text, 80)
+        );
+        decision.rule = "unreadable-depth".to_string();
+        return decision;
+    }
     let policy = load_policy(project, false);
     let root = project
         .map(|project| project.root.to_string_lossy().into_owned())
@@ -4225,106 +4238,34 @@ fn merge_scope_repository(scope: &str) -> &str {
 }
 
 /// What may stand beside the merge in one command and change nothing it does: a `cd` to one
-/// directory before it, and after it a filter that only trims what it prints. Each written as
-/// itself — `tail`, not `/tmp/tail` — and with literal arguments: a `$`, a backtick, a newline or
-/// a NUL in one of them is something else that runs. A filter takes one count of its own kind
-/// (`-n 5`, `-n+5`, `-5`, `-c 5`; `cut -c 1-5,7`, `cut -f 1`) and nothing more.
-fn beside_a_merge(segment: &Segment, after_the_merge: bool) -> bool {
+/// directory before it, written as itself — `cd`, not a program by that name in a directory of
+/// its own — with a literal argument: a `$`, a backtick, a newline or a NUL in it is something
+/// else that runs, and a `~` names a directory only alone or before a `/`.
+fn beside_a_merge(segment: &Segment) -> bool {
     // Written as itself: a path names a program nobody here has read.
     if segment.program != segment.name() {
         return false;
     }
     let args = segment.args();
-    let literal = |arg: &str| {
-        !arg.is_empty() && !arg.contains(|c: char| matches!(c, '$' | '`' | '\n' | '\r' | '\0'))
-    };
-    let count = |arg: &str| {
-        let digits = arg.strip_prefix(['+', '-']).unwrap_or(arg);
-        !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit())
-    };
-    match segment.name() {
-        "cd" => {
-            !after_the_merge && args.len() == 1 && !args[0].starts_with('-') && literal(&args[0])
-        }
-        "tail" | "head" => {
-            if !after_the_merge {
-                return false;
-            }
-            let mut at = 0;
-            while at < args.len() {
-                let arg = &args[at];
-                if !literal(arg) {
-                    return false;
-                }
-                let own = arg.strip_prefix("-n").or_else(|| arg.strip_prefix("-c"));
-                let bare = arg.len() > 1 && arg[1..].bytes().all(|b| b.is_ascii_digit());
-                if arg == "-n" || arg == "-c" {
-                    at += 1;
-                    if at == args.len() || !literal(&args[at]) || !count(&args[at]) {
-                        return false;
-                    }
-                } else if !(own.is_some_and(count) || (arg.starts_with('-') && bare)) {
-                    // `-n5`, `-c+5`, `-5`: nothing else is a trim of the output
-                    return false;
-                }
-                at += 1;
-            }
-            true
-        }
-        "cut" => {
-            if !after_the_merge {
-                return false;
-            }
-            let mut at = 0;
-            let mut selected = false;
-            while at < args.len() {
-                let arg = &args[at];
-                if !literal(arg) {
-                    return false;
-                }
-                let rest = arg
-                    .strip_prefix("-c")
-                    .or_else(|| arg.strip_prefix("-f"))
-                    .filter(|_| arg.starts_with('-'));
-                let Some(rest) = rest else {
-                    return false;
-                };
-                let list = if rest.is_empty() {
-                    at += 1;
-                    if at == args.len() {
-                        return false;
-                    }
-                    &args[at]
-                } else {
-                    rest
-                };
-                if !literal(list)
-                    || list.is_empty()
-                    || !list
-                        .bytes()
-                        .all(|b| b.is_ascii_digit() || b",-".contains(&b))
-                {
-                    return false;
-                }
-                selected = true;
-                at += 1;
-            }
-            selected
-        }
-        _ => false,
+    if segment.name() != "cd" || args.len() != 1 || args[0].starts_with('-') {
+        return false;
     }
+    let arg = &args[0];
+    !arg.is_empty()
+        && !arg.contains(|c: char| matches!(c, '$' | '`' | '\n' | '\r' | '\0'))
+        && (!arg.starts_with('~') || arg == "~" || arg.starts_with("~/"))
 }
 
 /// The one `gh pr merge` a command holds, when the command is that merge and nothing that could
 /// add to it: `gh` written as `gh` and as itself — behind no wrapper, runner or module —, fed by
 /// nothing, set up by no variable of the line, running on this machine, writing to no file (the
-/// terminal's streams and the bin are not one); beside it at most a `cd` before and one filter of
-/// its output after. The repository is the one the command names, else `named` — and then only
-/// for a command that does not `cd`, since where it would run is then nobody's to check. A flag
-/// the reader does not know, a second repository, head or method, a number that is not a
-/// literal, a repository nobody names, or two merges in one command: none of them is one
-/// operation, and each is asked for itself. A merge that names no method joins only one that
-/// names none: which method the repository then uses is not ours to assume.
+/// terminal's streams and the bin are not one), in plain words; beside it at most a `cd` before,
+/// joined by `&&`. The repository is the one the command names, else `named` — and then only for
+/// a command that does not `cd`, since where it would run is then nobody's to check. A flag the
+/// reader does not know, a second repository, head or method, a number that is not a literal, a
+/// repository nobody names, a pipe, a `;`, `||` or `&`, or two merges in one command: none of
+/// them is one operation, and each is asked for itself. A merge that names no method joins only
+/// one that names none: which method the repository then uses is not ours to assume.
 pub(crate) fn merge_operation(command: &str, named: &str) -> Option<MergeOperation> {
     if command.chars().count() >= 2000 {
         return None;
@@ -4335,12 +4276,21 @@ pub(crate) fn merge_operation(command: &str, named: &str) -> Option<MergeOperati
     if !command.chars().all(|c| {
         c == ' '
             || c.is_ascii_alphanumeric()
-            || matches!(
-                c,
-                '_' | '.' | '/' | '|' | '&' | '<' | '>' | '~' | '+' | ',' | '-'
-            )
+            || matches!(c, '_' | '.' | '/' | '&' | '<' | '>' | '~' | '+' | ',' | '-')
     }) {
         return None;
+    }
+    // What the plain characters still allow: `&&` may join a `cd` to the merge, and `&>`
+    // and `>&` are redirections; nothing else. A line run in the background, an `||`, or a
+    // pipe to anything ends in another command's exit status, not the merge's, and is not
+    // one operation.
+    for (at, c) in command.char_indices() {
+        if c == '&'
+            && !command[at + 1..].starts_with(['&', '>'])
+            && !command[..at].ends_with(['>', '&'])
+        {
+            return None;
+        }
     }
     let part = |s: &str| {
         !s.is_empty()
@@ -4351,8 +4301,6 @@ pub(crate) fn merge_operation(command: &str, named: &str) -> Option<MergeOperati
     };
     let mut found: Vec<MergeOperation> = Vec::new();
     let mut changed_dir = false;
-    let mut cds = 0;
-    let mut filters = 0;
     // Read without the environment, so that every variable a segment carries was set by the line.
     if command.trim().is_empty() {
         return None;
@@ -4424,19 +4372,12 @@ pub(crate) fn merge_operation(command: &str, named: &str) -> Option<MergeOperati
             });
             continue;
         }
-        if !beside_a_merge(&segment, !found.is_empty()) {
+        // Only a `cd` before the merge, one of them: anything after it reads its output or
+        // its exit status, and is a command of its own.
+        if !found.is_empty() || changed_dir || !beside_a_merge(&segment) {
             return None;
         }
-        // One `cd` before and one filter after: more than one of either is a command of its own.
-        if segment.name() == "cd" {
-            cds += 1;
-        } else {
-            filters += 1;
-        }
-        if cds > 1 || filters > 1 {
-            return None;
-        }
-        changed_dir |= segment.name() == "cd" || !segment.cwd.is_empty();
+        changed_dir = true;
     }
     let mut merge = (found.len() == 1).then(|| found.swap_remove(0))?;
     if merge.repository.is_empty() {
@@ -15098,8 +15039,9 @@ mod tests {
         for command in [
             format!("gh pr merge 12 --repo Acme/Shop --squash {head}"),
             format!("gh pr merge 12 {head} --squash -R acme/shop"),
-            format!("cd /work/tree && gh pr merge 12 --squash {head} --repo acme/shop | tail -3"),
-            format!("gh pr merge 12 -R acme/shop --squash {head} 2>&1 | cut -c1-200"),
+            format!("cd /work/tree && gh pr merge 12 --squash {head} --repo acme/shop 2>&1"),
+            format!("gh pr merge 12 -R acme/shop --squash {head} > /dev/null"),
+            format!("cd ~ && gh pr merge 12 --squash -R acme/shop {head}"),
         ] {
             assert_eq!(
                 merge_operation(&command, ""),
@@ -15189,7 +15131,7 @@ mod tests {
         );
         assert_eq!(first.action, ASK, "{}", first.reason);
         let ident = first.request["id"].as_str().unwrap().to_string();
-        let wrapped = format!("gh pr merge 12 --match-head-commit {head} --squash | tail -3");
+        let wrapped = format!("gh pr merge 12 -R acme/shop --squash --match-head-commit {head}");
 
         // While it waits, the same merge in another shape, from another checkout, is that question.
         let again = gate_in(&sibling, &sibling_path, &wrapped, "t2");
@@ -15594,9 +15536,20 @@ mod tests {
             format!("{merge} | cut -d x -f 1"),
             format!("{merge} | cut -f /etc/passwd"),
             format!("{merge} | cut"),
-            // One directory before, one filter after.
+            // A filter of its output, a line in the background, an `||`, a `~` naming another
+            // home, or digits the reader takes for a file descriptor the shell takes for a word.
             format!("cd /a && cd /b && {merge}"),
+            format!("{merge} | tail -3"),
             format!("{merge} | tail -3 | head -2"),
+            format!("cd /work/tree && {merge} | head -5"),
+            format!("{merge} &"),
+            format!("cd /tmp & {merge}"),
+            format!("cd /tmp || {merge}"),
+            format!("{merge} || tail -3"),
+            format!("{merge} 99&>/dev/null"),
+            format!("{merge} 1&>/dev/null"),
+            format!("cd ~root && {merge}"),
+            format!("cd ~- && {merge}"),
             // Streams to each other and the bin: nothing else.
             format!("{merge} <&1"),
             format!("{merge} < /dev/null"),
@@ -15654,22 +15607,17 @@ mod tests {
             merge_operation("pushd ../other && gh pr merge 12 --squash", "acme/shop"),
             None
         );
-        // What may stand beside the merge: a directory before, a filter of its output after.
+        // What may stand beside the merge: a directory before, the streams elsewhere.
         for command in [
             format!("cd /work/tree && {merge}"),
-            format!("{merge} | tail -3"),
-            format!("{merge} 2>&1 | tail -n 3"),
-            format!("{merge} | head -n +2"),
-            format!("{merge} | cut -f 1,3-"),
-            format!("{merge} | cut -c1-200"),
-            format!("{merge} | tail -c +100"),
+            format!("cd ~/work/tree && {merge}"),
             format!("{merge} > /dev/null"),
             format!("{merge} 2>/dev/null"),
             format!("{merge} &>/dev/null"),
             format!("{merge} >>/dev/null"),
             format!("{merge} 2>&1"),
-            format!("cd /work/tree && {merge} | head -5"),
             format!("cd ~ && {merge}"),
+            format!("cd /work/tree && {merge} 2>&1 > /dev/null"),
         ] {
             assert_eq!(
                 merge_operation(&command, ""),
@@ -15734,6 +15682,31 @@ mod tests {
             merge_operation_of(&cut).is_none(),
             "answered in the client's own prompt"
         );
+    }
+
+    #[test]
+    fn a_line_written_deeper_than_the_reader_goes_is_not_run() {
+        let _home = Home::new("auth-unread-depth-");
+        let (_dir, repo) = repo_dir("auth-unread-depth-");
+        shop(&repo);
+        let main = project_with(&repo, "");
+        let mut shells = "npm publish".to_string();
+        for _ in 0..7 {
+            shells = format!("bash -c '{}'", shells.replace('\'', "'\\''"));
+        }
+        for line in [
+            "A=$(B=$(C=$(D=$(E=$(F=$(G=$(gh pr merge 12 -R acme/shop --squash)))))))",
+            "echo $(A=$(B=$(C=$(D=$(E=$(F=$(npm publish)))))))",
+            shells.as_str(),
+        ] {
+            let read = gate_in(&main, &repo, line, "t1");
+            assert_eq!(read.action, DENY, "{line}: {}", read.reason);
+            assert_eq!(read.rule, "unreadable-depth", "{line}");
+            assert!(read.reason.contains("commands deep"), "{line}");
+        }
+        // Within reach, the command is read as itself, and asked for.
+        let read = gate_in(&main, &repo, "bash -c 'bash -c \"npm publish\"'", "t2");
+        assert_eq!(read.action, ASK, "{}", read.reason);
     }
 
     #[test]

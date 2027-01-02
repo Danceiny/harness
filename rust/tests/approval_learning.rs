@@ -1216,7 +1216,7 @@ fn one_yes_covers_the_same_merge_through_the_gate_and_a_declaration() {
             false,
         )
     };
-    let other = "gh pr merge 12 --squash | tail -3";
+    let other = "gh pr merge 12 -R acme/shop --squash";
 
     // The gate asks once.
     let (code, said) = gate(
@@ -1407,6 +1407,13 @@ fn a_line_that_hides_a_command_behind_the_merge_is_asked_for_itself() {
         format!("{merge} && sudo {hidden}"),
         format!("sudo {merge}"),
         format!("{merge} | /tmp/evil/tail -3"),
+        // A pipe, the background or an `||`: another command's exit status stands for the merge's.
+        format!("{merge} | tail -3"),
+        format!("{merge} &"),
+        format!("cd /tmp & {merge}"),
+        format!("cd /tmp || {merge}"),
+        format!("{merge} 99&>/dev/null"),
+        format!("cd ~root && {merge}"),
     ] {
         at += 1;
         let (code, said) = gate(&repo, &format!("2027-01-02T00:{at:02}:00Z"), &line);
@@ -1426,6 +1433,23 @@ fn a_line_that_hides_a_command_behind_the_merge_is_asked_for_itself() {
             "{line:?}: asked for itself: {now:?}"
         );
     }
+    // Deeper than the reader goes: refused outright rather than read as what lies outside it.
+    let (code, said) = gate(
+        &repo,
+        "2027-01-02T00:58:00Z",
+        "A=$(B=$(C=$(D=$(E=$(F=$(G=$(gh pr merge 99 -R evil/other --squash)))))))",
+    );
+    assert_eq!(code, 2, "{said}");
+    assert!(said.contains("commands deep"), "{said}");
+    assert_eq!(
+        states()
+            .iter()
+            .filter(|row| row.starts_with("approved "))
+            .count(),
+        1,
+        "{:?}",
+        states()
+    );
     // The merge itself, respelled, is what the yes was for.
     let (code, said) = gate(
         &repo,

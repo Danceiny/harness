@@ -3110,13 +3110,15 @@ pub(crate) fn ask_for_operation(
                     if red { &answer } else { "" },
                     Some(&shown),
                 )?);
+                // Under the rule it was asked under: a filing with no rule of its own could be
+                // answered by a yes given to something else that reads the same.
                 file_request(
                     project,
                     &text_of(&request, "scenario"),
                     &text_of(&request, "scope"),
                     &text_of(&request, "what"),
                     command,
-                    "",
+                    rule,
                     "declared",
                     "",
                     "",

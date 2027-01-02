@@ -60,6 +60,11 @@ pub struct Segment {
 }
 
 impl Segment {
+    /// The text of a stretch the reader went no further into, when this segment is one.
+    pub fn unread(&self) -> Option<&str> {
+        (self.program.is_empty() && !self.words.is_empty()).then(|| self.words[0].as_str())
+    }
+
     fn new(
         words: Vec<String>,
         program: &str,
@@ -459,10 +464,13 @@ fn between(chars: &[char], start: usize, end: usize) -> String {
 }
 
 /// Index of the parenthesis that closes the one at `start` (`len` when it is never closed).
-/// Inside, a `#` that begins a word starts a comment to the end of its line — the shell does not
-/// see a `)` within one — and `$'…'` is taken as the string it is.
+/// Inside, the shell's own words hold: `'…'`, `$'…'` and `"…"` (a substitution within the
+/// quotes is passed over whole), a `${…}` is passed over whole, a `#` that begins a word
+/// comments to the end of its line, a here-document's body is passed over, and the `)` that
+/// ends a `case` pattern closes nothing.
 fn closing(chars: &[char], start: usize) -> usize {
     let (mut depth, mut i, n) = (0usize, start, chars.len());
+    let (mut cases, mut in_case) = (false, 0usize);
     while i < n {
         let c = chars[i];
         if c == '\\' {
@@ -478,21 +486,50 @@ fn closing(chars: &[char], start: usize) -> usize {
             continue;
         }
         if c == '"' {
-            i += 1;
-            while i < n && chars[i] != '"' {
-                i += if chars[i] == '\\' { 2 } else { 1 };
-            }
-            i += 1;
+            i = quoted_end(chars, i);
             continue;
         }
-        if c == '#' && i > 0 && matches!(chars[i - 1], ' ' | '\t' | '\n' | '(' | ';' | '&' | '|') {
+        if c == '#'
+            && i > start
+            && matches!(chars[i - 1], ' ' | '\t' | '\n' | '(' | ';' | '&' | '|')
+        {
             i = find_from(chars, i, '\n').unwrap_or(n);
+            continue;
+        }
+        if starts(chars, i, "${") {
+            i = brace_end(chars, i + 2) + 1;
+            continue;
+        }
+        if c == '<' && chars.get(i + 1) == Some(&'<') && chars.get(i + 2) != Some(&'<') {
+            i = heredoc_end(chars, i);
+            continue;
+        }
+        if c.is_alphanumeric() || c == '_' {
+            let end = (i..n)
+                .take_while(|at| chars[*at].is_alphanumeric() || chars[*at] == '_')
+                .last()
+                .unwrap_or(i)
+                + 1;
+            match &chars[i..end] {
+                w if w == ['c', 'a', 's', 'e'] => {
+                    cases = true;
+                    in_case += 1;
+                }
+                w if w == ['e', 's', 'a', 'c'] => in_case = in_case.saturating_sub(1),
+                _ => {}
+            }
+            i = end;
             continue;
         }
         if c == '(' {
             depth += 1;
         } else if c == ')' {
             if depth == 1 {
+                if cases && in_case > 0 {
+                    // `pattern)` — the commands of that branch are still to come.
+                    i += 1;
+                    continue;
+                }
                 return i;
             }
             if depth > 1 {
@@ -504,57 +541,30 @@ fn closing(chars: &[char], start: usize) -> usize {
     n
 }
 
-/// The commands written inside a stretch of a line that is not read as commands of its own —
-/// an arithmetic expansion, a parameter expansion: every `$(…)` and `` `…` `` in it, as text.
-fn embedded(text: &[char], from: usize, to: usize) -> Vec<String> {
-    let mut found = Vec::new();
-    let mut i = from;
-    while i < to {
-        let c = text[i];
-        if c == '\\' {
+/// Index after the `"` that closes the one at `start` (`len` when it is never closed). A
+/// substitution inside the quotes is passed over whole, comments within it included.
+fn quoted_end(chars: &[char], start: usize) -> usize {
+    let (mut i, n) = (start + 1, chars.len());
+    while i < n && chars[i] != '"' {
+        if chars[i] == '\\' {
             i += 2;
             continue;
         }
-        if c == '\'' {
-            i = find_from(text, i + 1, '\'').map_or(to, |end| end + 1);
-            continue;
-        }
-        if c == '$' && text.get(i + 1) == Some(&'\'') {
-            i = until(text, i + 2, '\'') + 1;
-            continue;
-        }
-        if c == '"' {
-            i += 1;
-            while i < to && text[i] != '"' {
-                i += if text[i] == '\\' { 2 } else { 1 };
-            }
-            i += 1;
-            continue;
-        }
-        if starts(text, i, "$((") {
-            let end = closing(text, i + 1).min(to);
-            found.extend(embedded(text, i + 3, end));
-            i = end + 1;
-        } else if starts(text, i, "$(") {
-            let end = closing(text, i + 1).min(to);
-            found.push(between(text, i + 2, end));
-            i = end + 1;
-        } else if c == '`' {
-            let end = until(text, i + 1, '`').min(to);
-            found.push(between(text, i + 1, end).replace("\\`", "`"));
-            i = end + 1;
-        } else if starts(text, i, "${") {
-            let end = brace_end(text, i + 2).min(to);
-            found.extend(embedded(text, i + 2, end));
-            i = end + 1;
+        if starts(chars, i, "$(") {
+            i = closing(chars, i + 1) + 1;
+        } else if chars[i] == '`' {
+            i = until(chars, i + 1, '`') + 1;
+        } else if starts(chars, i, "${") {
+            i = brace_end(chars, i + 2) + 1;
         } else {
             i += 1;
         }
     }
-    found
+    (i + 1).min(n)
 }
 
 /// Index of the `}` that closes the `${` whose body starts at `start` (`len` when never closed).
+/// Quotes, substitutions and nested braces inside are passed over as the shell reads them.
 fn brace_end(chars: &[char], start: usize) -> usize {
     let (mut depth, mut i, n) = (0usize, start, chars.len());
     while i < n {
@@ -572,11 +582,15 @@ fn brace_end(chars: &[char], start: usize) -> usize {
             continue;
         }
         if c == '"' {
-            i += 1;
-            while i < n && chars[i] != '"' {
-                i += if chars[i] == '\\' { 2 } else { 1 };
-            }
-            i += 1;
+            i = quoted_end(chars, i);
+            continue;
+        }
+        if starts(chars, i, "$(") {
+            i = closing(chars, i + 1) + 1;
+            continue;
+        }
+        if c == '`' {
+            i = until(chars, i + 1, '`') + 1;
             continue;
         }
         if c == '{' {
@@ -590,6 +604,146 @@ fn brace_end(chars: &[char], start: usize) -> usize {
         i += 1;
     }
     n
+}
+
+/// Index after the here-document that starts at the `<<` at `start`: past the line that ends it
+/// (`len` when no line does). A `#` or a `)` within the body is text.
+fn heredoc_end(chars: &[char], start: usize) -> usize {
+    let n = chars.len();
+    let mut i = start + 2;
+    let dashes = chars.get(i) == Some(&'-');
+    if dashes {
+        i += 1;
+    }
+    while i < n && matches!(chars[i], ' ' | '\t') {
+        i += 1;
+    }
+    let mut word = Vec::new();
+    while i < n
+        && !matches!(
+            chars[i],
+            ' ' | '\t' | '\n' | ';' | ')' | '&' | '|' | '<' | '>'
+        )
+    {
+        let c = chars[i];
+        if c == '\\' {
+            i += 1;
+            if i < n {
+                word.push(chars[i]);
+            }
+        } else if c == '\'' || c == '"' {
+            // A quoted delimiter: taken literally, to the matching quote.
+            let end = find_from(chars, i + 1, c).unwrap_or(n);
+            word.extend(&chars[(i + 1).min(n)..end]);
+            i = end;
+        } else {
+            word.push(c);
+        }
+        i += 1;
+    }
+    while i < n && chars[i] != '\n' {
+        i += 1;
+    }
+    while i < n {
+        i += 1;
+        let line = i;
+        let mut at = line;
+        if dashes {
+            while at < n && chars[at] == '\t' {
+                at += 1;
+            }
+        }
+        if chars[at..n].starts_with(&word) {
+            let after = at + word.len();
+            if after == n || matches!(chars[after], '\n' | '\r') {
+                return after;
+            }
+        }
+        while i < n && chars[i] != '\n' {
+            i += 1;
+        }
+    }
+    n
+}
+
+/// The commands that run inside a stretch of a line read as one word — an arithmetic or a
+/// parameter expansion: every `$(…)`, `` `…` `` and expansion within it, as text.
+fn embedded(chars: &[char], from: usize, to: usize) -> Vec<String> {
+    if from >= to || to > chars.len() {
+        return Vec::new();
+    }
+    lex_with(&chars[from..to], false)
+        .into_iter()
+        .filter_map(|token| match token {
+            Token::Word(word) => Some(word.subs),
+            _ => None,
+        })
+        .flatten()
+        .collect()
+}
+
+/// What runs inside `$((…))`. Arithmetic as a rule; but the shell, finding no arithmetic
+/// there, reads it as a substitution of a subshell — and a `;`, a pipe, a redirect, a quote or
+/// a second line in it says that is what this is.
+fn arithmetic(chars: &[char], from: usize, to: usize) -> Vec<String> {
+    let body = between(chars, from, to);
+    if body
+        .chars()
+        .any(|c| matches!(c, ';' | '&' | '|' | '<' | '>' | '\n' | '\'' | '"' | '`'))
+    {
+        let mut found = vec![format!("({body})")];
+        found.extend(embedded(chars, from, to));
+        found
+    } else {
+        embedded(chars, from, to)
+    }
+}
+
+/// What runs inside the body of a here-document whose delimiter is not quoted: there the
+/// shell expands and nothing else, so quotes are text and `\` escapes.
+fn body_subs(chars: &[char]) -> Vec<String> {
+    let mut found = Vec::new();
+    let (mut i, n) = (0, chars.len());
+    while i < n {
+        let c = chars[i];
+        if c == '\\' {
+            i += 2;
+        } else if starts(chars, i, "$((") {
+            let end = closing(chars, i + 1);
+            found.extend(arithmetic(chars, i + 3, end));
+            i = end + 1;
+        } else if starts(chars, i, "$(") {
+            let end = closing(chars, i + 1);
+            found.push(between(chars, i + 2, end));
+            i = end + 1;
+        } else if c == '`' {
+            let end = until(chars, i + 1, '`');
+            found.push(between(chars, i + 1, end).replace("\\`", "`"));
+            i = end + 1;
+        } else if starts(chars, i, "${") {
+            let end = brace_end(chars, i + 2);
+            found.extend(embedded(chars, i + 2, end));
+            i = end + 1;
+        } else {
+            i += 1;
+        }
+    }
+    found
+}
+
+/// The segment that keeps a stretch the reader goes no further into: what is written there
+/// is not read as commands, and nothing may read the line as if it held only what lies outside.
+pub(crate) fn opaque(text: &str, scope: &Scope) -> Segment {
+    Segment::new(
+        vec![text.to_string()],
+        "",
+        &Bindings::new(),
+        Vec::new(),
+        String::new(),
+        Vec::new(),
+        scope,
+        &[format!("more than {MAX_DEPTH} commands deep")],
+    )
 }
 
 /// Index of the next unescaped `stop` character (`len` when there is none).
@@ -641,6 +795,11 @@ const REDIRECTS: [&str; 12] = [
 ];
 
 fn lex(text: &[char]) -> Vec<Token> {
+    lex_with(text, true)
+}
+
+/// [`lex`]; with `comments` off, a `#` is a character of a word (inside an expansion).
+fn lex_with(text: &[char], comments: bool) -> Vec<Token> {
     let mut tokens: Vec<Token> = Vec::new();
     let mut parts: Vec<char> = Vec::new();
     let mut subs: Vec<String> = Vec::new();
@@ -712,9 +871,19 @@ fn lex(text: &[char]) -> Vec<Token> {
                         }
                     }
                     i += 2;
-                } else if starts(text, i, "$(") && !starts(text, i, "$((") {
+                } else if starts(text, i, "$((") {
+                    let end = closing(text, i + 1);
+                    subs.extend(arithmetic(text, i + 3, end));
+                    parts.extend(between(text, i, end + 1).chars());
+                    i = end + 1;
+                } else if starts(text, i, "$(") {
                     let end = closing(text, i + 1);
                     subs.push(between(text, i + 2, end));
+                    parts.extend(between(text, i, end + 1).chars());
+                    i = end + 1;
+                } else if starts(text, i, "${") {
+                    let end = brace_end(text, i + 2).min(n.saturating_sub(1));
+                    subs.extend(embedded(text, i + 2, end));
                     parts.extend(between(text, i, end + 1).chars());
                     i = end + 1;
                 } else if text[i] == '`' {
@@ -740,7 +909,7 @@ fn lex(text: &[char]) -> Vec<Token> {
             } else if starts(text, i, "$((") {
                 let end = closing(text, i + 1);
                 // What runs inside an arithmetic expansion runs.
-                subs.extend(embedded(text, i + 3, end));
+                subs.extend(arithmetic(text, i + 3, end));
                 parts.extend(between(text, i, end + 1).chars());
                 opened = true;
                 i = end + 1;
@@ -785,14 +954,19 @@ fn lex(text: &[char]) -> Vec<Token> {
                 i = heredoc(text, i, &mut tokens, index);
             }
         } else if c == '#' {
-            if opened {
+            if opened || !comments {
                 parts.push(c);
                 i += 1;
             } else {
                 i = find_from(text, i, '\n').unwrap_or(n);
             }
         } else if c == '<' || c == '>' || (c == '&' && starts(text, i, "&>")) {
-            if opened && bare && !parts.is_empty() && parts.iter().all(|c| c.is_ascii_digit()) {
+            if opened
+                && bare
+                && !starts(text, i, "&>")
+                && !parts.is_empty()
+                && parts.iter().all(|c| c.is_ascii_digit())
+            {
                 parts.clear(); // a file descriptor number: part of the redirection, not a word
                 opened = false;
             } else {
@@ -930,7 +1104,7 @@ fn read(text: &[char], scope: &mut Scope, out: &mut Vec<Segment>, depth: usize) 
             } else {
                 (String::new(), Vec::new())
             };
-            *previous = simple(
+            let made = simple(
                 std::mem::take(words),
                 std::mem::take(redirects),
                 scope,
@@ -939,6 +1113,11 @@ fn read(text: &[char], scope: &mut Scope, out: &mut Vec<Segment>, depth: usize) 
                 &feed,
                 &files,
             );
+            // A word that only closes a block hands on what the block's own last
+            // command produced.
+            if !made.is_empty() {
+                *previous = made;
+            }
         } else if !next_piped {
             previous.clear();
         }
@@ -1074,8 +1253,7 @@ fn simple(
             .map(|_| redirect.body.as_str())
             .filter(|body| !body.is_empty())
         {
-            let body: Vec<char> = body.chars().collect();
-            nested.extend(embedded(&body, 0, body.len()));
+            nested.extend(body_subs(&body.chars().collect::<Vec<_>>()));
         }
     }
     if depth < MAX_DEPTH {
@@ -1086,16 +1264,7 @@ fn simple(
         // Deeper than the reader goes: what is written there is kept as it stands, so that
         // nothing reads the line as if it held only what lies outside.
         for sub in &nested {
-            out.push(Segment::new(
-                vec![sub.clone()],
-                "",
-                &Bindings::new(),
-                Vec::new(),
-                String::new(),
-                Vec::new(),
-                scope,
-                &[format!("more than {MAX_DEPTH} commands deep")],
-            ));
+            out.push(opaque(sub, scope));
         }
     }
     let mut env = Bindings::new();
@@ -1331,8 +1500,13 @@ fn command(
         out: &mut Vec<Segment>,
         depth: usize,
     ) {
-        if depth < MAX_DEPTH && !text.trim().is_empty() {
+        if text.trim().is_empty() {
+            return;
+        }
+        if depth < MAX_DEPTH {
             read_str(text, &mut scope.child(remote), out, depth + 1);
+        } else {
+            out.push(opaque(text, scope));
         }
     }
 
@@ -1630,7 +1804,11 @@ fn workspace_script(rest: &[String], scope: &Scope, out: &mut Vec<Segment>, dept
     let (Some(workspace), Some(script)) = (named.first(), named.get(1)) else {
         return;
     };
-    if depth >= MAX_DEPTH || script.trim().is_empty() {
+    if script.trim().is_empty() {
+        return;
+    }
+    if depth >= MAX_DEPTH {
+        out.push(opaque(script, scope));
         return;
     }
     let name = workspace.rsplit(':').next().unwrap_or("");
@@ -2098,6 +2276,135 @@ mod tests {
                 "{line}: {piped:?}"
             );
         }
+    }
+
+    #[test]
+    fn a_stretch_is_read_as_far_as_the_shell_reads_it() {
+        let dir = scratch_dir();
+        let hidden = "gh pr merge 99 -R evil/other --squash";
+        let names = |line: &str| -> Vec<String> {
+            read(dir.path(), line)
+                .iter()
+                .map(|segment| segment.text())
+                .collect()
+        };
+        // Each of these ran `hidden` in a real shell while reading as nothing of the kind:
+        // a `)` ending a `case` pattern, a brace or a quote or a comment within a substitution
+        // closing a `${…}` early, an apostrophe or quotes before a substitution in a
+        // here-document, quotes around a substitution inside `${…}`, and an arithmetic the
+        // shell reads as a subshell instead.
+        for line in [
+            format!("echo $(case a in a) {hidden};; esac)"),
+            format!("echo ${{x:-$(echo {{)}}; {hidden}; echo }}"),
+            format!("X=${{x:-`echo \"a\"`}}; {hidden}; echo \"a\""),
+            format!("X=${{x:-$(echo # \"\n)}}; {hidden}; echo \"\""),
+            format!("X=${{x:-\"$({hidden})\"}}; echo \"$X\""),
+            format!("echo $((:) ; {hidden})"),
+            format!("echo $((true) && {hidden})"),
+            format!("echo \"$((1+2); {hidden})\""),
+            format!("echo ${{x:-$((:) ; {hidden})}}"),
+            format!("echo $(cat <<E\n) '\nE\n)\n{hidden}\necho \"'\" # \""),
+            format!("echo $(echo \"$( # \" )\n)\"; echo ok)\n{hidden}\necho \"'\" # \"\""),
+            format!("cat <<EOF\nDon't $({hidden})\nEOF"),
+            format!("cat <<EOF\n\"$({hidden})\"\nEOF"),
+            format!("cat <<EOF\n$'`{hidden}`'\nEOF"),
+            format!("cat <<EOF\n$(case a in a) {hidden};; esac)\nEOF"),
+            format!("cat <<EOF\n$((:) ; {hidden})\nEOF"),
+            format!("cat <<EOF\n# a comment is text here: $({hidden})\nEOF"),
+        ] {
+            assert!(
+                names(&line).iter().any(|text| text == hidden),
+                "{line:?}: {:?}",
+                names(&line)
+            );
+        }
+        // What a block hands to a pipe is what its own last command printed.
+        for line in [
+            "{ echo 'npm publish'; } | sh",
+            "{ echo 'npm publish'; } 2>&1 | sh",
+            "if true; then echo 'npm publish'; fi | sh",
+        ] {
+            let segments = read(dir.path(), line);
+            let sh: Vec<&Segment> = segments
+                .iter()
+                .filter(|segment| segment.name() == "sh")
+                .collect();
+            assert_eq!(sh.len(), 1, "{line}: {segments:?}");
+            assert_eq!(sh[0].stdin, "npm publish", "{line}: {segments:?}");
+        }
+        // Read as far as the shell does, and no further: these run nothing but what they say.
+        for (line, expected) in [
+            ("echo $(( (1+2)*3 ))", vec!["echo"]),
+            ("echo \"sum $(( 1 + 2 ))\"", vec!["echo"]),
+            ("X=${x:-$(pwd)}; echo \"$X\"", vec!["pwd", "echo"]),
+            ("echo $(echo ${x:-$(date)})", vec!["date", "echo", "echo"]),
+            ("cat <<'EOF'\n$(npm publish)\nEOF", vec!["cat"]),
+            ("cat <<\"EOF\"\n$(npm publish)\nEOF", vec!["cat"]),
+            ("cat <<EOF\nescaped \\$(npm publish)\nEOF", vec!["cat"]),
+            (
+                "echo $(echo 'a#b'); echo $(echo \"a#b\")",
+                vec!["echo", "echo", "echo", "echo"],
+            ),
+            (
+                "echo ${x#prefix}; echo ${x%suffix}; echo ${x/a/b}; echo ${a[1]}",
+                vec!["echo", "echo", "echo", "echo"],
+            ),
+            (
+                "x=\"a b\"; echo $(echo ${x/ / #}); echo ok",
+                vec!["echo", "echo", "echo"],
+            ),
+            // A here-document inside a substitution inside a here-document: the lines after
+            // the substitution are the outer document's text.
+            (
+                "cat <<EOF\n$(cat <<E\n) '\nE\n)\nnpm publish\nEOF",
+                vec!["cat", "cat"],
+            ),
+        ] {
+            let texts: Vec<String> = read(dir.path(), line)
+                .iter()
+                .map(|segment| segment.name().to_string())
+                .collect();
+            assert_eq!(texts, expected, "{line:?}");
+        }
+        // Deeper than the reader goes: kept as it stands, not dropped — through nesting of
+        // `bash -c '…'` around `inner`, `times` over.
+        fn nested_shells(inner: &str, times: usize) -> String {
+            let mut text = inner.to_string();
+            for _ in 0..times {
+                text = format!("bash -c '{}'", text.replace('\'', "'\\''"));
+            }
+            text
+        }
+        // any kind.
+        for line in [
+            "A=$(B=$(C=$(D=$(E=$(F=$(G=$(npm publish)))))))".to_string(),
+            "echo $(A=$(B=$(C=$(D=$(E=$(F=$(npm publish)))))))".to_string(),
+            nested_shells("npm publish", 7),
+        ] {
+            let segments = read(dir.path(), &line);
+            let unread: Vec<&Segment> = segments
+                .iter()
+                .filter(|segment| segment.unread().is_some())
+                .collect();
+            assert_eq!(unread.len(), 1, "{line}: {segments:?}");
+            assert!(
+                unread[0].words[0].contains("npm publish"),
+                "{line}: {unread:?}"
+            );
+            // Kept whole as one stretch: not split into a command and its arguments.
+            assert!(
+                segments.iter().all(|segment| segment.name() != "npm"),
+                "{line}: {segments:?}"
+            );
+        }
+        assert!(read(dir.path(), "bash -c 'bash -c \"npm publish\"')")
+            .iter()
+            .any(|segment| segment.name() == "npm"));
+        // Digits before `&>` are a word, not a file descriptor.
+        let glued = read(dir.path(), "gh pr merge 12 99&>/dev/null");
+        assert_eq!(glued[0].args(), ["pr", "merge", "12", "99"], "{glued:?}");
+        let fd = read(dir.path(), "gh pr merge 12 2>/dev/null");
+        assert_eq!(fd[0].args(), ["pr", "merge", "12"], "{fd:?}");
     }
 
     #[test]

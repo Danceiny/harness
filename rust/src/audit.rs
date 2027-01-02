@@ -77,8 +77,10 @@ const WITH_VERBS: [&str; 45] = [
     "yarn",
 ];
 /// Words of the shell that act on nothing outside it.
-const PLUMBING: [&str; 12] = [
+const PLUMBING: [&str; 16] = [
     "cd", "pushd", "popd", "export", "set", "unset", "source", ".", ":", "true", "[", "test",
+    // A block's closing word, kept as a segment only for what was redirected onto it.
+    "}", "fi", "done", "esac",
 ];
 
 fn dir(project: &Project) -> PathBuf {

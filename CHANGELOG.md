@@ -8,6 +8,20 @@ All notable changes to this project are recorded here. The format follows
 
 ## [Unreleased]
 
+## [Desktop 0.0.4] - 2027-01-02
+Changes in the bundled CLI and Mac build.
+- The bundled CLI remembers selected telemetry categories per destination. <!-- desktop feature desk004-scope -->
+- Upgrades preserve older partial grants without enrolling users in new business metrics. <!-- desktop fix desk004-legacy -->
+- An older client writing shared state no longer erases the newer category selection. <!-- desktop fix desk004-mixed -->
+- Narrowing a grant removes excluded counters from queued reports while preserving eligible receipts. <!-- desktop fix desk004-queue -->
+- Managed workspaces can cap categories regardless of individual selections. <!-- desktop feature desk004-ceiling -->
+- Branch reviews include the checks attached to the task. <!-- desktop feature desk004-review -->
+- Resuming work surfaces previously missed check failures. <!-- desktop feature desk004-resume -->
+- Delivery reports combine effort across repositories for a single business outcome. <!-- desktop feature desk004-delivery -->
+- Policy stops stay out of the approval queue. <!-- desktop fix desk004-policy -->
+- An approval timeout no longer teaches the system that a user deliberately refused. <!-- desktop fix desk004-timeout -->
+- Mac builds work with Rust 1.96 again. <!-- desktop fix desk004-build -->
+
 ## [0.2.27] - 2027-01-02
 - Choose telemetry categories once per destination. Future metrics in a selected category inherit the same choice. <!-- cli feature category-consent -->
 - Preserve prior sharing and pending receipts through one optional migration review. <!-- cli feature category-migration -->

@@ -153,3 +153,13 @@ harness task inquire "当时为什么没选 HedgingStrategy B？" \
 - [概念——任务](concepts.zh-CN.md)
 - [任务 ID](task-ids.zh-CN.md)
 - [交接](concepts.zh-CN.md#交接)
+
+## 评估项目试用
+
+本地运行 `python3 scripts/task-lifecycle-replay.py labels.jsonl capture.jsonl`。
+每行一个消息对象，按 id 和 parts 中的 part_id 对齐。独立标注 route 及已有任务的 target，
+采集同一组标识下的分诊预览 JSON。停止检查用例需标注布尔值 released。
+测试程序实测后可在采集文件中补充 released、manual_calls、duplicate_tasks 和
+unauthorized_releases。工具读取这些测量值，不从消息推断。退出码 0 表示测量齐全且无差异，
+1 表示发现错误，2 表示输入非法，3 表示测量不全。采集结果留在本地。
+用 `python3 scripts/task-lifecycle-replay-test.py` 验证评估程序。

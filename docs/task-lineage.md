@@ -172,3 +172,14 @@ Implementation: [`task_recall.rs`](../rust/src/task_recall.rs), [`tasks::inquire
 - [Concepts — Task](concepts.md)
 - [Task ids](task-ids.md)
 - [Handoff](concepts.md#handoff)
+## Evaluate an opt-in trial
+
+Run `python3 scripts/task-lifecycle-replay.py labels.jsonl capture.jsonl` locally.
+Use one object per message. Independently label each id with parts containing part_id,
+route and target for existing tasks. Capture the JSON output of the route preview with
+the same identifiers. Supply a Boolean released label for Stop cases. Add observed
+released, manual_calls, duplicate_tasks and unauthorized_releases from the test driver
+when measured. The tool reads those values and does not infer them from prompt text.
+Exit 0 requires all measurements and no mismatches. Exit 1 means a failure, 2 invalid
+input and 3 incomplete measurement. Keep captures local. Use
+`python3 scripts/task-lifecycle-replay-test.py` to exercise the evaluator.

@@ -211,24 +211,34 @@ fn select(report: &mut Value, book: &Book, cap: usize, passes: u64, paused: bool
         .remaining(passes)
         .min(report["model_headroom_passes"].as_u64().unwrap_or(u64::MAX));
     let mut roots: Vec<_> = book.workers.values().map(|w| w.root.clone()).collect();
+    // Who holds each root, so a deferred row can name who took its workspace (#708).
+    let mut holders: Vec<(PathBuf, String)> = book
+        .workers
+        .iter()
+        .map(|(id, w)| (w.root.clone(), id.clone()))
+        .collect();
     // Manual agents and live lanes use the same CPU and memory as our own children.
     for row in report["waiting"].as_array().into_iter().flatten() {
-        if (row["occupied"] == true || row["state"] == "active")
-            && !book
-                .workers
-                .contains_key(row["id"].as_str().unwrap_or_default())
+        let id = row["id"].as_str().unwrap_or_default().to_owned();
+        if (row["occupied"] == true || row["state"] == "active") && !book.workers.contains_key(&id)
         {
-            roots.push(util::realpath(Path::new(
-                row["root"].as_str().unwrap_or_default(),
-            )));
+            let root = util::realpath(Path::new(row["root"].as_str().unwrap_or_default()));
+            roots.push(root.clone());
+            holders.push((root, id));
         }
     }
     let occupied = roots.len();
     let mut selected = Vec::new();
     let incomplete = report["gaps"].as_array().is_some_and(|g| !g.is_empty());
+    let gap_count = report["gaps"].as_array().map_or(0, Vec::len);
+    let mut deferred: Vec<(String, String)> = Vec::new();
     for row in report["ready"].as_array_mut().unwrap() {
         let id = row["id"].as_str().unwrap().to_owned();
         let root = util::realpath(Path::new(row["root"].as_str().unwrap()));
+        let holder = holders
+            .iter()
+            .find(|(held, _)| overlaps(held, &root))
+            .map(|(_, who)| who.clone());
         let why = if paused {
             "paused"
         } else if incomplete {
@@ -237,7 +247,7 @@ fn select(report: &mut Value, book: &Book, cap: usize, passes: u64, paused: bool
             "needs reconciliation"
         } else if book.workers.contains_key(&id) {
             "already reserved"
-        } else if roots.iter().any(|r| overlaps(r, &root)) {
+        } else if holder.is_some() {
             "workspace reserved"
         } else if roots.len() >= cap {
             "capacity"
@@ -248,11 +258,13 @@ fn select(report: &mut Value, book: &Book, cap: usize, passes: u64, paused: bool
         };
         if !why.is_empty() {
             row["deferred"] = json!(why);
+            deferred.push((id, why.to_string()));
             continue;
         }
         let n = left.min(3);
         left -= n;
         roots.push(root.clone());
+        holders.push((root.clone(), id.clone()));
         selected.push(Launch {
             id,
             root,
@@ -268,7 +280,127 @@ fn select(report: &mut Value, book: &Book, cap: usize, passes: u64, paused: bool
     report["selected"] = json!(selected.iter().map(|l| &l.id).collect::<Vec<_>>());
     report["faults"] = json!(book.faults);
     report["reservations"] = json!(book.workers);
+    // #708: every ready row the selection left out says why, in words, while `deferred` keeps
+    // its exact code for programs that already read it.
+    let selected_ids: Vec<String> = selected.iter().map(|l| l.id.clone()).collect();
+    let context = NotSelected {
+        cap,
+        occupied,
+        gap_count,
+        paused_by: report["paused_by"].as_str().unwrap_or("").to_string(),
+        pressure: report["pressure"].as_str().unwrap_or("unknown").to_string(),
+        model_limit: report["model_limit"].as_str().map(str::to_string),
+        remaining_passes: book.remaining(passes),
+        holders: holders.clone(),
+        faults: book.faults.clone(),
+        selected_ids,
+    };
+    for row in report["ready"].as_array_mut().unwrap() {
+        let Some(id) = row["id"].as_str().map(str::to_string) else {
+            continue;
+        };
+        if deferred.iter().any(|(deferred_id, _)| deferred_id == &id) {
+            let text = not_selected_reason(row, &root_of(row), &context);
+            row["not_selected"] = json!(text);
+        }
+    }
     selected
+}
+
+fn root_of(row: &Value) -> PathBuf {
+    util::realpath(Path::new(row["root"].as_str().unwrap_or_default()))
+}
+
+/// The state a `select` pass needs to turn a deferred code into a sentence (#708).
+struct NotSelected {
+    cap: usize,
+    occupied: usize,
+    gap_count: usize,
+    paused_by: String,
+    pressure: String,
+    model_limit: Option<String>,
+    remaining_passes: u64,
+    holders: Vec<(PathBuf, String)>,
+    faults: BTreeMap<String, String>,
+    selected_ids: Vec<String>,
+}
+
+/// Why a ready task was not selected, in plain words, listing who or what took the slot (#708).
+fn not_selected_reason(row: &Value, root: &Path, context: &NotSelected) -> String {
+    let id = row["id"].as_str().unwrap_or_default();
+    match row["deferred"].as_str().unwrap_or("") {
+        "paused" => match context.paused_by.as_str() {
+            "stop" => "paused: stop (harness schedule --stop)".into(),
+            "governance" => "paused: governance (governance paused)".into(),
+            _ => "paused: selection paused".into(),
+        },
+        "incomplete inventory" => format!(
+            "incomplete inventory: {} corrupt or unreadable task record(s) in gaps; run `harness govern overview`",
+            context.gap_count
+        ),
+        "needs reconciliation" => format!(
+            "needs reconciliation: a previous reservation has a fault ({}); inspect the schedule ledger before retrying",
+            context
+                .faults
+                .get(id)
+                .map(String::as_str)
+                .unwrap_or("unknown")
+        ),
+        "already reserved" => {
+            "already reserved: the schedule ledger already holds a worker reservation for this task".into()
+        }
+        "workspace reserved" => {
+            let holder = context
+                .holders
+                .iter()
+                .find(|(held, _)| overlaps(held, root))
+                .map(|(_, who)| who.clone());
+            match holder {
+                Some(who) if who == id => {
+                    "workspace reserved: another task shares this workspace with this reservation".into()
+                }
+                Some(who) if context.selected_ids.contains(&who) => format!(
+                    "workspace reserved: higher-ranked {who} took this workspace's slot first"
+                ),
+                Some(who) => format!("workspace reserved: {who} holds this workspace"),
+                None => "workspace reserved: the workspace is already occupied".into(),
+            }
+        }
+        "capacity" => {
+            if context.cap == 0 {
+                format!(
+                    "capacity: 0 slots at pressure {} (cap 0, occupied {})",
+                    context.pressure, context.occupied
+                )
+            } else if context.selected_ids.is_empty() {
+                format!(
+                    "capacity: all {} slot(s) occupied (cap {}, occupied {})",
+                    context.cap, context.cap, context.occupied
+                )
+            } else {
+                format!(
+                    "capacity: higher-ranked {} took the {} available slot(s) (cap {}, occupied {})",
+                    context.selected_ids.join(", "),
+                    context.cap.saturating_sub(context.occupied),
+                    context.cap,
+                    context.occupied
+                )
+            }
+        }
+        "pass or model budget" => {
+            if context.remaining_passes == 0 {
+                "pass or model budget: daily pass budget exhausted (remaining_passes 0)".into()
+            } else if let Some(reason) = &context.model_limit {
+                format!("pass or model budget: model_limit: {reason}")
+            } else {
+                format!(
+                    "pass or model budget: no pass left after reserving for higher-ranked {}",
+                    context.selected_ids.join(", ")
+                )
+            }
+        }
+        why => format!("not selected: {why}"),
+    }
 }
 
 /// A read-only scribe runs outside project directories. Give runnable user work
@@ -478,14 +610,18 @@ pub(crate) fn run(args: &Args) -> Result<i32> {
         let (cap, level) = resource::schedule_capacity(slots, true)?;
         let book = Book::load(&path)?;
         model_room(cap, &mut report)?;
-        select(
-            &mut report,
-            &book,
-            cap,
-            passes,
-            governance::scheduler_paused()? || stop_file.try_exists()?,
-        );
+        let governance_paused = governance::scheduler_paused()?;
+        let stop = stop_file.try_exists()?;
         report["pressure"] = json!(level);
+        // which of the two stops paused selection, for the deferred row's sentence (#708)
+        if governance_paused || stop {
+            report["paused_by"] = json!(if governance_paused {
+                "governance"
+            } else {
+                "stop"
+            });
+        }
+        select(&mut report, &book, cap, passes, governance_paused || stop);
         say(&report.to_string());
         return Ok(EXIT_OK);
     }
@@ -820,6 +956,62 @@ mod tests {
         let mut failed = occupied();
         failed.settle("low", &Value::Null, false);
         assert_eq!(failed.spent, 0);
+    }
+
+    #[test]
+    fn a3_not_selected_states_capacity_workspace_pass_and_paused_reasons() {
+        let _home = Home::new("scheduler-a3-");
+        // capacity: two roots, cap 1; the second names who took the slot.
+        let mut r = snapshot();
+        r["pressure"] = json!("ok");
+        select(&mut r, &Book::default(), 1, 6, false);
+        assert_eq!(r["selected"], json!(["high"]));
+        assert_eq!(r["ready"][0].get("not_selected"), None);
+        let nested = r["ready"][1]["not_selected"].as_str().unwrap();
+        assert!(
+            nested.starts_with("workspace reserved: higher-ranked high took this workspace's slot"),
+            "{nested}"
+        );
+        let other = r["ready"][2]["not_selected"].as_str().unwrap();
+        assert!(
+            other.starts_with("capacity: higher-ranked high took the 1 available slot(s)"),
+            "{other}"
+        );
+        assert!(other.contains("cap 1, occupied 0"), "{other}");
+        // pass budget: left becomes 0 after reserving 3 passes for the first.
+        let mut r = snapshot();
+        r["pressure"] = json!("ok");
+        select(&mut r, &Book::default(), 4, 3, false);
+        assert_eq!(r["selected"], json!(["high"]));
+        let other = r["ready"][2]["not_selected"].as_str().unwrap();
+        assert!(other.starts_with("pass or model budget: "), "{other}");
+        // paused names which stop paused admission.
+        let mut r = snapshot();
+        r["pressure"] = json!("ok");
+        r["paused_by"] = json!("stop");
+        select(&mut r, &Book::default(), 4, 6, true);
+        assert_eq!(r["selected"], json!([]));
+        let why = r["ready"][0]["not_selected"].as_str().unwrap();
+        assert!(why == "paused: stop (harness schedule --stop)", "{why}");
+        // critical pressure is named as cap 0.
+        let mut r = snapshot();
+        r["pressure"] = json!("critical");
+        select(&mut r, &Book::default(), 0, 6, false);
+        let why = r["ready"][0]["not_selected"].as_str().unwrap();
+        assert!(
+            why.starts_with("capacity: 0 slots at pressure critical"),
+            "{why}"
+        );
+        // incomplete inventory names the gaps count.
+        let mut r = snapshot();
+        r["pressure"] = json!("ok");
+        r["gaps"] = json!(["T-bad: unreadable", "T-gone: missing"]);
+        select(&mut r, &Book::default(), 4, 6, false);
+        let why = r["ready"][0]["not_selected"].as_str().unwrap();
+        assert!(
+            why.starts_with("incomplete inventory: 2 corrupt or unreadable task record(s)"),
+            "{why}"
+        );
     }
 
     #[test]

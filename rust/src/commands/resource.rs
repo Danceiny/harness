@@ -888,14 +888,16 @@ pub(crate) fn pressure_level() -> Result<String> {
 }
 
 /// Scheduling never lets the single-slot exception override critical pressure.
-/// A preview samples without updating the machine's pressure history.
+/// A preview samples without updating the machine's pressure history, writes nothing and starts
+/// no process (#708): it reads the fixture or the host's own counters in-process.
 pub(crate) fn schedule_capacity(slots: usize, preview: bool) -> Result<(usize, String)> {
     let cfg = config(true)?;
     let level = if preview {
         let sample = match env::var_os("HARNESS_RESOURCE_PRESSURE_FILE") {
             Some(file) => sample_fixture(Path::new(&file)),
-            None => sample_host(&Value::Null, 0, epoch_ms()),
+            None => sample_host_in_process(),
         };
+        // An unreadable fixture or an unknown sample expands nothing (#708): unknown keeps cap 0.
         sample.level.unwrap_or("unknown").to_owned()
     } else {
         let p = observe_pressure(&root()?, &cfg.pressure, util::LOCK_TIMEOUT)?;
@@ -916,6 +918,126 @@ pub(crate) fn schedule_capacity(slots: usize, preview: bool) -> Result<(usize, S
         _ => 0,
     };
     Ok((cap, level))
+}
+
+/// A preview's pressure sample: no subprocess (a child process is an effect a preview must not
+/// have), no file written. On macOS the free percentage comes from the kernel's own VM counters
+/// through `sysctlbyname`, the same numbers `vm_stat` prints, and swap from `vm.swapusage`; on
+/// Linux the `/proc` and cgroup files are read directly. `None` when nothing could be read.
+#[cfg(target_os = "macos")]
+fn sample_host_in_process() -> Sample {
+    let mut stats: libc::vm_statistics64 = unsafe { std::mem::zeroed() };
+    let mut count = libc::HOST_VM_INFO64_COUNT;
+    let rc = unsafe {
+        libc::host_statistics64(
+            libc::mach_host_self(),
+            libc::HOST_VM_INFO64,
+            (&mut stats as *mut libc::vm_statistics64).cast(),
+            &mut count,
+        )
+    };
+    if rc != libc::KERN_SUCCESS {
+        return Sample {
+            source: Some("macos"),
+            level: None,
+            available: false,
+            signals: Value::Null,
+        };
+    }
+    let page_size = unsafe {
+        let mut size: libc::c_int = 0;
+        let mut len = std::mem::size_of::<libc::c_int>();
+        let name = c"hw.pagesize";
+        if libc::sysctlbyname(
+            name.as_ptr(),
+            (&mut size as *mut libc::c_int).cast(),
+            &mut len,
+            std::ptr::null_mut(),
+            0,
+        ) == 0
+            && size > 0
+        {
+            size as u64
+        } else {
+            16_384
+        }
+    };
+    let total = unsafe {
+        let mut size: u64 = 0;
+        let mut len = std::mem::size_of::<u64>();
+        let name = c"hw.memsize";
+        if libc::sysctlbyname(
+            name.as_ptr(),
+            (&mut size as *mut u64).cast(),
+            &mut len,
+            std::ptr::null_mut(),
+            0,
+        ) == 0
+            && size > 0
+        {
+            size
+        } else {
+            0
+        }
+    };
+    let free = (stats.free_count as u64 + stats.inactive_count as u64).saturating_mul(page_size);
+    let free_percent = if total > 0 {
+        Some((free as f64 / total as f64) * 100.0)
+    } else {
+        None
+    };
+    let mut swap_used: Option<u64> = None;
+    let mut swap_total: Option<u64> = None;
+    unsafe {
+        let mut usage: libc::xsw_usage = std::mem::zeroed();
+        let mut len = std::mem::size_of::<libc::xsw_usage>();
+        let name = c"vm.swapusage";
+        if libc::sysctlbyname(
+            name.as_ptr(),
+            (&mut usage as *mut libc::xsw_usage).cast(),
+            &mut len,
+            std::ptr::null_mut(),
+            0,
+        ) == 0
+        {
+            swap_used = Some(usage.xsu_used);
+            swap_total = Some(usage.xsu_total);
+        }
+    }
+    let signals = json!({
+        "memory_free_percent": free_percent,
+        "swap_used_bytes": swap_used,
+        "swap_total_bytes": swap_total,
+        "swap_delta_bytes": Value::Null,
+        "page_size": page_size,
+        "compressor_pages": stats.compressor_page_count as u64,
+        "swapouts": stats.swapouts as u64,
+        "swapouts_delta": Value::Null,
+        "source": "sysctl",
+    });
+    let available = free_percent.is_some() || swap_used.is_some();
+    let level = classify_macos(free_percent, None, None, page_size, swap_used, swap_total);
+    Sample {
+        source: Some("macos"),
+        level,
+        available,
+        signals,
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn sample_host_in_process() -> Sample {
+    sample_linux(&Value::Null, 0)
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+fn sample_host_in_process() -> Sample {
+    Sample {
+        source: None,
+        level: None,
+        available: false,
+        signals: Value::Null,
+    }
 }
 
 /// Sample pressure, apply hysteresis and persist the state. Missing data reads as `ok`.

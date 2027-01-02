@@ -215,7 +215,7 @@ harness [-C <dir>] [--project <id>] <command> [<args>]
 | `harness route` | 哪个模型层级做什么 |
 | `harness delegate` | 把一件有边界的工作作为工单交给某个层级 |
 | `harness drive` | 把无头 Agent 约束在任务上，直到完成、阻塞或预算耗尽 |
-| `harness schedule` | 同一工程师跨项目的去重任务清单：`ready`、带等待原因的 `waiting`、损坏记录进 `gaps`，暂停任务绝不列为就绪。`--passes`/`--slots` 追加容量与选中项，`--once`/`--watch`/`--stop` 控制派工 → [全局调度](global-scheduler.zh-CN.md#跨项目统一任务清单) |
+| `harness schedule` | 同一工程师跨项目的去重任务清单：`ready`、带等待原因的 `waiting`、损坏记录进 `gaps`，暂停任务绝不列为就绪。`--passes`/`--slots` 追加容量与选中项；每个就绪行解释自己（`ordering_basis`，未选中写 `not_selected` 原因），每行带走到根的 `dependency_chain` 并点名循环，预览确定、不启动进程也不调用模型。`--once`/`--watch`/`--stop` 控制派工 → [全局调度](global-scheduler.zh-CN.md#跨项目统一任务清单) |
 | `harness lane start` | 在后台做任务，每个任务一个工作树；超出上限的排队。`--worktree <path>` 使用已有的工作树 → [通道](concepts.zh-CN.md#通道同时在后台做几个任务) |
 | `harness lane list` | 按任务记录和检查结果列出每条通道的状态；默认是手上项目（`--project <id>`，或在仓库外时的当前项目），`--all` 列出所有检出；`--json` |
 | `harness lane wait` | 有通道需要汇报时返回 |

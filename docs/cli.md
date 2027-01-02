@@ -221,7 +221,7 @@ When the command exactly matches the project gate, `harness prove` runs it with 
 | `harness route` | Which model tier does what |
 | `harness delegate` | Hand one bounded piece of work to a tier, as a work order |
 | `harness drive` | Hold a headless agent on the task until it is done, blocked or out of budget |
-| `harness schedule` | One de-duplicated task list across the engineer's projects: `ready`, `waiting` with the reason for each wait, corrupt records as `gaps`, paused tasks never ready. `--passes`/`--slots` add capacity and selection, `--once`/`--watch`/`--stop` control dispatch → [global scheduling](global-scheduler.md#one-list-across-projects) |
+| `harness schedule` | One de-duplicated task list across the engineer's projects: `ready`, `waiting` with the reason for each wait, corrupt records as `gaps`, paused tasks never ready. `--passes`/`--slots` add capacity and selection; every ready row explains itself (`ordering_basis`, and `not_selected` why it was left out), every row carries `dependency_chain` to its roots with cycles named, the preview is deterministic and starts no process or model call. `--once`/`--watch`/`--stop` control dispatch → [global scheduling](global-scheduler.md#one-list-across-projects) |
 | `harness lane start` | Work on tasks in the background, each in its own worktree; what exceeds the limit queues. `--worktree <path>` uses one that exists → [lanes](concepts.md#lanes-several-tasks-in-the-background) |
 | `harness lane list` | How each lane stands, by its task record and checks; the project in hand (`--project <id>` or the current project outside a repository), or `--all` for every checkout; `--json` |
 | `harness lane wait` | Return when a lane has something to tell |

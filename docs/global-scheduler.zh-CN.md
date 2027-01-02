@@ -17,6 +17,17 @@
 
 无法信任的记录逐条报在 `gaps` 里，绝不作为任务列出：读不了的 JSON、缺失的 `task.json`、记录编号与目录不符、未知状态，或不是普通目录的任务目录。`harness govern scan` 与 `harness govern overview` 对同一工程师报出相同的 `gaps`。扫描只读当前工程师自己的目录（`<engineer home>/tasks/`）：同一台机器上其他工程师的任务不会被读取或列出，`gaps` 行也不带机器路径。
 
+## 预览：选中、原因、依赖链与排序依据
+
+预览（不带 `--watch`、`--once`、`--stop` 的 `harness schedule`）逐行解释自己，工程师或脚本都能看出为什么这个任务排第一、那个任务为什么没被选中：
+
+- `selected` 按派工顺序列出选中的任务编号；其余就绪行带 `deferred`（原因代码：`capacity`、`workspace reserved`、`pass or model budget`、`paused`、`incomplete inventory`、`needs reconciliation`、`already reserved`）**以及** `not_selected`（同一原因的文字版）——例如 `capacity: higher-ranked T-a1, T-b1 took the 2 available slot(s) (cap 2, occupied 0)`、`workspace reserved: higher-ranked T-a1 took this workspace's slot first`、`pass or model budget: model_limit: over_budget`、`paused: stop (harness schedule --stop)` 或 `paused: governance (governance paused)`、`incomplete inventory: 1 corrupt or unreadable task record(s) in gaps; run \`harness govern overview\``；
+- 每个就绪行带 `ordering_basis`，即比较器实际用到的依据。`--rank priority`（默认）下：`priority <级别> (<来源>): <理由>`、分数及其五部分（`impact`、`delay`、`dependencies`、`intent`、`waiting`）、`wait bonus <n> (ready since <何时>)`、`ongoing harm from …` 或 `dependencies satisfied`、`dependencies done: …` 或 `no dependencies`，以及平局规则行（`deadline`、人工消息、`created`、编号）和 `human stated order: position N of M`；回滚模式写 `legacy order: …`。`--rank rec05` 下：车道与规则（`排序依据：已提升（等待 ≥ 4h00m），提升后按就绪先后` 或 `排序依据：实际损害从大到小，同损害按就绪先后`）、损害分解（`实际损害 N = 直接 a + 继承 b（来源：…）`）以及相邻两两理由（`排在 X 之后：…` / `排在 X 之前：…`）；
+- 每个就绪行**和**等待行都带 `dependency_chain`，沿 `needs` 展开到根：`T-mid needs T-root (done)`、`T-leaf needs T-mid (queued)` 接 `T-mid needs T-root (done)`、`T-gone needs T-missing (missing)`。循环依赖在回到环上的位置写成 `T-loop-b needs T-loop-a (queued, cycle)` 并停止该分支，`cycle` 保存闭合环路（`["T-loop-a", "T-loop-b", "T-loop-a"]`；`--rank rec05` 原有的 `死锁：` 理由保留）；
+- 顶层 `ranking` 为 `priority` 或 `rec05`；既有等待原因（`reasons`）保持不变。
+
+预览是确定且只读的：同一快照每次输出逐字节相同的 JSON（输出里不含随调用变化的时间戳或随机量；测试用 `HARNESS_NOW` 钉住时钟）。它不启动任何进程（不调用 `git`、`memory_pressure`，也不拉起执行器；压力采样在进程内直接读取内核计数，或用 `HARNESS_RESOURCE_PRESSURE_FILE` 指定夹具），不写工程师目录下的任何文件——任务记录、焦点（`tasks/focus-*`）、`schedule/ledger.json`、模型轮次文件，也不消耗模型额度（`model_room` 只读轮次预算、定价和调用记录）。`cargo test --test schedule_preview` 用真实二进制在临时 home 里逐项验证。
+
 ## 派工与恢复
 
 每位工程师的每日轮次预算按 UTC 结算。一轮对应一次执行器调用，可能包含多次模型请求。绑定计量轮次后，调度器还会查模型预算余量。服务商照常计费和限流。每次派工最多预留三轮，记录在工程师目录的 schedule 子目录中。重启后先核对预留记录，再复用相应容量。
@@ -37,7 +48,7 @@
 
 - **损害只来自观察到的损害。** 任务所在单元的损害是它服务的任务以及沿 `needs`/共享执行边被它挡住的任务正在承受的损害之和——不看 `--urgent`、硬窗口等优先级标签。每个来源任务只计一次（菱形依赖也只计一次）；互相阻塞的环在两侧都点名：`死锁：T-a → T-b → T-a`。共享同一执行（合并 leader）的任务算一个单元、只占一个槽位。
 - **不饥饿界。** 一直就绪、未被撤回的任务，只可能被 `[就绪, 就绪 + promote_after)` 这四小时窗口内就绪的任务抢跑；提升之后，任何更晚就绪的任务都不会排在它前面。排序在 `ahead`/`behind` 与 `reasons` 里写明相邻两两的理由（`a-promoted`、`more-damage`、`older`、`key-order`），每个就绪行带 `rank`、`lane`、`promoted`、`rec05_damage`、`waiting`；等待行带 `rec05_damage`、`cycle`、`waiting_for`。
-- **显式开启。** 不带 `--rank rec05` 时预览与优先级模型（#776）逐字节一致。开启后三个反例成立：循环依赖两方都阻塞并点名环路，环外独立任务照常就绪；声明 `--urgent`/P0 却无观察损害的任务损害为 0，排在有损害任务和已提升等待任务之后；持续有更高损害任务到达也挡不住等待任务满四小时后的提升。
+- **显式开启。** 不带 `--rank rec05` 时就绪顺序与所有既有字段保持优先级模型（#776）的结果（A3 #708 只追加上述解释字段）；`--rank priority` 与默认输出逐字节相同。开启后三个反例成立：循环依赖两方都阻塞并点名环路，环外独立任务照常就绪；声明 `--urgent`/P0 却无观察损害的任务损害为 0，排在有损害任务和已提升等待任务之后；持续有更高损害任务到达也挡不住等待任务满四小时后的提升。
 
 复现：`cargo test --test schedule_rank` 在 Rust 侧重放 `experiments/rec-05/` 全部 17 个夹具与 2 个场景并对照各自手写期望（测试输出即对照表）；`cargo test --test rec05_rank` 用真实 `harness schedule --rank rec05` 二进制在临时 home 里验证同一组规则。
 

@@ -40,7 +40,7 @@ fn idle(output: &str, root: &Path, me: u32) -> bool {
     seen
 }
 
-fn unused(root: &Path) -> bool {
+pub(super) fn unused(root: &Path) -> bool {
     // No process arguments or file names are persisted.
     let Ok(uid) = Command::new("id").arg("-u").output() else {
         return false;
@@ -95,7 +95,13 @@ fn library(path: &Path, kind: &str) -> bool {
 
 mod project;
 mod tests_only;
-pub(super) fn inspect(root: &Path, target: &Path, apply: bool, mode: &str) -> Result<Value> {
+pub(super) fn inspect(
+    root: &Path,
+    target: &Path,
+    apply: bool,
+    mode: &str,
+    runtime: Option<&Path>,
+) -> Result<Value> {
     let guarded = mode != "cold-deps";
     let project = mode == "cold-project";
     let base = target.join("debug");
@@ -186,6 +192,16 @@ pub(super) fn inspect(root: &Path, target: &Path, apply: bool, mode: &str) -> Re
     if apply && ((guarded && !tests_only::retired(root)) || !unused(root)) {
         return Ok(skip("busy_or_unknown"));
     }
+    // Workspace sweeps share the same admission boundary as resource run.
+    let _admission = if let Some(runtime) = runtime.filter(|_| apply) {
+        let lock = crate::util::locked(&super::queue_path(runtime), Duration::from_secs(1))?;
+        if !super::stock::idle(runtime)? {
+            return Ok(skip("busy"));
+        }
+        Some(lock)
+    } else {
+        None
+    };
     let mut locks = Vec::new();
     for name in [".cargo-lock", ".cargo-build-lock", ".cargo-artifact-lock"] {
         let p = base.join(name);
@@ -207,6 +223,7 @@ pub(super) fn inspect(root: &Path, target: &Path, apply: bool, mode: &str) -> Re
         return Ok(skip("changed"));
     }
     let mut bytes = 0u64;
+    let mut allocated = 0u64;
     for (name, m) in &candidates {
         let current = deps.join(name).symlink_metadata()?;
         if current.ino() != m.ino()
@@ -227,9 +244,10 @@ pub(super) fn inspect(root: &Path, target: &Path, apply: bool, mode: &str) -> Re
             }
         }
         bytes += m.len();
+        allocated += m.blocks() * 512;
     }
     Ok(
-        json!({"path":deps,"action":if candidates.is_empty(){"empty"}else if apply{"removed"}else{"preview"},"files":candidates.len(),"logical_bytes":bytes}),
+        json!({"path":deps,"action":if candidates.is_empty(){"empty"}else if apply{"removed"}else{"preview"},"files":candidates.len(),"logical_bytes":bytes,"allocated_bytes":allocated}),
     )
 }
 

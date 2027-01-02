@@ -1283,11 +1283,13 @@ fn submodule_stays(path: &Path) -> Option<String> {
         if !subgit.starts_with(util::realpath(&wtgit)) {
             continue;
         }
+        // Inspect stored objects: a replacement can hide a changed tree or parent.
         // Read every extra tree, including older snapshots behind an empty checkpoint.
         // Remote history is recoverable even when a reflog names it.
         let (listed, trees, _) = util::git(
             &child,
             &[
+                "--no-replace-objects",
                 "rev-list",
                 "--format=%T",
                 "--no-commit-header",
@@ -1304,7 +1306,14 @@ fn submodule_stays(path: &Path) -> Option<String> {
         if trees.is_empty() {
             continue;
         }
-        let (read, pinned, _) = util::git(&child, &["rev-parse", &format!("{oid}^{{tree}}")]);
+        let (read, pinned, _) = util::git(
+            &child,
+            &[
+                "--no-replace-objects",
+                "rev-parse",
+                &format!("{oid}^{{tree}}"),
+            ],
+        );
         if read != 0 || pinned.trim().is_empty() {
             return Some("a submodule's history cannot be read".to_string());
         }
@@ -1314,6 +1323,7 @@ fn submodule_stays(path: &Path) -> Option<String> {
             let (listed, other, _) = util::git(
                 &child,
                 &[
+                    "--no-replace-objects",
                     "rev-list",
                     "-1",
                     "--all",
@@ -1328,7 +1338,27 @@ fn submodule_stays(path: &Path) -> Option<String> {
                 return Some("a submodule's history cannot be read".to_string());
             }
             if other.trim().is_empty() {
-                continue;
+                // Subtracting checkpoint history also hides refs sharing its commits.
+                // Exclude checkpoint names instead when checking current refs.
+                let (listed, shared, _) = util::git(
+                    &child,
+                    &[
+                        "--no-replace-objects",
+                        "rev-list",
+                        "-1",
+                        "--exclude=refs/orca/checkpoints/*",
+                        "--all",
+                        "--not",
+                        &oid,
+                        "--remotes",
+                    ],
+                );
+                if listed != 0 {
+                    return Some("a submodule's history cannot be read".to_string());
+                }
+                if shared.trim().is_empty() {
+                    continue;
+                }
             }
         }
         return Some("a submodule has history that would be lost with the worktree".to_string());
@@ -3624,17 +3654,56 @@ mod tests {
         assert_worktree_gone(&repo, &tree, &project);
     }
 
+    fn changed_checkpoint(sub: &Path) {
+        std::fs::write(sub.join("f.txt"), "unique work").unwrap();
+        git_here(sub, &["add", "f.txt"]);
+        let (code, changed, err) = util::git(sub, &["write-tree"]);
+        assert_eq!(code, 0, "{err}");
+        git_here(sub, &["reset", "--hard", "HEAD"]);
+        checkpoint(sub, "changed", changed.trim());
+    }
+
+    #[test]
+    fn replacement_cannot_hide_a_changed_orca_checkpoint() {
+        let (home, repo, project) = sandbox("leases-replace-");
+        let (lease, tree) = leased_with_submodule(&home, &repo, &project);
+        let sub = tree.join("mod");
+        changed_checkpoint(&sub);
+        let tip = "refs/orca/checkpoints/test/turn-changed";
+        git_here(&sub, &["replace", tip, "HEAD"]);
+        let (ok, message, _) = release(&lease.id, None).unwrap();
+        assert!(!ok && tree.is_dir(), "{message}, exists={}", tree.is_dir());
+        assert!(message.contains("history that would be lost"), "{message}");
+    }
+
+    #[test]
+    fn other_refs_sharing_an_empty_orca_checkpoint_hold_the_worktree() {
+        let (home, repo, project) = sandbox("leases-shared-ref-");
+        let (lease, tree) = leased_with_submodule(&home, &repo, &project);
+        let sub = tree.join("mod");
+        checkpoint(&sub, "empty", "HEAD^{tree}");
+        for name in ["refs/tags/keep", "refs/local/keep"] {
+            git_here(
+                &sub,
+                &["update-ref", name, "refs/orca/checkpoints/test/turn-empty"],
+            );
+            let (ok, message, _) = release(&lease.id, None).unwrap();
+            assert!(
+                !ok && tree.is_dir(),
+                "{name}: {message}, exists={}",
+                tree.is_dir()
+            );
+            assert!(message.contains("history that would be lost"), "{message}");
+            git_here(&sub, &["update-ref", "-d", name]);
+        }
+    }
+
     #[test]
     fn changed_orca_checkpoint_holds_even_alongside_an_empty_one() {
         let (home, repo, project) = sandbox("leases-changed-checkpoint-");
         let (_lease, tree) = leased_with_submodule(&home, &repo, &project);
         let sub = tree.join("mod");
-        std::fs::write(sub.join("f.txt"), "unique work").unwrap();
-        git_here(&sub, &["add", "f.txt"]);
-        let (code, changed, err) = util::git(&sub, &["write-tree"]);
-        assert_eq!(code, 0, "{err}");
-        git_here(&sub, &["reset", "--hard", "HEAD"]);
-        checkpoint(&sub, "changed", changed.trim());
+        changed_checkpoint(&sub);
         let protected = || {
             assert!(worktree_stays(&tree)
                 .unwrap()

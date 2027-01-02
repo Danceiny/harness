@@ -7,6 +7,31 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+
+## [Desktop 0.0.6] - 2027-01-02
+- Open sharing settings for an active task from the sidebar. <!-- desktop feature onboard-sidebar -->
+- Join a verified organization directly from the full-category shortcut. <!-- desktop feature onboard-join -->
+- Offer a one-time upgrade for older partial grants. <!-- desktop feature onboard-offer -->
+- Keep the previous selection on Enter or refusal. <!-- desktop feature onboard-keep -->
+- Choose a recipient interactively for a personal checkout. <!-- desktop feature onboard-select -->
+- Share personal project aggregates with a connected team. <!-- desktop feature onboard-team -->
+- Contribute to reviewed community summaries without a team. <!-- desktop feature onboard-community -->
+- Keep separate settings for different clones of the same repository. <!-- desktop feature onboard-isolate -->
+- Suspend linked project uploads when team consent changes. <!-- desktop feature onboard-stop -->
+- Check whether sharing is limited to the current project. <!-- desktop feature onboard-status -->
+- Discard the previous destination's pending data when switching recipients. <!-- desktop feature onboard-switch -->
+
+## [0.2.30] - 2027-01-02
+- Join a verified organization directly from the full-category shortcut. <!-- cli feature onboard-join -->
+- Offer a one-time upgrade for older partial grants. <!-- cli feature onboard-offer -->
+- Keep the previous selection on Enter or refusal. <!-- cli feature onboard-keep -->
+- Choose a recipient interactively for a personal checkout. <!-- cli feature onboard-select -->
+- Share personal project aggregates with a connected team. <!-- cli feature onboard-team -->
+- Contribute to reviewed community summaries without a team. <!-- cli feature onboard-community -->
+- Keep separate settings for different clones of the same repository. <!-- cli feature onboard-isolate -->
+- Suspend linked project uploads when team consent changes. <!-- cli feature onboard-stop -->
+- Check whether sharing is limited to the current project. <!-- cli feature onboard-status -->
+- Discard the previous destination's pending data when switching recipients. <!-- cli feature onboard-switch -->
 - **A task whose folder is gone can be checked and closed again.** <!-- cli fix task-folder-gone -->
   A worktree can be removed or given back while its task is open. After that nothing could check the task:
   `harness dod check` and `harness done` ended with `cannot tell what project … is`, or with `cannot read git status`.

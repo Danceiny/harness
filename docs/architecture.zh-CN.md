@@ -91,6 +91,7 @@ agent stops    ─► hook stop          ─► Definition of Done · untriaged 
 | `candidates` | 自动记下的内容，确认前单独存放 |
 | `sessions` | 各个工具过去的会话：每种写法一个读取器、归到哪个项目、会话记录 |
 | `lanes` | 在后台做的任务，每个一个工作树：排队、进程、状态、汇报 |
+| `execution` | 统一执行权：每个任务和检出只有一个写入者，由 drive、lane 与调度器共用；授予、交接和代次校验依据 `liveness` |
 | `front` | harness 启动的客户端不该从当前会话继承的环境变量 |
 | `leases`、`reclaim` | 任务启动了什么，以及如何归还 |
 | `integrations`, `bootstrap`, `doctor` | 接入 Agent 工具；setup 与 init；健康检查 |

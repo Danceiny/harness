@@ -5,6 +5,8 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- **手动 drive、后台 lane 与调度派发共用同一份执行权。** <!-- cli fix unified-execution-claim -->
+  `harness drive`、`harness lane start` 与 `harness schedule --once`/`--watch` 在写入开始前对每个任务和检出申请同一份执行权，两个入口不会同时写同一任务，两个并发申请只会留下一个持有者。交接只在存活判定确认旧持有者结束后发生：活着的 pid 永不被抢占，驱动消失后仍在运行的执行器进程组继续持有，读不到状态或未记录 pid 的持有者作为「状态未知」报告并拒绝，过期租约只被点名而不算退出证明。每个持有者记录代次，只有当前代次可以记录结果，旧代次的迟到结果会被拒（见[全局调度](docs/global-scheduler.zh-CN.md#统一执行权)）。
 
 ## [Desktop 0.0.4] - 2027-01-02
 以下变化来自随应用分发的 CLI 和 Mac 构建。

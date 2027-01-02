@@ -526,195 +526,228 @@ pub fn drive(
         reason: String::new(),
     };
     let mut current = tasks::load(&task.id)?;
-    let mut guard = crate::drive_guard::Guard::acquire(project, &current)?;
+    let keys = crate::execution::drive_keys(&project.root, &current.id, &current.root);
+    let entry = std::env::var("HARNESS_EXECUTION_ENTRY")
+        .ok()
+        .filter(|v| !v.is_empty())
+        .unwrap_or_else(|| "manual".to_string());
+    let mut execution_claim = crate::execution::acquire(&entry, &current.id, &keys)?;
+    let mut guard = crate::drive_guard::Guard::acquire_reconciled(project, &current, true)?;
     let _claim = crate::governance::claim(&task.id)?;
-    let reserved = limit;
-    let (limit, budget) = guard.budget(limit, budget);
-    if ["queued", "paused", "stalled"].contains(&current.state.as_str()) {
-        tasks::focus_claimed_in(&project.root, &mut current, "")?;
-    }
-    let mut stopped: Option<String> = None;
-    for iteration in 1..=limit {
-        current = tasks::load(&current.id)?;
-        if ["done", "cancelled", "integrated", "blocked", "paused"]
-            .contains(&current.state.as_str())
-        {
-            stopped = Some(format!("task is {}", current.state));
-            break;
+    let result = (|| -> Result<DriveOutcome> {
+        let reserved = limit;
+        let (limit, budget) = guard.budget(limit, budget);
+        if ["queued", "paused", "stalled"].contains(&current.state.as_str()) {
+            tasks::focus_claimed_in(&project.root, &mut current, "")?;
         }
-        crate::governance::admit(&current.id)?;
-        if guard.scheduled {
-            crate::drive_guard::Guard::check(project, &current)?;
-        }
-        if util::now().signed_duration_since(started) > budget {
-            stopped = Some(format!("time limit {} reached", util::human_delta(budget)));
-            break;
-        }
-        // The Definition of Done belongs to the task's workspace root, not to the checkout this
-        // command runs in: the work may span repositories.
-        let root = if current.root.is_empty() {
-            project.root.clone()
-        } else {
-            PathBuf::from(&current.root)
-        };
-        let results = tasks::evaluate(&root, &current, true)?;
-        let prompt = continue_prompt(project, &current, &results, iteration, limit)?;
-        let argv = runner_argv(&target.agent, &target.model, &prompt)?;
-        let open = tasks::gaps(&results)
-            .iter()
-            .map(|gap| gap.id.as_str())
-            .collect::<Vec<_>>()
-            .join(", ");
-        say(&format!(
-            "pass {}/{} — {} on {}/{} — open: {}",
-            iteration,
-            limit,
-            current.id,
-            target.agent,
-            if target.model.is_empty() {
-                "default".to_string()
-            } else {
-                target.model.clone()
-            },
-            if open.is_empty() {
-                "none"
-            } else {
-                open.as_str()
-            }
-        ));
-        let tree_before = crate::decisions::begin(&root);
-        let remaining = (budget - util::now().signed_duration_since(started)).num_seconds() as f64;
-        if guard.scheduled {
+        let mut stopped: Option<String> = None;
+        for iteration in 1..=limit {
             current = tasks::load(&current.id)?;
-            if current.state != "active" || remaining <= 0.0 {
-                stopped = Some("not active or out of time".into());
+            if ["done", "cancelled", "integrated", "blocked", "paused"]
+                .contains(&current.state.as_str())
+            {
+                stopped = Some(format!("task is {}", current.state));
                 break;
             }
-            crate::drive_guard::Guard::check(project, &current)?;
-        }
-        // Consecutive passes may share a clock tick and pid. A late ACK
-        // must never apply to another scheduled pass.
-        let run = if guard.scheduled {
-            util::random_hex(8)?
-        } else {
-            run_token(&current)
-        };
-        let mut env = driven_env(&run);
-        guard.start(&current, &run, &mut env)?;
-        let meta = evidence::run_recorded_env(
-            project,
-            &evidence::CommandSpec::Client(argv),
-            &format!("drive-{}", iteration),
-            &current.id,
-            Some(if guard.scheduled {
-                remaining
+            crate::governance::admit(&current.id)?;
+            if guard.scheduled {
+                crate::drive_guard::Guard::check(project, &current)?;
+            }
+            if util::now().signed_duration_since(started) > budget {
+                stopped = Some(format!("time limit {} reached", util::human_delta(budget)));
+                break;
+            }
+            // The Definition of Done belongs to the task's workspace root, not to the checkout this
+            // command runs in: the work may span repositories.
+            let root = if current.root.is_empty() {
+                project.root.clone()
             } else {
-                remaining.max(60.0)
+                PathBuf::from(&current.root)
+            };
+            let results = tasks::evaluate(&root, &current, true)?;
+            let prompt = continue_prompt(project, &current, &results, iteration, limit)?;
+            let argv = runner_argv(&target.agent, &target.model, &prompt)?;
+            let open = tasks::gaps(&results)
+                .iter()
+                .map(|gap| gap.id.as_str())
+                .collect::<Vec<_>>()
+                .join(", ");
+            say(&format!(
+                "pass {}/{} — {} on {}/{} — open: {}",
+                iteration,
+                limit,
+                current.id,
+                target.agent,
+                if target.model.is_empty() {
+                    "default".to_string()
+                } else {
+                    target.model.clone()
+                },
+                if open.is_empty() {
+                    "none"
+                } else {
+                    open.as_str()
+                }
+            ));
+            let tree_before = crate::decisions::begin(&root);
+            let remaining =
+                (budget - util::now().signed_duration_since(started)).num_seconds() as f64;
+            if guard.scheduled {
+                current = tasks::load(&current.id)?;
+                if current.state != "active" || remaining <= 0.0 {
+                    stopped = Some("not active or out of time".into());
+                    break;
+                }
+                crate::drive_guard::Guard::check(project, &current)?;
+            }
+            // Consecutive passes may share a clock tick and pid. A late ACK
+            // must never apply to another scheduled pass.
+            let run = if guard.scheduled {
+                util::random_hex(8)?
+            } else {
+                run_token(&current)
+            };
+            let mut env = driven_env(&run);
+            guard.start(&current, &run, &mut env)?;
+            let meta = evidence::run_recorded_env(
+                project,
+                &evidence::CommandSpec::Client(argv),
+                &format!("drive-{}", iteration),
+                &current.id,
+                Some(if guard.scheduled {
+                    remaining
+                } else {
+                    remaining.max(60.0)
+                }),
+                &[],
+                echo,
+                None,
+                &env,
+            )?;
+            outcome.iterations = iteration;
+            outcome.evidence.push(meta.id.clone());
+            journal::log(
+                "drive.pass",
+                Some(project),
+                vec![
+                    ("task", Value::from(current.id.as_str())),
+                    ("iteration", Value::from(iteration)),
+                    ("tier", Value::from(target.tier.as_str())),
+                    ("agent", Value::from(target.agent.as_str())),
+                    ("model", Value::from(target.model.as_str())),
+                    ("evidence", Value::from(meta.id.as_str())),
+                    ("exit_code", Value::from(meta.exit_code)),
+                    ("duration_s", Value::from(meta.duration_s)),
+                    ("run", Value::from(run)),
+                ],
+            );
+            // Each drive pass is a micro-change: record it. A changed tree that exited 0 stays
+            // pending until keep/discard; unchanged trees auto-keep; failures discard.
+            let tree_after = crate::decisions::begin(&root);
+            let tree_changed =
+                !tree_before.is_empty() && !tree_after.is_empty() && tree_before != tree_after;
+            let tree = if tree_after.is_empty() {
+                tree_before.clone()
+            } else {
+                tree_after.clone()
+            };
+            let (verdict, note) = if meta.exit_code != 0 {
+                (crate::decisions::DISCARD, "runner failed — discarded")
+            } else if tree_changed {
+                (
+                    crate::decisions::PENDING,
+                    "tree changed — keep or discard after reading the diff",
+                )
+            } else {
+                (crate::decisions::KEEP, "no tree change")
+            };
+            crate::decisions::record(
+                Some(project),
+                &current,
+                &format!("drive pass {iteration}"),
+                &tree,
+                &format!("drive/{}", target.agent),
+                meta.exit_code,
+                verdict,
+                note,
+                &meta.id,
+            )?;
+            if guard.finish(
+                &meta,
+                &tree_after,
+                reserved - iteration,
+                limit - iteration,
+                budget - util::now().signed_duration_since(started),
+            )? {
+                outcome.state = "yielded".into();
+                outcome.reason = "scheduler requested a safe checkpoint".into();
+                crate::execution::record_result(
+                    &keys[0],
+                    execution_claim.generation,
+                    &execution_claim.run,
+                    &serde_json::json!({
+                        "state": outcome.state,
+                        "reason": outcome.reason,
+                        "iterations": outcome.iterations,
+                        "evidence": outcome.evidence,
+                    }),
+                )?;
+                return Ok(outcome);
+            }
+            if guard.scheduled && meta.exit_code != 0 && meta.exit_code != 127 {
+                stopped = Some(format!(
+                    "runner failed (exit {}, evidence {})",
+                    meta.exit_code, meta.id
+                ));
+                break;
+            }
+            if meta.exit_code == 127 {
+                stopped = Some(format!(
+                    "the {} runner did not start (see evidence {})",
+                    target.agent, meta.id
+                ));
+                break;
+            }
+        }
+        outcome.reason = stopped.unwrap_or_else(|| format!("{} passes used", limit));
+        current = tasks::load(&current.id)?;
+        outcome.state = current.state.clone();
+        if current.state == "active" {
+            tasks::set_state(
+                &mut current,
+                "stalled",
+                &format!("harness drive stopped: {}", outcome.reason),
+                None,
+            )?;
+            outcome.state = "stalled".to_string();
+            notify::send(
+                "stalled",
+                &format!("Task stalled: {}", current.title),
+                &format!(
+                    "harness drive stopped after {} passes: {}.\nOpen it: harness task show {}",
+                    outcome.iterations, outcome.reason, current.id
+                ),
+                Some(project),
+                &current.id,
+                "",
+                true,
+            )?;
+        }
+        crate::execution::record_result(
+            &keys[0],
+            execution_claim.generation,
+            &execution_claim.run,
+            &serde_json::json!({
+                "state": outcome.state,
+                "reason": outcome.reason,
+                "iterations": outcome.iterations,
+                "evidence": outcome.evidence,
             }),
-            &[],
-            echo,
-            None,
-            &env,
         )?;
-        outcome.iterations = iteration;
-        outcome.evidence.push(meta.id.clone());
-        journal::log(
-            "drive.pass",
-            Some(project),
-            vec![
-                ("task", Value::from(current.id.as_str())),
-                ("iteration", Value::from(iteration)),
-                ("tier", Value::from(target.tier.as_str())),
-                ("agent", Value::from(target.agent.as_str())),
-                ("model", Value::from(target.model.as_str())),
-                ("evidence", Value::from(meta.id.as_str())),
-                ("exit_code", Value::from(meta.exit_code)),
-                ("duration_s", Value::from(meta.duration_s)),
-                ("run", Value::from(run)),
-            ],
-        );
-        // Each drive pass is a micro-change: record it. A changed tree that exited 0 stays
-        // pending until keep/discard; unchanged trees auto-keep; failures discard.
-        let tree_after = crate::decisions::begin(&root);
-        let tree_changed =
-            !tree_before.is_empty() && !tree_after.is_empty() && tree_before != tree_after;
-        let tree = if tree_after.is_empty() {
-            tree_before.clone()
-        } else {
-            tree_after.clone()
-        };
-        let (verdict, note) = if meta.exit_code != 0 {
-            (crate::decisions::DISCARD, "runner failed — discarded")
-        } else if tree_changed {
-            (
-                crate::decisions::PENDING,
-                "tree changed — keep or discard after reading the diff",
-            )
-        } else {
-            (crate::decisions::KEEP, "no tree change")
-        };
-        crate::decisions::record(
-            Some(project),
-            &current,
-            &format!("drive pass {iteration}"),
-            &tree,
-            &format!("drive/{}", target.agent),
-            meta.exit_code,
-            verdict,
-            note,
-            &meta.id,
-        )?;
-        if guard.finish(
-            &meta,
-            &tree_after,
-            reserved - iteration,
-            limit - iteration,
-            budget - util::now().signed_duration_since(started),
-        )? {
-            outcome.state = "yielded".into();
-            outcome.reason = "scheduler requested a safe checkpoint".into();
-            return Ok(outcome);
-        }
-        if guard.scheduled && meta.exit_code != 0 && meta.exit_code != 127 {
-            stopped = Some(format!(
-                "runner failed (exit {}, evidence {})",
-                meta.exit_code, meta.id
-            ));
-            break;
-        }
-        if meta.exit_code == 127 {
-            stopped = Some(format!(
-                "the {} runner did not start (see evidence {})",
-                target.agent, meta.id
-            ));
-            break;
-        }
-    }
-    outcome.reason = stopped.unwrap_or_else(|| format!("{} passes used", limit));
-    current = tasks::load(&current.id)?;
-    outcome.state = current.state.clone();
-    if current.state == "active" {
-        tasks::set_state(
-            &mut current,
-            "stalled",
-            &format!("harness drive stopped: {}", outcome.reason),
-            None,
-        )?;
-        outcome.state = "stalled".to_string();
-        notify::send(
-            "stalled",
-            &format!("Task stalled: {}", current.title),
-            &format!(
-                "harness drive stopped after {} passes: {}.\nOpen it: harness task show {}",
-                outcome.iterations, outcome.reason, current.id
-            ),
-            Some(project),
-            &current.id,
-            "",
-            true,
-        )?;
-    }
-    Ok(outcome)
+        Ok(outcome)
+    })();
+    let _ = execution_claim.release();
+    result
 }
 
 #[cfg(test)]

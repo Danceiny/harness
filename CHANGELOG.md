@@ -7,6 +7,8 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **One execution claim shared by manual drive, background lanes and scheduled dispatch.** <!-- cli fix unified-execution-claim -->
+  `harness drive`, `harness lane start` and `harness schedule --once`/`--watch` take one claim per task and checkout before a writer starts, so two entries cannot write the same task at once and two simultaneous applicants leave exactly one holder. A holder is handed over only after the liveness rules confirm it ended: a live pid is never preempted, a runner group outliving its driver still holds the claim, an unreadable or unrecorded holder is reported as unknown and refused, and an expired lease is named without counting as proof of exit. Every holder records a generation, only the active generation may record an outcome, and a late result of an older generation is refused (see [global scheduling](docs/global-scheduler.md#one-execution-claim)).
 
 ## [Desktop 0.0.4] - 2027-01-02
 Changes in the bundled CLI and Mac build.

@@ -17,6 +17,12 @@ thread_local! {
 
 pub(crate) fn note_group(pid: u32) {
     GROUP.set(Some(pid));
+    let _ = crate::execution::attach_group(pid);
+}
+
+/// The marker file that fences one checkout against another drive.
+pub(crate) fn marker_path(checkout: &str) -> PathBuf {
+    machine::machine_home().join("drive-owners").join(checkout)
 }
 
 fn quiescent() -> bool {
@@ -106,6 +112,13 @@ pub(crate) struct Guard {
 
 impl Guard {
     pub fn acquire(project: &Project, task: &Task) -> Result<Self> {
+        Self::acquire_reconciled(project, task, false)
+    }
+
+    /// Like [`Guard::acquire`], but when the unified execution claim confirmed the previous
+    /// holder exited (pid gone and runner group gone), stale markers and a running checkpoint are
+    /// cleared instead of refused: real evidence of exit is what allows the handover.
+    pub fn acquire_reconciled(project: &Project, task: &Task, reconciled: bool) -> Result<Self> {
         let dir = directory(&task.id);
         let mut locks = vec![util::locked(&dir.join("owner"), Duration::ZERO)?];
         let mut keys = vec![paths::checkout(&project.root)];
@@ -115,21 +128,30 @@ impl Guard {
         keys.sort();
         keys.dedup();
         let mut roots = Vec::new();
+        let mut stale = Vec::new();
         for key in keys {
-            let path = machine::machine_home().join("drive-owners").join(key);
+            let path = marker_path(&key);
             locks.push(util::locked(&path, Duration::ZERO)?);
             if path.try_exists()? {
-                bail!("unresolved drive writer at {}. Confirm the runner and its group ended before clearing the marker", path.display());
+                if reconciled {
+                    stale.push(path.clone());
+                } else {
+                    bail!("unresolved drive writer at {}. Confirm the runner and its group ended before clearing the marker", path.display());
+                }
             }
             roots.push(path);
         }
         let scheduled = scheduled();
-        let record = checkpoint(&task.id)?;
+        let mut record = checkpoint(&task.id)?;
         if record["state"] == "running" {
-            bail!(
-                "{} needs reconciliation after an interrupted drive",
-                task.id
-            );
+            if reconciled {
+                record = Value::Null;
+            } else {
+                bail!(
+                    "{} needs reconciliation after an interrupted drive",
+                    task.id
+                );
+            }
         }
         if scheduled {
             if task.state != "queued" {
@@ -155,6 +177,9 @@ impl Guard {
                     bail!("{} changed after yield. Review before resuming", task.id);
                 }
             }
+        }
+        for path in stale {
+            fs::remove_file(&path)?;
         }
         Ok(Self {
             scheduled,

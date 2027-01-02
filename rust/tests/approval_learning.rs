@@ -32,9 +32,13 @@ impl Home {
     }
 
     fn command(&self, program: &str, at: &str) -> Command {
+        self.in_dir(program, at, &self.0.join("user/repo"))
+    }
+
+    fn in_dir(&self, program: &str, at: &str, dir: &std::path::Path) -> Command {
         let mut command = Command::new(program);
         command
-            .current_dir(self.0.join("user/repo"))
+            .current_dir(dir)
             .env_clear()
             .env("HARNESS_PATIENCE", "600")
             .env("HARNESS_HOOK_TIMEOUT", "600")
@@ -808,4 +812,93 @@ fn replay_links_a_refiling_to_the_operation_it_repeats() {
         fs::read(engineer.join("auth.json")).unwrap(),
         serde_json::to_vec(&refused).unwrap()
     );
+}
+
+/// The declaration is read where its command lands, and refused where the
+/// tool gate refuses, before anyone is asked. A red line under an ordinary
+/// scenario is not asked about as an ordinary question.
+#[test]
+fn a_declaration_is_read_the_way_the_tool_gate_reads_it() {
+    let home = Home::new();
+    let bin = env!("CARGO_BIN_EXE_harness");
+    let ledger = home.0.join("home/engineers/default/auth.json");
+    let outside = home.0.join("outside");
+    fs::create_dir_all(&outside).unwrap();
+    let declared = |dir: &std::path::Path, args: &[&str]| -> (i32, String) {
+        let out = home
+            .in_dir(bin, "2027-01-02T00:00:00Z", dir)
+            .env("HARNESS_DRIVEN", "1")
+            .args(args)
+            .output()
+            .unwrap();
+        let said = String::from_utf8(out.stdout).unwrap() + &String::from_utf8_lossy(&out.stderr);
+        (out.status.code().unwrap_or(-1), said)
+    };
+    let filed = || -> usize {
+        fs::read(&ledger)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+            .map_or(0, |state| {
+                state["requests"].as_object().map_or(0, |r| r.len())
+            })
+    };
+    fn request(command: &str) -> Vec<&str> {
+        vec![
+            "auth",
+            "request",
+            "shared-change",
+            "--what",
+            "fixture declaration",
+            "--scope",
+            "proj",
+            "--command",
+            command,
+        ]
+    }
+    // Outside any repository the tripwires still answer.
+    let (code, said) = declared(&outside, &request("git push -u origin feat/x"));
+    assert_eq!(code, 0, "{said}");
+    assert!(
+        said.contains("No request filed") && said.contains("needs no approval"),
+        "{said}"
+    );
+    // A command that reads as a red line is not declared as an ordinary change, there or here.
+    for dir in [&outside, &home.0.join("user/repo")] {
+        let (code, said) = declared(dir, &request("rm -rf /"));
+        assert_eq!(code, 3, "{said}");
+        assert!(
+            said.contains("No request filed under shared-change")
+                && said.contains("data-loss, a red line"),
+            "{said}"
+        );
+    }
+    // What the gate refuses before asking is refused here too.
+    let repo = home.0.join("user/repo");
+    let (code, said) = declared(&repo, &request("git push origin main"));
+    assert_eq!(code, 4, "{said}");
+    assert!(said.starts_with("Not filed, and not to be run:"), "{said}");
+    assert_eq!(filed(), 0);
+    // A repository may raise one of its rules to a red line under an ordinary scenario.
+    let mut project = fs::read_to_string(repo.join(".harness/project.toml")).unwrap();
+    project.push_str("\n[[auth.rule]]\nid = \"ship\"\nscenario = \"shared-change\"\nlevel = \"red\"\ncommand = '^make ship'\n");
+    fs::write(repo.join(".harness/project.toml"), project).unwrap();
+    let (code, said) = declared(&repo, &request("make ship"));
+    assert_eq!(code, 3, "{said}");
+    assert!(
+        said.contains("under shared-change this command is a red line (rule ship)")
+            && said.contains("tool gate asks with a plan"),
+        "{said}"
+    );
+    assert_eq!(filed(), 0);
+    // Reading one answer does not wait on another, and blank words are no command.
+    let mut waiting = request("git push -u origin feat/x");
+    waiting.extend(["--wait", "5s"]);
+    let (code, said) = declared(&repo, &waiting);
+    assert_eq!(code, 0, "{said}");
+    assert!(said.contains("needs no approval"), "{said}");
+    let blank = request("   ");
+    let (code, said) = declared(&repo, &blank);
+    assert_eq!(code, 3, "{said}");
+    assert!(said.contains("Waiting for the human"), "{said}");
+    assert_eq!(filed(), 1);
 }

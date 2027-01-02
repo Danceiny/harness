@@ -1106,11 +1106,8 @@ pub fn cmd_auth_request(args: &Args) -> Result<i32> {
         }
         Some(pair) => pair,
         // The tripwires read the command an agent names before anyone is asked.
-        None if agent && !args.opt("command").is_empty() => {
-            let read = project.as_ref().and_then(|project| {
-                auth::declared_command(project, &scenario, args.opt("command"))
-            });
-            match read {
+        None if agent && !args.opt("command").trim().is_empty() => {
+            match auth::declared_command(&scenario, args.opt("command")) {
                 Some(pair) => pair,
                 None => auth::agent_declaration(
                     project.as_ref(),

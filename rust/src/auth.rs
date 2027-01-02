@@ -4297,29 +4297,94 @@ pub(crate) fn agent_declaration(
     )
 }
 
-/// Read the command an agent names before anyone is asked. The tripwires
-/// answer some commands themselves: one they let through is no question, and
-/// one they read as another scenario, or as a red line, is not the question
-/// declared. The tool gate asks what it reads when the command runs, so a
-/// declaration under another name would be answered and then asked again.
-/// Nothing runs here and nothing is filed; the agent is told what was read.
-pub(crate) fn declared_command(
-    project: &Project,
-    scenario: &str,
+/// Where a command line lands: the last directory a `cd` or `git -C` of its
+/// own takes it to, else where it was typed. The tool gate reads the policy
+/// of that checkout; a declaration is read the same way.
+fn landing_dir(cwd: &str, segments: &[Segment]) -> String {
+    let mut landing = cwd.to_string();
+    for segment in segments {
+        if !segment.remote.is_empty() {
+            continue;
+        }
+        let directory = tripwires::git_command(segment).directory;
+        let directory = if directory.is_empty() {
+            segment.cwd.clone()
+        } else {
+            directory
+        };
+        if !directory.is_empty() {
+            landing = directory;
+        }
+    }
+    landing
+}
+
+/// Read the command an agent names before anyone is asked, the way the tool
+/// gate reads it: where it lands, what it refuses outright, then what it
+/// asks. A command the gate lets through is no question, one it refuses is
+/// not to be run, and one it reads as another scenario, or as a red line the
+/// declared scenario has not, is not the question declared: the gate asks
+/// what it reads when the command runs, so a declaration under another name
+/// would be answered and then asked again. Nothing runs and nothing is filed;
+/// the agent is told what was read.
+pub(crate) fn declared_command(scenario: &str, command: &str) -> Option<(Value, String)> {
+    let cwd = std::env::current_dir()
+        .map(|dir| dir.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let segments = read(command, &cwd);
+    let landing = landing_dir(&cwd, &segments);
+    let project = match paths::find_project(Some(Path::new(&landing))) {
+        Some(found) => Project::lenient(found.root),
+        None => Project::lenient(&landing),
+    };
+    // Reading must not repair anything. The hook reads leniently as well.
+    let strict = crate::config::lenient(true);
+    let read = read_declaration(Some(&project), &segments, command, &cwd, scenario);
+    crate::config::lenient(strict);
+    read
+}
+
+fn unchecked(action: &str, hint: String) -> Option<(Value, String)> {
+    Some((json!({"hint": hint, "action": action}), "unchecked".into()))
+}
+
+fn read_declaration(
+    project: Option<&Project>,
+    segments: &[Segment],
     command: &str,
+    cwd: &str,
+    scenario: &str,
 ) -> Option<(Value, String)> {
-    let cwd = std::env::current_dir().ok()?;
-    let d = inspect(
-        Some(project),
-        "Bash",
-        command,
-        "",
-        None,
-        &cwd.to_string_lossy(),
-        None,
-    );
-    let (action, hint) = if d.action == ALLOW {
-        (
+    if let Some(reason) = tamper_reason("Bash", segments, "", None) {
+        let reason = agent_guard_guidance(&reason).unwrap_or(reason);
+        return unchecked(DENY, format!("Not filed, and not to be run: {reason}"));
+    }
+    if project.is_some_and(Project::initialized)
+        && segments.iter().any(crate::hooks::gh_creates_issue)
+    {
+        return unchecked(
+            DENY,
+            "Not filed: direct GitHub issue creation is disabled. Use harness issue publish to publish \
+             reviewed drafts."
+                .into(),
+        );
+    }
+    if let Some(refused) = unpublishable(project, segments) {
+        return unchecked(
+            DENY,
+            format!("Not filed, and not to be run: {}", refused.reason),
+        );
+    }
+    if let Some(refused) = unpushable(project, segments, cwd) {
+        return unchecked(
+            DENY,
+            format!("Not filed, and not to be run: {}", refused.reason),
+        );
+    }
+    let d = inspect(project, "Bash", command, "", None, cwd, Some(segments));
+    let declared_red = load_policy(project, false).level_of(scenario, "", "") == RED;
+    if d.action == ALLOW {
+        return unchecked(
             ALLOW,
             format!(
                 "No request filed: this command needs no approval ({}). Run it; `harness auth check -- {}` \
@@ -4332,29 +4397,41 @@ pub(crate) fn declared_command(
                 },
                 command
             ),
-        )
-    } else if d.action == DENY {
-        (DENY, format!("Not filed, and not to be run: {}", d.reason))
-    } else if d.action == ASK
-        && (d.scenario != scenario
-            || (d.level == RED
-                && load_policy(Some(project), false).level_of(scenario, "", "") != RED))
-    {
-        (
+        );
+    }
+    if d.action == DENY {
+        let reason = agent_guard_guidance(&d.reason).unwrap_or(d.reason);
+        return unchecked(DENY, format!("Not filed, and not to be run: {reason}"));
+    }
+    if d.action != ASK {
+        return None;
+    }
+    // A red line under the declared scenario would be filed as ordinary: the
+    // declaration names no rule, and nothing here may ask less than the gate.
+    if d.scenario == scenario {
+        if d.level != RED || declared_red {
+            return None;
+        }
+        return unchecked(
             ASK,
             format!(
-                "No request filed under {scenario}: this command reads as {}{} — {} (rule {}). The tool gate \
-                 asks that when the command runs. To ask first, declare that scenario without --command.",
-                d.scenario,
-                if d.level == RED { ", a red line" } else { "" },
-                d.reason,
+                "No request filed: under {scenario} this command is a red line (rule {}). Run it, and \
+                 the tool gate asks with a plan before it runs; asking for it here would ask less.",
                 d.rule
             ),
-        )
-    } else {
-        return None;
-    };
-    Some((json!({"hint": hint, "action": action}), "unchecked".into()))
+        );
+    }
+    unchecked(
+        ASK,
+        format!(
+            "No request filed under {scenario}: this command reads as {}{} — {} (rule {}). The tool gate \
+             asks that when the command runs. To ask first, declare that scenario without --command.",
+            d.scenario,
+            if d.level == RED { ", a red line" } else { "" },
+            d.reason,
+            d.rule
+        ),
+    )
 }
 
 fn fresh_refusal(request: &Value) -> bool {

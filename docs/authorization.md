@@ -961,6 +961,18 @@ without a direct successful approval notice whose retained link points to a deli
 card for the same terms in another checkout. A withdrawal goes against the ID on
 the original card. These counts cannot show whether anyone read a message.
 
+`operation_chains` reads what each retained request does, apart from how it was asked. A merge is its
+repository and pull request, a push its remote and branch, a workflow run its inputs, a contract question its
+words; anything else is the same operation only when asked again word for word. `first_asks` and `refiled`
+split the requests that name a target, and the two `prompted_` counts keep those whose approval notice was
+delivered. `at_refiling` says what the earlier filing was when the later one opened: still `pending`,
+answered and not yet spent (`approved_unused`), `withdrawn_recently`, asked again `after_refusal`, or
+`closed_earlier`. `refiled_outcome` is what became of the later one, `heads` whether a re-filed merge kept
+its pinned head, `refiled_by_kind` the kind of operation, and `repeat_decisions` the human decisions spent
+on a re-filing. `differing_answer_pairs` counts a re-filing the human answered other than the filing it
+repeats; nothing that joins requests may join one of those. A link explains prompts. It files, delays and
+authorizes nothing.
+
 The separate `shadow` section asks whether the requester will withdraw an ordinary shared
 change in under 30 seconds with no recorded answer or external merge observation.
 Version 2 excludes returned approvals from positive examples. It ignores older weights
@@ -1030,6 +1042,14 @@ These are agent instructions, not measurements of human attention. For an expire
 check the actual result before asking again. The old approval cannot authorize another attempt.
 
 ### Before contacting the human
+
+An agent that declares a single, literal `gh pr merge`### Before contacting the human
+
+When an agent declares a request with `--command`, the tripwires read that command first. One they let
+through files nothing: the agent is told that it needs no approval, and may still ask in words, without the
+command. One they read as a red line, or as another scenario, is not filed under the name it was declared
+as: the agent is told what it reads as, and the tool gate asks that when the command runs. Nothing runs
+either way, and a declaration the human types is filed as written.
 
 An agent that declares a single, literal `gh pr merge` with a numeric PR, a merge method and
 a full `--match-head-commit` can prepare the tool's own request. The repository scope must

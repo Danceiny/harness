@@ -4297,6 +4297,66 @@ pub(crate) fn agent_declaration(
     )
 }
 
+/// Read the command an agent names before anyone is asked. The tripwires
+/// answer some commands themselves: one they let through is no question, and
+/// one they read as another scenario, or as a red line, is not the question
+/// declared. The tool gate asks what it reads when the command runs, so a
+/// declaration under another name would be answered and then asked again.
+/// Nothing runs here and nothing is filed; the agent is told what was read.
+pub(crate) fn declared_command(
+    project: &Project,
+    scenario: &str,
+    command: &str,
+) -> Option<(Value, String)> {
+    let cwd = std::env::current_dir().ok()?;
+    let d = inspect(
+        Some(project),
+        "Bash",
+        command,
+        "",
+        None,
+        &cwd.to_string_lossy(),
+        None,
+    );
+    let (action, hint) = if d.action == ALLOW {
+        (
+            ALLOW,
+            format!(
+                "No request filed: this command needs no approval ({}). Run it; `harness auth check -- {}` \
+                 says the same. If something the command does not show makes it irreversible, say what in \
+                 --what and ask without --command.",
+                if d.reason.is_empty() {
+                    "nothing irreversible detected"
+                } else {
+                    &d.reason
+                },
+                command
+            ),
+        )
+    } else if d.action == DENY {
+        (DENY, format!("Not filed, and not to be run: {}", d.reason))
+    } else if d.action == ASK
+        && (d.scenario != scenario
+            || (d.level == RED
+                && load_policy(Some(project), false).level_of(scenario, "", "") != RED))
+    {
+        (
+            ASK,
+            format!(
+                "No request filed under {scenario}: this command reads as {}{} — {} (rule {}). The tool gate \
+                 asks that when the command runs. To ask first, declare that scenario without --command.",
+                d.scenario,
+                if d.level == RED { ", a red line" } else { "" },
+                d.reason,
+                d.rule
+            ),
+        )
+    } else {
+        return None;
+    };
+    Some((json!({"hint": hint, "action": action}), "unchecked".into()))
+}
+
 fn fresh_refusal(request: &Value) -> bool {
     let hours = settings().request_ttl_hours;
     let ttl = chrono::TimeDelta::hours(if hours == 0 { 24 } else { hours });

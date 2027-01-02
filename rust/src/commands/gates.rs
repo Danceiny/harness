@@ -1105,6 +1105,24 @@ pub fn cmd_auth_request(args: &Args) -> Result<i32> {
             return Ok(auth::EXIT_ASK);
         }
         Some(pair) => pair,
+        // The tripwires read the command an agent names before anyone is asked.
+        None if agent && !args.opt("command").is_empty() => {
+            let read = project.as_ref().and_then(|project| {
+                auth::declared_command(project, &scenario, args.opt("command"))
+            });
+            match read {
+                Some(pair) => pair,
+                None => auth::agent_declaration(
+                    project.as_ref(),
+                    &scenario,
+                    &scope,
+                    &what,
+                    args.opt("command"),
+                    &task,
+                    &session(),
+                )?,
+            }
+        }
         None if agent => auth::agent_declaration(
             project.as_ref(),
             &scenario,
@@ -1126,6 +1144,14 @@ pub fn cmd_auth_request(args: &Args) -> Result<i32> {
             &session(),
         )?,
     };
+    if status == "unchecked" {
+        say(&text_of(&request, "hint"));
+        return Ok(match text_of(&request, "action").as_str() {
+            auth::ALLOW => auth::EXIT_ALLOW,
+            auth::DENY => auth::EXIT_DENY,
+            _ => auth::EXIT_ASK,
+        });
+    }
     if status == auth::DENY {
         say(&text_of(&request, "reason"));
         return Ok(auth::EXIT_DENY);

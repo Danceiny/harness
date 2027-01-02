@@ -274,7 +274,20 @@ fn no_go_build(table: &str) -> bool {
         let path = fs::read_link(format!("/proc/{_pid}/exe")).ok();
         #[cfg(target_os = "linux")]
         let cmd = path.as_deref().and_then(Path::to_str).unwrap_or(cmd);
-        if exe.is_match(cmd) {
+        // Recent Go versions can run directly from a cache entry directory.
+        // The executable is never a loose Go cache candidate. Its own cache
+        // stays protected by the per-batch open-file check.
+        let cached = Path::new(cmd).parent().is_some_and(|dir| {
+            let Some(id) = dir
+                .file_name()
+                .and_then(|s| s.to_str())
+                .and_then(|n| n.strip_suffix("-d"))
+            else {
+                return false;
+            };
+            hex(id, 64) && dir.parent().is_some_and(|p| p.ends_with(&id[..2]))
+        });
+        if exe.is_match(cmd) || cached {
             go.remove(&parent);
         }
     }
@@ -290,6 +303,12 @@ mod tests {
     fn wait_for_a_running_service_does_not_block_other_workspaces() {
         let running = "40000001 1 go\n40000002 40000001 /tmp/go-build123/b001/exe/server";
         assert!(no_go_build(running));
+        let cached = format!(
+            "40000003 1 go\n40000004 40000003 /cache/ab/ab{}-d/server",
+            "1".repeat(62)
+        );
+        assert!(no_go_build(&format!("{running}\n{cached}")));
+        assert!(!no_go_build(&cached.replace("/ab/", "/cd/")));
         assert!(!no_go_build(&format!("{running}\n40000003 1 go")));
         assert!(!no_go_build(&format!("{running}\n40000003 1 /bin/compile")));
         assert!(!no_go_build("12 1 go\n13 12 /tmp/server"));

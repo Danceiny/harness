@@ -90,6 +90,7 @@ fn segment(words: Vec<String>, stdin: String, context: &Context) -> Segment {
         remote: String::new(),
         cwd: context.cwd.to_string(),
         variables: Bindings::new(),
+        through: Vec::new(),
     }
 }
 

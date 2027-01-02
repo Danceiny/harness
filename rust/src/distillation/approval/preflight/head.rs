@@ -141,7 +141,7 @@ pub(crate) fn check_head(
         }
     };
     let pr = command.split_ascii_whitespace().nth(3)?;
-    let detail = format!("{why} Check gh pr view {pr} --repo {repo} --json state,headRefOid. Verify the target and reviewed commit. If the merge is still needed, consider a separate request pinned to that full SHA with --match-head-commit. Never transfer an approval.");
+    let detail = format!("{why} Check gh pr view {pr} --repo {repo} --json state,headRefOid. Verify the target and reviewed commit. If the merge is still needed, consider a separate request pinned to that full SHA with --match-head-commit. An answer given to an unpinned merge covers no pinned one: they are different questions.");
     offer(
         project,
         check_key(&current, task, &mark),

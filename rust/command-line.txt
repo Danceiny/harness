@@ -63,6 +63,13 @@ decision resolve	--note --verdict
 decision result	--evidence --id --receipt --reconcile --result --status
 decision show	
 delegate	--dry-run --quiet --role --task --timeout -q -r -t
+delivery	
+delivery effort	--activity --complete --entry --evidence --minutes --none --task --wait -t
+delivery outcome	--at --entry --event --evidence --source --task -t
+delivery report	--export --json --window
+delivery review	--json --record-use --task -t
+delivery track	--arm --case --complexity --id --kind --link --model --task -t
+delivery use	--capability --evidence --none --task --version -t
 desktop-team	--foreground
 distill	--keep-days --off --on --status --tick
 doctor	--features
@@ -250,7 +257,7 @@ prove	--artifact --check --jobs --label --on --on-read --task --timeout -t
 queue	
 queue run	--label
 queue status	
-record	--json --period --project
+record	--deliveries --json --period --project
 relation	
 relation access	--member --mode --target
 relation assess	--environment --evidence --goal --id --outcome --step --task --version -t

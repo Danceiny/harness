@@ -5,6 +5,12 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- **恢复工作时提示其他检查的失败，分支复核直接带出任务证据。** <!-- cli feature delivery-defaults -->
+  关单和周期报告自动汇总检查与重试。已授权的接收端可在私有看板中查看聚合计数。
+- **从任务整理复核材料，保留重试前的失败，跟踪交付反馈。** <!-- cli feature delivery-review -->
+  分开记录人工、等待、实际使用的能力版本和回滚。已有任务复核页也会提示重试通过前的失败。
+- **按跨仓业务交付计算每笔合格交付的投入。** <!-- cli feature delivery-cost -->
+  `harness record --deliveries FILE --json` 读取指定的本地样本，计入失败尝试，分列未知成本，核对回访证据后再比较相同输入的几组结果。
 - WebKit 绘制前先显示原生骨架屏，网页接手后保留加载提示直到任务返回。 <!-- desktop fix desktop-startup-first-paint -->
 - 在 Mac 菜单栏查看或复制启动各阶段耗时，工作台无法打开时也可用。 <!-- desktop feature desktop-startup-diagnostics -->
 - WebKit 内容进程异常退出后自动重新加载，连续崩溃时停止重试并提示手动恢复。 <!-- desktop fix desktop-renderer-recovery -->

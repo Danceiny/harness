@@ -736,6 +736,10 @@ fn run_recorded_full(
             ("exit_code", Value::from(exit_code)),
             ("duration_s", Value::from(duration)),
             ("head", Value::String(meta.head.chars().take(12).collect())),
+            (
+                "command_key",
+                Value::String(util::digest(&meta.command, 32)),
+            ),
             ("command", Value::String(util::one_line(&meta.command, 160))),
         ]),
     )?;
@@ -1913,6 +1917,10 @@ pub fn write_in(
                 ("exit_code", Value::from(meta.exit_code)),
                 ("duration_s", Value::from(meta.duration_s)),
                 ("head", Value::String(meta.head.chars().take(12).collect())),
+                (
+                    "command_key",
+                    Value::String(util::digest(&meta.command, 32)),
+                ),
                 ("command", Value::String(util::one_line(&meta.command, 160))),
             ]),
         )?;

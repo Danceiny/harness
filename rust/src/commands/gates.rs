@@ -3668,12 +3668,27 @@ pub fn cmd_retro(args: &Args) -> Result<i32> {
     Ok(EXIT_OK)
 }
 
+/// Prepare a task for independent review or follow its delivery through recipient feedback.
+pub fn cmd_delivery(args: &Args) -> Result<i32> {
+    crate::deliveries::live::command(args)
+}
+
 /// `harness record`: the engineer's closure record, read-only. Per project, the current period
 /// against the previous equal-length one — closed tasks (exposure), per-closed-task counts of
 /// corrections, stop-gate blocks, unsupported claims and decisions, each kept check's hits, and
 /// authorization usage. No composite score; nothing is relaxed. A period with fewer than three
 /// closed tasks is not comparable; periods crossing a model change are reported per model.
 pub fn cmd_record(args: &Args) -> Result<i32> {
+    let file = args.opt("deliveries");
+    if !file.is_empty() {
+        if !args.opt("project").is_empty() || args.opt("period") != crate::record::DEFAULT_PERIOD {
+            bail!("--deliveries takes its projects and time window from the input file");
+        }
+        let output =
+            crate::deliveries::render(file, args.flag("json")).map_err(HarnessError::new)?;
+        say(&output);
+        return Ok(EXIT_OK);
+    }
     let period = args.opt("period");
     let filter = args.opt("project");
     let report = crate::record::report(
@@ -5871,6 +5886,8 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
         "retro" => cmd_retro,
         "growth" => cmd_growth,
         "estimate" => cmd_estimate,
+        "delivery review" | "delivery track" | "delivery effort" | "delivery use"
+        | "delivery outcome" | "delivery report" => cmd_delivery,
         "record" => cmd_record,
         "economics score" => cmd_economics,
         "economics diff" => cmd_economics_diff,

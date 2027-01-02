@@ -31,9 +31,9 @@ impl Home {
         self.run_at(program, args, "2027-01-02T00:00:00Z", 0)
     }
 
-    fn run_at(&self, program: &str, args: &[&str], at: &str, code: i32) -> Vec<u8> {
-        let out = Command::new(program)
-            .args(args)
+    fn command(&self, program: &str, at: &str) -> Command {
+        let mut command = Command::new(program);
+        command
             .current_dir(self.0.join("user/repo"))
             .env_clear()
             .env("HARNESS_PATIENCE", "600")
@@ -44,9 +44,12 @@ impl Home {
             .env("HARNESS_UPDATE", "off")
             .env("HARNESS_DISTILL", "on")
             .env("GIT_CONFIG_GLOBAL", "/dev/null")
-            .env("GIT_CONFIG_NOSYSTEM", "1")
-            .output()
-            .unwrap();
+            .env("GIT_CONFIG_NOSYSTEM", "1");
+        command
+    }
+
+    fn run_at(&self, program: &str, args: &[&str], at: &str, code: i32) -> Vec<u8> {
+        let out = self.command(program, at).args(args).output().unwrap();
         assert_eq!(out.status.code(), Some(code), "{args:?}: {out:?}");
         assert!(!String::from_utf8_lossy(&out.stderr).contains("private-fixture"));
         out.stdout
@@ -173,6 +176,117 @@ fn approval_shadow_learns_without_changing_authorization() {
 }
 
 #[test]
+fn proof_wrapped_merge_checks_state_once_before_first_filing() {
+    for (layer, distill, expect_check) in [
+        ("task", "on", true),
+        ("system", "on", false),
+        ("task", "off", false),
+    ] {
+        let home = Home::new();
+        let engineer = home.0.join("home/engineers/default");
+        let config = engineer.join("engineer.toml");
+        let settings = fs::read_to_string(&config).unwrap();
+        fs::write(
+            &config,
+            settings.replace(
+                "[notify]\ncommand = \"\"",
+                "[notify]\ncommand = 'cat >> \"$HOME/notices\" && echo >> \"$HOME/notices\"'",
+            ),
+        )
+        .unwrap();
+        fs::write(engineer.join("policy.toml"), "[defaults]\nauto_after = 0\n").unwrap();
+        let notices = home.0.join("user/notices");
+        fs::write(&notices, "").unwrap();
+        let cli = || {
+            let mut cmd = home.command(env!("CARGO_BIN_EXE_harness"), "2027-01-02T00:00:00Z");
+            cmd.env("HARNESS_HOUSEKEEPING", "off")
+                .env("HARNESS_SESSION", "proof-check")
+                .env("HARNESS_DISTILL", distill);
+            cmd
+        };
+        let created = cli()
+            .args([
+                "task",
+                "new",
+                "Check delivery",
+                "--due",
+                "12h",
+                "--goal",
+                "Check delivery",
+                "--layer",
+                layer,
+                "--dod",
+                "Check the result",
+            ])
+            .output()
+            .unwrap();
+        assert!(created.status.success(), "{created:?}");
+        let task = fs::read_dir(engineer.join("tasks"))
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .find(|name| name.starts_with("T-"))
+            .unwrap();
+        // Only feed the command to PreToolUse. Never execute the proposed merge.
+        let command = format!(
+            "cd . && harness prove -t {task} -- gh pr merge 13 --repo acme/shop --squash --match-head-commit {}",
+            "1".repeat(40)
+        );
+        let payload = home.0.join("pre-tool.json");
+        let event = json!({
+            "hook_event_name":"PreToolUse", "session_id":"proof-check",
+            "cwd":home.0.join("user/repo"), "tool_name":"Bash", "tool_input":{"command":command}
+        });
+        fs::write(&payload, event.to_string()).unwrap();
+        let pre_tool = || {
+            let out = cli()
+                .env("HARNESS_DRIVEN", "1")
+                .args(["hook", "pre-tool", "--agent", "codex"])
+                .stdin(fs::File::open(&payload).unwrap())
+                .output()
+                .unwrap();
+            assert_eq!(out.status.code(), Some(2), "{layer}/{distill}: {out:?}");
+            String::from_utf8(out.stderr).unwrap()
+        };
+        let ledger = engineer.join("auth.json");
+        let checks = || {
+            harness::journal::all_in(&engineer)
+                .into_iter()
+                .filter(|event| event["kind"] == "auth.preflight")
+                .map(|event| event["cause"].clone())
+                .collect::<Vec<_>>()
+        };
+        if expect_check {
+            let hint = pre_tool();
+            assert!(hint.contains("Check the PR state"), "{hint}");
+            assert!(hint.contains("No approval requested"), "{hint}");
+            assert_eq!(checks(), [json!("proof_state")]);
+            assert!(fs::read(&notices).unwrap().is_empty());
+            if ledger.try_exists().unwrap() {
+                let data: Value = serde_json::from_slice(&fs::read(&ledger).unwrap()).unwrap();
+                assert_eq!(data["requests"], json!({}));
+                assert_eq!(data["grants"], json!([]));
+            }
+        }
+        let blocked = pre_tool();
+        assert!(!blocked.contains("No approval requested"), "{blocked}");
+        assert_eq!(checks().len(), usize::from(expect_check));
+        let data: Value = serde_json::from_slice(&fs::read(&ledger).unwrap()).unwrap();
+        assert_eq!(data["grants"], json!([]));
+        let requests = data["requests"].as_object().unwrap();
+        assert_eq!(requests.len(), 1);
+        let (id, request) = requests.iter().next().unwrap();
+        assert_eq!(request["state"], "pending");
+        assert_eq!(request["origin"], "tripwire");
+        assert_eq!(request["task"], task);
+        assert_eq!(request["command"], command);
+        assert_eq!(request["notified"], true);
+        let notice: Value = serde_json::from_slice(&fs::read(&notices).unwrap()).unwrap();
+        assert_eq!(notice["kind"], "approval");
+        assert_eq!(notice["request"], id.as_str());
+    }
+}
+
+#[test]
 fn replay_uses_only_answers_known_at_request_time_and_leaves_authority_untouched() {
     let home = Home::new();
     let project = format!("demo@{}", harness::paths::place(&home.0.join("user/repo")));
@@ -236,6 +350,9 @@ fn replay_uses_only_answers_known_at_request_time_and_leaves_authority_untouched
     }
     assert_eq!(report["exact"]["false_positive"], 1);
     assert!(report["policy_blocks"].is_null());
+    assert!(report["policy_repeats"].is_null());
+    assert_eq!(report["over_budget_outcomes"]["expired_without_answer"], 1);
+    assert_eq!(report["over_budget_outcomes"]["explicit_denial"], 0);
     assert!(report["self_approval_details"].is_null());
     assert_eq!(
         report["expirations"],
@@ -251,6 +368,7 @@ fn replay_uses_only_answers_known_at_request_time_and_leaves_authority_untouched
         &["auth", "replay", "--everywhere"],
     );
     let combined: Value = serde_json::from_slice(&all).unwrap();
+    assert_eq!(combined["policy_repeats"]["ungrouped"], 3);
     assert_eq!(
         combined["self_approval_details"],
         json!({"human_decision":0,"other":0,"unclassified":1})
@@ -366,10 +484,22 @@ fn approval_replay_compares_bounded_and_override_merges_without_acting() {
     assert_eq!(pilot["holdout"]["correct"], 2);
     assert_eq!(pilot["target_met"], true);
     assert_eq!(report["target_met"], false);
+    let audit = &report["decision_validation"];
+    assert_eq!(audit["independence"]["overlap_rows"], 2);
+    assert_eq!(audit["target_met"], false);
+    // Same predictions, but the frozen tasks and PRs now stand on their own.
+    for (id, row) in ledger["requests"].as_object_mut().unwrap() {
+        row["task"] = json!(format!("T-{id}"));
+    }
+    let independent = score(&ledger);
+    assert_eq!(independent["decision_validation"]["target_met"], true);
+    assert_eq!(independent["adaptive"], report["adaptive"]);
+    assert_eq!(independent["target_met"], false);
     assert!(report["interruptions_saved"].is_null());
     // Flip only a held-out decision. A plausible pinned PR can still be refused.
     ledger["requests"]["R-20270101-000008"]["state"] = json!("denied");
     let changed = score(&ledger);
+    assert_eq!(changed["decision_validation"]["target_met"], false);
     let pilot = &changed["merge_hypothesis"];
     assert_eq!(pilot["rolling"]["false_positive"], 1);
     assert_eq!(pilot["holdout"]["false_positive"], 1);

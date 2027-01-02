@@ -903,9 +903,17 @@ Three counts explain why an action can stop without a human refusal.
   unknown tags stay unclassified. A hook blocking a human-only decision tells the
   agent that it filed no request. Check the original action for an existing pending
   request before asking the human. No stop counts as an answer.
+  In the all-project report, `policy_repeats` groups stops by session and rule. Each event
+  after the first in a group is a repeat. The ten- and sixty-second counts include ties
+  and measure the gap from the preceding event in that group. A session repeating multiple
+  rules counts once in `repeated_sessions`. Missing identifiers go to `ungrouped`.
+  Repeats need not be the same command or an interruption.
 - `over_budget` counts retained requests that outlasted their task's wait budget. A person can
   still approve them. Only approvals strictly after the marker count as later. Same-second
   outcomes are ambiguous. Invalid timing is reported separately.
+  `over_budget_outcomes` assigns each valid wait one outcome. A later approval counts even
+  after it expires. An expiry without answer evidence, withdrawal, explicit refusal, pending
+  request, tied time and other outcomes remain separate. Keyboard defaults fall under other.
 - `expirations` separates requests that expired after approval, those with no evidence of
   an answer, and unknowns. An expired request cannot be used. Its state alone says nothing
   about whether the work happened. A single decision may cover multiple requests.
@@ -919,6 +927,14 @@ the same denominator, time split and requirement for both outcomes in the frozen
 exploratory. Retained fields may have changed on retry, and a test designed after seeing historical
 cases needs fresh validation. Its `target_met` applies only to the experiment. It cannot affect a live
 request, the main score or permission.
+
+`decision_validation` also checks whether the frozen predictions stand up on separate tasks.
+It groups records by project and task, linking all copies of a shared contract and matching
+explicit repository and PR numbers even across head changes. A group spanning the time split
+counts as overlap. Missing task or project information makes the group unknown. These rows
+remain in the full scores. The candidate requires perfect rolling and frozen scores, no
+overlap or unknown groups in the frozen set, at least two independent groups there and
+explicit decisions of both kinds. This audit never supplies features to the model.
 
 `notification_events` links approval-channel events to retained requests. It counts
 approval messages, withdrawals and unrecognized titles separately. `delivered` means
@@ -963,8 +979,8 @@ Pausing distillation and managed profiles disable this personal prediction.
   seven days from filing. The frozen estimate uses only counterexamples known at the split.
   These estimates count opportunities, including filings with no recorded check or review
   level. They cannot measure prompts shown or prevented. The live clue requires local
-  distillation, yields to answer evidence and skips high-bar tasks. It never files,
-  delays or authorizes an operation.
+  distillation, yields to answer evidence and skips high-bar tasks. The read-only command
+  never files, delays or authorizes an operation.
 - `observed` counts predictions and abstentions actually logged at filing. The existing
   local request journal adds a binding, a feature code, model version, suggested action
   and score in basis points when available. `settled` excludes unfinished or unresolvable
@@ -1029,6 +1045,13 @@ the same task and checkout can also get a reminder to check the earlier question
 The original question must still be pending for less than a day or have been withdrawn by its
 requester less than fifteen minutes ago without evidence of an answer. The estimate counts
 these matches under `prior_proof`. Neither command can use the other's answer.
+Even without a previous request, the tool hook can ask the agent to inspect the PR first
+when a proof command names the current standard-review task and ends in a single pinned
+merge. A refusal on that target or a contrary proof example within the seven-day window
+disables this hint. An exact retry within fifteen minutes uses normal authorization.
+`preflight_estimate.proof_state_shape` counts matching commands and rapid withdrawals
+before applying those live checks. `observed_preflight.proof_state` follows actual hints
+and filings separately. Neither count establishes a saved interruption.
 Only requester withdrawals with no recorded answer can teach the withdrawal check.
 The `withdrawal_breakdown` in the estimate and follow-up distinguishes these from withdrawals
 after an answer, confirmed automatic closures and unknown sources. Missing evidence of an answer

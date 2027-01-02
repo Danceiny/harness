@@ -1,6 +1,7 @@
 //! Local, advisory only. Rebuild from retained answers so withdrawal and
 //! retention take effect without a second copy of the authorization ledger.
 mod attention;
+mod independence;
 mod merge;
 pub(crate) mod preflight;
 pub(crate) mod shadow;
@@ -46,6 +47,8 @@ fn label(row: &Value) -> Option<bool> {
 
 struct Case<'a> {
     row: &'a Value,
+    // Copies of one contract settle together but can link several tasks.
+    sibling_tasks: Vec<&'a str>,
     opened: util::Moment,
     answered: util::Moment,
     yes: bool,
@@ -70,9 +73,11 @@ fn cases(rows: &[Value], now: util::Moment) -> Vec<Case<'_>> {
             .find(|p| p.answered == answered && p.yes == yes && auth::same_question(p.row, row))
         {
             prior.opened = prior.opened.min(opened);
+            prior.sibling_tasks.push(field(row, "task"));
         } else {
             out.push(Case {
                 row,
+                sibling_tasks: Vec::new(),
                 opened,
                 answered,
                 yes,
@@ -236,6 +241,7 @@ fn replay(rows: &[Value], now: util::Moment) -> Value {
     let mut states = BTreeMap::new();
     let mut adaptive = Score::default();
     let mut pilot = merge::Pilot::new(&data);
+    let mut forecasts = vec![None; data.len()];
     let (mut sparse, mut conflicting, mut missing_context) = (0usize, 0usize, 0usize);
     let mut frozen = Score::default();
     let mut validation_denied = 0;
@@ -306,7 +312,7 @@ fn replay(rows: &[Value], now: util::Moment) -> Value {
                 field(c.row, "scope"),
             );
             frozen.observe(prior.predict(), c.yes);
-            pilot.observe(&data, index, split, prior.predict(), true);
+            forecasts[index] = pilot.observe(&data, index, split, prior.predict(), true);
             validation_denied += usize::from(!c.yes);
             validation_legacy += usize::from(legacy_tty_denial(c));
         }
@@ -322,6 +328,12 @@ fn replay(rows: &[Value], now: util::Moment) -> Value {
     let denied = data.iter().filter(|c| !c.yes).count();
     let tested = frozen.correct + frozen.wrong + frozen.abstained;
     let both_classes = validation_denied > validation_legacy && validation_denied < tested;
+    let validation = independence::report(&data, cutoff, &forecasts);
+    let hypothesis = pilot.report(data.len(), tested, both_classes);
+    // Keep the history-only benchmark unchanged. A structural candidate
+    // must clear the full denominator AND the independent frozen test.
+    let candidate_met =
+        hypothesis["target_met"] == true && validation["eligible_for_target"] == true;
     json!({"schema":"harness.auth.replay/v1","total":rows.len(),"states":states,"labeled":data.len(),
         "unscored_or_duplicate":rows.len()-data.len(),"denied":denied,
         "once":data.iter().filter(|c| first(c.row)["once"]==true).count(),
@@ -334,7 +346,8 @@ fn replay(rows: &[Value], now: util::Moment) -> Value {
         "cold_start":cold,"adaptive":adaptive,
         "abstention_causes":{"unseen":cold-missing_context,"missing_context":missing_context,
             "sparse":sparse,"conflict":conflicting},
-        "merge_hypothesis":pilot.report(data.len(),tested,both_classes),
+        "merge_hypothesis":hypothesis,
+        "decision_validation":{"independence":validation,"target_met":candidate_met},
         "holdout":{"start":cutoff.map(util::iso),"total":tested,"denied":validation_denied,"adaptive":frozen},
         "routing_estimate":routing(rows,now),
         "preflight_estimate":preflight::estimate(rows,now),
@@ -396,14 +409,37 @@ fn observed(rows: &[Value], events: &[Value], now: util::Moment) -> Value {
 
 // A policy stop happens before filing, so it may have neither a project
 // nor a request. Keep these events separate from all answer denominators.
-fn policy_blocks(events: &[Value], now: util::Moment) -> (Value, Value) {
+fn policy_blocks(events: &[Value], now: util::Moment) -> (Value, Value, Value) {
     let (mut guard, mut push, mut other) = (0usize, 0usize, 0usize);
     let (mut human, mut protected) = (0usize, 0usize);
+    let mut sessions = BTreeMap::<&str, BTreeMap<&str, Vec<util::Moment>>>::new();
+    let mut ungrouped = 0usize;
     for event in events {
-        if event["kind"] != "auth.deny"
-            || !util::parse_iso(field(event, "ts")).is_ok_and(|t| t <= now)
-        {
+        if event["kind"] != "auth.deny" {
             continue;
+        }
+        let Some(at) = util::parse_iso(field(event, "ts"))
+            .ok()
+            .filter(|t| *t <= now)
+        else {
+            continue;
+        };
+        let session = field(event, "session").trim();
+        let rule = field(event, "rule").trim();
+        if [session, rule].iter().any(|s| {
+            matches!(*s, "" | "-" | "?" | "00000000-0000-0000-0000-000000000000")
+                || ["unknown", "none", "null", "n/a"]
+                    .iter()
+                    .any(|x| s.eq_ignore_ascii_case(x))
+        }) {
+            ungrouped += 1;
+        } else {
+            sessions
+                .entry(session)
+                .or_default()
+                .entry(rule)
+                .or_default()
+                .push(at);
         }
         match field(event, "rule") {
             "self-approval" => {
@@ -420,17 +456,36 @@ fn policy_blocks(events: &[Value], now: util::Moment) -> (Value, Value) {
             _ => other += 1,
         }
     }
+    // A session can repeat more than one rule. Count it once, but only
+    // compare adjacent stops on the same rule, including same-second stops.
+    let (mut repeated, mut repeats, mut short, mut minute) = (0usize, 0usize, 0usize, 0usize);
+    for rules in sessions.values_mut() {
+        repeated += usize::from(rules.values().any(|times| times.len() > 1));
+        for times in rules.values_mut() {
+            times.sort_unstable();
+            for pair in times.windows(2) {
+                let gap = pair[1] - pair[0];
+                repeats += 1;
+                short += usize::from(gap <= chrono::Duration::seconds(10));
+                minute += usize::from(gap <= chrono::Duration::seconds(60));
+            }
+        }
+    }
     (
         json!({"events":guard+push+other,"self_approval_guard":guard,"protected_push":push,"other":other}),
         json!({"human_decision":human,"other":protected,"unclassified":guard-human-protected}),
+        json!({"sessions":sessions.len(),"repeated_sessions":repeated,"repeat_events":repeats,
+            "within_10s":short,"within_60s":minute,"ungrouped":ungrouped}),
     )
 }
 
 // Request counts, including sibling checkouts. An overrun only marks the
 // end of a task's wait budget. It can precede either approval or expiry.
-fn wait_outcomes(rows: &[Value], now: util::Moment) -> (Value, Value) {
+fn wait_outcomes(rows: &[Value], now: util::Moment) -> (Value, Value, Value) {
     let (mut approved, mut unanswered, mut unknown) = (0usize, 0usize, 0usize);
     let (mut waits, mut later, mut used, mut tied, mut invalid) =
+        (0usize, 0usize, 0usize, 0usize, 0usize);
+    let (mut withdrawn, mut expired, mut denied, mut pending, mut other) =
         (0usize, 0usize, 0usize, 0usize, 0usize);
     for row in rows {
         let mark = field(row, "overtime");
@@ -443,14 +498,14 @@ fn wait_outcomes(rows: &[Value], now: util::Moment) -> (Value, Value) {
         let has_yes = matches!(field(row, "state"), "approved" | "used" | "expired")
             && !matches!(field(row, "via"), "" | "asker")
             && ordered;
+        let no_answer = ordered
+            && field(row, "via").is_empty()
+            && field(row, "by").is_empty()
+            && row.get("prior_denial").is_none();
         if row["state"] == "expired" {
             if has_yes {
                 approved += 1;
-            } else if ordered
-                && field(row, "via").is_empty()
-                && field(row, "by").is_empty()
-                && row.get("prior_denial").is_none()
-            {
+            } else if no_answer {
                 unanswered += 1;
             } else {
                 unknown += 1;
@@ -471,18 +526,33 @@ fn wait_outcomes(rows: &[Value], now: util::Moment) -> (Value, Value) {
             continue;
         }
         waits += 1;
+        // Count one final outcome per wait. A reconsidered approval still
+        // resolves the wait, even if first() supplies a no for training.
         if end == Some(at) {
             tied += 1;
         } else if has_yes {
             later += 1;
             used += usize::from(row["state"] == "used");
+        } else {
+            match field(row, "state") {
+                "withdrawn" => withdrawn += 1,
+                "expired" if no_answer => expired += 1,
+                "denied" if auth::explicit_denial(row) => denied += 1,
+                auth::PENDING => pending += 1,
+                _ => other += 1,
+            }
         }
     }
     (
         json!({"after_approval":approved,"without_answer_evidence":unanswered,"unknown":unknown}),
         json!({"requests":waits,"approved_later":later,"used_after_approval":used,"ambiguous_order":tied,"invalid_timing":invalid}),
+        json!({"approved_later":later,"withdrawn":withdrawn,"expired_without_answer":expired,
+            "explicit_denial":denied,"pending":pending,"ambiguous_order":tied,"other":other}),
     )
 }
+
+#[cfg(test)]
+mod stops;
 
 pub(crate) fn report(project: &Project, everywhere: bool) -> util::Result<Value> {
     if !super::permits_local_recall(project) {
@@ -496,16 +566,18 @@ pub(crate) fn report(project: &Project, everywhere: bool) -> util::Result<Value>
         kinds.push("auth.deny");
     }
     let events = crate::journal::tail(usize::MAX, &kinds, "");
-    let (blocks, guards) = if everywhere {
+    let (blocks, guards, repeats) = if everywhere {
         policy_blocks(&events, now)
     } else {
-        (Value::Null, Value::Null)
+        (Value::Null, Value::Null, Value::Null)
     };
     result["policy_blocks"] = blocks;
     result["self_approval_details"] = guards;
-    let (expirations, over_budget) = wait_outcomes(&rows, now);
+    result["policy_repeats"] = repeats;
+    let (expirations, over_budget, outcomes) = wait_outcomes(&rows, now);
     result["expirations"] = expirations;
     result["over_budget"] = over_budget;
+    result["over_budget_outcomes"] = outcomes;
     result["shadow"] = shadow::report(&rows, &events, now);
     result["notification_events"] = attention::report(&rows, &events, now);
     result["observed_routing"] = observed(&rows, &events, now);

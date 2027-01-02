@@ -120,7 +120,7 @@ impl Pilot {
         at: util::Moment,
         baseline: Option<bool>,
         holdout: bool,
-    ) {
+    ) -> Option<bool> {
         let prediction = self.predict(data, i, at, baseline);
         if holdout {
             self.holdout.observe(prediction, data[i].yes);
@@ -129,6 +129,7 @@ impl Pilot {
             self.challenged += usize::from(self.kinds[i].is_some() && prediction.is_none());
             self.rolling.observe(prediction, data[i].yes);
         }
+        prediction
     }
 
     pub(super) fn report(&self, labels: usize, tested: usize, both_classes: bool) -> Value {

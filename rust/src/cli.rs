@@ -4490,6 +4490,7 @@ Remember
   takeover     take on a system or directory: how it runs, whom to ask, what nobody wrote down
   growth       for you alone: a draft of what you did, and what the record does not show
   estimate     for you alone: how the dates you gave compare with what happened
+  delivery     prepare a review, track human effort and follow up with recipients
   record       the engineer's closure record: current vs previous period, per project
 
 Keep the machine clean

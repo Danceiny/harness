@@ -114,7 +114,7 @@ reports=reports+1, metrics=(SELECT json_group_object(k,n) FROM (
   ) GROUP BY key
 ))`;
 
-export async function ingest(db, data, day, now, aggregateOnly = false, firstDay = 0, organization = false) {
+export async function ingest(db, data, day, now, aggregateOnly = false, firstDay = 0, organization = false, budget = 80000) {
     const rows = groups(data);
     if (!rows || (aggregateOnly && rows.some((r) => r.dimension !== 'all'))) return error(400);
     // Attribute v2 counters to the observation day. Charge quota and
@@ -144,9 +144,9 @@ export async function ingest(db, data, day, now, aggregateOnly = false, firstDay
         db
             .prepare(
                 `INSERT OR IGNORE INTO receipts(digest,claim,day)
-      SELECT ?,?,? WHERE COALESCE((SELECT writes FROM budget WHERE day=?),0)+? <= 80000`,
+      SELECT ?,?,? WHERE COALESCE((SELECT writes FROM budget WHERE day=?),0)+? <= ?`,
             )
-            .bind(digest, claim, day, day, cost),
+            .bind(digest, claim, day, day, cost, budget),
         db.prepare(upsert).bind(period, JSON.stringify(rows), digest, claim),
         db
             .prepare(
@@ -173,7 +173,7 @@ export async function ingest(db, data, day, now, aggregateOnly = false, firstDay
     const result = (await db.batch(statements))[3].results[0];
     if (!result?.seen) return error(429);
     const elapsed = Math.max(1 / 24, (now - Date.parse(day)) / 86400000);
-    const pressure = Math.max(result.writes ?? 0, result.requests ?? 0) / (elapsed * 80000);
+    const pressure = Math.max(result.writes ?? 0, result.requests ?? 0) / (elapsed * budget);
     // Guidance only. Request quota includes rejected requests and other routes.
     const factor = pressure > 1 && (aggregateOnly || !data.detail_rate) ? 1 / pressure : pressure < 0.7 ? 1.2 : 1;
     const rate = Math.min(
@@ -321,6 +321,7 @@ const html = (title, rows) => {
   <small>Harness / Telemetry · UTC</small><h1>${title}</h1>
   <p>Reports count contributions, not unique people. Missing data is not zero.
   Rates and P95 bounds describe observed samples. Sampling and gaps can bias results.</p>
+  ${title === 'Monthly overview' ? '<p>Harness community · Danceiny · <a href="mailto:danceiny@gmail.com">danceiny@gmail.com</a>. Reviewed monthly aggregates only. Global Cloudflare processing. Daily totals retained for 90 days, monthly for 24 months. Network providers may see IP addresses. Stop future sharing with <code>harness telemetry disable</code>. Merged contributions cannot be removed individually.</p>' : ''}
   <main>${rows.length ? rows.map(card).join('') : '<p>No reportable data yet.</p>'}</main></html>`,
         {
             headers: {
@@ -412,7 +413,7 @@ async function route(req, env, day, now) {
         }
         if (env.COLLECT !== 'on') return error(503);
         const first = organization ? start : trial ? Number(env.TRIAL_START) * 1000 : 0;
-        return ingest(db, await read(req), day, now, env.AGGREGATE_ONLY === 'on', Math.floor(first / 86400000), organization);
+        return ingest(db, await read(req), day, now, env.AGGREGATE_ONLY === 'on', Math.floor(first / 86400000), organization, env.SHARED_BUDGET === "on" ? (organization ? 60000 : 15000) : 80000);
     }
     const oldest = priorMonth(day, 24);
     if (req.method === 'GET' && path === '/' && !organization && !trial && env.PUBLIC_MONTHS === 'on') {

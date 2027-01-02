@@ -16,6 +16,8 @@ use std::{
     time::Duration,
 };
 mod consent;
+mod project;
+pub(crate) use project::enroll;
 type Counts = BTreeMap<String, u64>;
 const OFFICIAL: Option<&str> = None; // Pin a verified deployment in a reviewed release.
 #[derive(Default, Serialize, Deserialize)]
@@ -23,7 +25,10 @@ const OFFICIAL: Option<&str> = None; // Pin a verified deployment in a reviewed 
 struct State {
     consent_categories: Option<Vec<String>>,
     org_categories: Option<Vec<String>>,
+    project_team: Option<String>,
+    team_generation: String,
     category_reviewed: bool,
+    upgrade_offered: bool,
     extended_consent: bool,
     surface_consent: bool,
     mode: String,
@@ -53,6 +58,9 @@ fn resolve_for(interactive: bool) -> Policy {
         return p;
     }
     let folder = crate::machine::machine_home().join("telemetry");
+    if project::resolve(&mut p, &folder) {
+        return p;
+    }
     if !interactive && !folder.join("organizations").is_dir() {
         return p;
     }
@@ -70,7 +78,9 @@ fn resolve() -> Policy {
     resolve_for(false)
 }
 fn organization(p: &Policy) -> Option<&str> {
-    p.scope.strip_prefix("github-")
+    p.project_org
+        .as_deref()
+        .or_else(|| p.scope.strip_prefix("github-"))
 }
 fn destination<'a>(p: &'a Policy, s: &'a State) -> Option<&'a str> {
     if p.deny {
@@ -164,10 +174,11 @@ fn review(p: &Policy, file: &Path) -> util::Result<()> {
     };
     let ceiling = s.ceiling(p);
     s.category_reviewed = true;
+    s.upgrade_offered = true;
     save(file, &s)?;
     consent::remember(file, &s)?;
     drop(guard);
-    eprintln!("Optional category review for {url}. Currently sharing: {}. Press Enter to keep these settings. Daily 90 days, monthly 24 months. Network providers may see IPs. Merged totals cannot be withdrawn.",s.grants().join(","));
+    eprintln!("Optional category review for {url}. Currently sharing: {}. Type y for all allowed categories. Press Enter to keep these settings. Daily 90 days, monthly 24 months. Network providers may see IPs. Merged totals cannot be withdrawn.",s.grants().join(","));
     consent::explain(&ceiling);
     io::stderr().flush()?;
     let mut input = String::new();
@@ -175,7 +186,14 @@ fn review(p: &Policy, file: &Path) -> util::Result<()> {
     if input.trim().is_empty() {
         return Ok(());
     }
-    let names = consent::select(input.trim(), &ceiling)?;
+    let names = consent::select(
+        if input.trim().eq_ignore_ascii_case("y") {
+            "send"
+        } else {
+            input.trim()
+        },
+        &ceiling,
+    )?;
     crate::commands::human("review optional telemetry categories")?;
     let _guard = util::locked(file, Duration::from_secs(6))?;
     let mut latest = load(file)?;
@@ -250,6 +268,11 @@ fn manage_choice(cmd: &str, all: bool) -> util::Result<i32> {
         cmd,
         "telemetry invite" | "telemetry enable" | "telemetry check"
     ));
+    if p.scope.starts_with("project-") && matches!(cmd, "telemetry enable" | "telemetry invite") {
+        return Err(HarnessError::new(
+            "select the project recipient with telemetry project --to",
+        ));
+    }
     if cmd == "telemetry check" {
         crate::commands::human("check organization access with GitHub")?;
         let name = organization(&p)
@@ -268,7 +291,9 @@ fn manage_choice(cmd: &str, all: bool) -> util::Result<i32> {
         fs::create_dir_all(file.parent().unwrap().join("organizations"))?;
     }
     if cmd == "telemetry send-now" {
-        if organization(&p).is_none() || !active(&p, &load(&file)?) {
+        if (organization(&p).is_none() && !p.scope.starts_with("project-"))
+            || !active(&p, &load(&file)?)
+        {
             return Err(HarnessError::new("no active organization consent"));
         }
         return flush(&p, true);
@@ -298,6 +323,7 @@ fn manage_choice(cmd: &str, all: bool) -> util::Result<i32> {
         "telemetry status" | "telemetry preview" => {
             let mut data = json!({"mode":mode,"organization":organization(&p),"destination":destination(&p,&s),"sending":active(&p,&s),"pending":s.pending.len(),"policy_expires_at":p.expires_at,"last_ack_at":s.last_ack,"retry_at":s.retry,"aggregate_only":p.aggregate_only,"sample_basis_points":if s.expires < now()/86400 {p.initial_rate} else {s.rate}});
             let effective = s.effective(&p);
+            data["project_only"] = json!(p.scope.starts_with("project-"));
             data["missing_categories"] = json!(consent::missing(&effective));
             data["consent_categories"] = json!(s.grants());
             data["effective_categories"] = json!(effective);
@@ -344,13 +370,12 @@ fn manage_choice(cmd: &str, all: bool) -> util::Result<i32> {
                 return Err(HarnessError::new("requires an interactive human terminal"));
             }
 
-            if all
-                && (organization(&p).is_none() || !active(&p, &s) || s.organization_url.is_none())
-            {
+            if all && organization(&p).is_none() {
                 return Err(HarnessError::new(
-                    "connect a team interactively before using --all",
+                    "no eligible GitHub organization in this workspace",
                 ));
             }
+            let connected = active(&p, &s) && s.organization_url.is_some();
             let mut chosen = vec![];
             let org = organization(&p);
             let target = endpoint(&p);
@@ -359,7 +384,7 @@ fn manage_choice(cmd: &str, all: bool) -> util::Result<i32> {
                 consent::explain(&p.categories);
             }
             if all {
-                eprintln!("Checking the existing team destination before enabling all permitted categories.");
+                eprintln!("Checking organization membership and destination.");
             } else if let Some(name) = org {
                 eprintln!("GitHub workspace {name}. Type team to check membership and view the private destination using GitHub CLI. No statistics sent yet.");
             } else if let Some(url) = target {
@@ -398,11 +423,23 @@ fn manage_choice(cmd: &str, all: bool) -> util::Result<i32> {
                         },
                     )?;
                     s.org_categories = Some(profile.categories.clone());
-                    if !all {
+                    if !all || !connected {
                         consent::explain(&s.ceiling(&p));
                     }
                     if all {
-                        eprintln!("Sharing with {name} at {}. Daily 90 days, monthly 24 months. Network providers see IPs. Merged totals cannot be withdrawn.",profile.endpoint);
+                        eprintln!("Team {name} at {}. Daily 90 days, monthly 24 months. Network providers see IPs. Merged totals cannot be withdrawn.",profile.endpoint);
+                        if !connected {
+                            eprint!(
+                                "Enable all listed categories for {name} at {}? [y/N] ",
+                                profile.endpoint
+                            );
+                            io::stderr().flush()?;
+                            if io::stdin().read_line(&mut input)? == 0
+                                || !input.trim().eq_ignore_ascii_case("y")
+                            {
+                                return Ok(1);
+                            }
+                        }
                         chosen = consent::select("send", &s.ceiling(&p))?;
                     } else {
                         eprint!("Share the selected daily aggregates for {name} with {}? No breakdowns. Network providers see IPs. Merged totals cannot be withdrawn. Daily 90 days, monthly 24 months. Type send or send followed by categories: ", profile.endpoint);
@@ -452,6 +489,7 @@ fn manage_choice(cmd: &str, all: bool) -> util::Result<i32> {
             }
             if s.mode == "send" {
                 s.apply_grant(chosen);
+                s.upgrade_offered = true;
             } else {
                 s.forget_grant();
             }
@@ -1153,6 +1191,7 @@ fn flush(p: &Policy, include_today: bool) -> util::Result<i32> {
     if live.scope != p.scope
         || live.deny
         || live.mandatory != p.mandatory
+        || live.project_org != p.project_org
         || live.endpoint != p.endpoint
         || live.categories != p.categories
     {

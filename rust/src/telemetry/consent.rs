@@ -142,7 +142,7 @@ impl State {
     pub(super) fn needs_review(&self, p: &Policy) -> bool {
         !p.mandatory
             && active(p, self)
-            && !self.reviewed()
+            && (!self.reviewed() || (organization(p).is_some() && !self.upgrade_offered))
             && self
                 .ceiling(p)
                 .iter()

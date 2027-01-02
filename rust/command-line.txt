@@ -402,6 +402,7 @@ telemetry off
 telemetry organizations	
 telemetry outcome	--kind
 telemetry preview	
+telemetry project	--to
 telemetry purge	
 telemetry send-now	
 telemetry status	

@@ -6,7 +6,7 @@ New and upgraded personal installations start off. At a supported interactive se
 
 - Check the current scope with `harness telemetry status`. A destination is not proof of delivery.
 - Choose `harness telemetry local` for local counters or `harness telemetry preview` to inspect them and any pending uploads.
-- Use `harness telemetry enable` in a human terminal to choose an available destination. This build has no official destination. A managed internal service needs HTTPS and the system curl executable.
+- Use `harness telemetry enable` in a human terminal to choose an available destination. Community uploads require a separate project choice. A managed internal service needs HTTPS and the system curl executable.
 - Use `harness telemetry disable` to stop voluntary uploads and keep local counting. Pending reports are discarded. An in-flight request may already have left the machine. Resuming starts a new reporting window.
 - Use `harness telemetry off` to stop voluntary collection and clear local counters or `harness telemetry purge` to reset even a damaged local file. Both remember the off preference for this scope.
 
@@ -18,7 +18,7 @@ Local state is stored in the machine home's telemetry directory, separated by po
 
 ## Privacy and operations
 
-The network recipient may see IP addresses. Aggregation alone does not guarantee anonymity. A merged contribution cannot be isolated for deletion. Daily totals are retained for 90 days, monthly totals for 24 months. Recovery copies and infrastructure logs require separate review. Official service plans use global Cloudflare processing and automatic D1 placement. Do not enable official collection until cost, access, transfer and privacy review are complete. See the [operator guide](../telemetry/README.md) for limits, monthly review and recovery.
+The network recipient may see IP addresses. Aggregation alone does not guarantee anonymity. A merged contribution cannot be isolated for deletion. Daily totals are retained for 90 days, monthly totals for 24 months. Recovery copies and infrastructure logs require separate review. Official service plans use global Cloudflare processing and automatic D1 placement. Community sharing is voluntary and limited to a selected checkout. See the [operator guide](../telemetry/README.md) for limits, monthly review and recovery.
 
 ## Streaming lookups
 
@@ -70,3 +70,11 @@ A person or authorized local integration may record one observed event with `har
 - Record measured human effort per delivery in whole minutes using `human_0m`, `human_1_15m`, `human_16_60m` or `human_gt_60m`. Missing effort is never zero.
 
 Autonomy indicators use scored closures from clients that support the indicator. The numerator requires all four delivery checks and either no nudges or no decisions, measured separately. Necessary approvals remain part of proper delivery.
+
+## Connect without an installer
+
+Run `harness telemetry enable --all` in an organization checkout. Confirm the destination with y on first connection. A connected team uses its pinned endpoint. Desktop and Orca offer these actions in Share statistics. Agent sessions hand off to a human terminal.
+
+For one Git checkout, run `harness telemetry project` and enter a connected organization or choose `harness telemetry project --to community`. Confirm the recipient. A different clone needs its own choice. Team changes can suspend the project route. A recipient change starts a fresh queue. Check `harness telemetry status` and stop with `harness telemetry disable`.
+
+[Community reports](https://harness-telemetry.harness-community.workers.dev/) are operated by Danceiny (use the privacy email on the linked dashboard). Only reviewed monthly aggregates are public. Cloudflare processes requests globally. Network providers may see IPs. No checkout names, paths, or persistent user identifiers are sent. Daily totals last 90 days and monthly totals 24 months. Merged contributions cannot be removed individually.

@@ -8,7 +8,30 @@ All notable changes to this project are recorded here. The format follows
 
 ## [Unreleased]
 
+## [Desktop 0.0.6] - 2027-01-02
+- Open sharing settings for an active task from the sidebar. <!-- desktop feature onboard-sidebar -->
+- Join a verified organization directly from the full-category shortcut. <!-- desktop feature onboard-join -->
+- Offer a one-time upgrade for older partial grants. <!-- desktop feature onboard-offer -->
+- Keep the previous selection on Enter or refusal. <!-- desktop feature onboard-keep -->
+- Choose a recipient interactively for a personal checkout. <!-- desktop feature onboard-select -->
+- Share personal project aggregates with a connected team. <!-- desktop feature onboard-team -->
+- Contribute to reviewed community summaries without a team. <!-- desktop feature onboard-community -->
+- Keep separate settings for different clones of the same repository. <!-- desktop feature onboard-isolate -->
+- Suspend linked project uploads when team consent changes. <!-- desktop feature onboard-stop -->
+- Check whether sharing is limited to the current project. <!-- desktop feature onboard-status -->
+- Discard the previous destination's pending data when switching recipients. <!-- desktop feature onboard-switch -->
+
 ## [0.2.30] - 2027-01-02
+- Join a verified organization directly from the full-category shortcut. <!-- cli feature onboard-join -->
+- Offer a one-time upgrade for older partial grants. <!-- cli feature onboard-offer -->
+- Keep the previous selection on Enter or refusal. <!-- cli feature onboard-keep -->
+- Choose a recipient interactively for a personal checkout. <!-- cli feature onboard-select -->
+- Share personal project aggregates with a connected team. <!-- cli feature onboard-team -->
+- Contribute to reviewed community summaries without a team. <!-- cli feature onboard-community -->
+- Keep separate settings for different clones of the same repository. <!-- cli feature onboard-isolate -->
+- Suspend linked project uploads when team consent changes. <!-- cli feature onboard-stop -->
+- Check whether sharing is limited to the current project. <!-- cli feature onboard-status -->
+- Discard the previous destination's pending data when switching recipients. <!-- cli feature onboard-switch -->
 - An agent's declaration that names a command is read by the tripwires first. A command that needs no approval files no request, and one that reads as a red line or another scenario is not filed under the name it was declared as. What the human types is filed as written. <!-- cli fix approval-declared-command -->
 - `harness auth replay` reports `operation_chains`: which prompts asked again for the same operation, read by its pull request, branch, inputs or words, and what the earlier filing was when the later one opened. <!-- cli feature approval-operation-chains -->
 - **What you type in Orca counts as yours, without the notes Orca puts above it.** <!-- cli fix typed-under-orca-notes -->

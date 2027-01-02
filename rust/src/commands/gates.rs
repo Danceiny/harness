@@ -6963,9 +6963,12 @@ mod command_tests {
 
     #[test]
     fn approval_declaration_does_not_reopen_an_explicit_refusal() {
+        // A command the tripwires ask about: one they let through is no
+        // question and files nothing.
+        const PUSH: &str = "docker push registry.example/team/app:1";
         for (bound, command, changed) in [
-            (false, "echo one", "echo  one"),
-            (true, "echo one", "echo two"),
+            (false, PUSH, "docker push  registry.example/team/app:1"),
+            (true, PUSH, "docker push registry.example/team/app:2"),
             (true, "", ""),
         ] {
             let mut sandbox = Sandbox::new("agent-refusal-");

@@ -930,8 +930,10 @@ request, the main score or permission.
 
 `decision_validation` also checks whether the frozen predictions stand up on separate tasks.
 It groups records by project and task, linking all copies of a shared contract and matching
-explicit repository and PR numbers even across head changes. A group spanning the time split
-counts as overlap. Missing task or project information makes the group unknown. These rows
+explicit repository and PR numbers even across head changes and verified proof wrappers.
+A group spanning the time split counts as overlap. Missing task or project information makes
+the group unknown. Unresolved merges on either side make the repository's merge groups
+unknown and prevent the candidate from qualifying. These rows
 remain in the full scores. The candidate requires perfect rolling and frozen scores, no
 overlap or unknown groups in the frozen set, at least two independent groups there and
 explicit decisions of both kinds. This audit never supplies features to the model.

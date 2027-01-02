@@ -496,6 +496,38 @@ fn approval_replay_compares_bounded_and_override_merges_without_acting() {
     assert_eq!(independent["adaptive"], report["adaptive"]);
     assert_eq!(independent["target_met"], false);
     assert!(report["interruptions_saved"].is_null());
+    // A change of wrapper or head cannot make a training PR independent.
+    // The history-only fallback can still get the wrapped answer right.
+    for wrapped in [1, 8] {
+        let mut paired = ledger.clone();
+        for i in 0..9 {
+            let id = format!("R-20270101-{i:06x}");
+            let row = &mut paired["requests"][&id];
+            let number = if i == 8 { 2 } else { i + 1 };
+            let mut cmd = format!(
+                "gh pr merge {number} -R acme/shop --merge --match-head-commit {:040x}",
+                i + 11
+            );
+            if i == wrapped {
+                cmd = format!("cd . && harness prove -t T-{id} -- {cmd}");
+            }
+            row["command"] = json!(cmd);
+            row["fingerprint"] = json!(harness::auth::fingerprint(&cmd));
+            row["state"] = json!("used");
+        }
+        let paired_report = score(&paired);
+        assert_eq!(paired_report["merge_hypothesis"]["target_met"], true);
+        let audit = &paired_report["decision_validation"];
+        assert_eq!(audit["independence"]["overlap_rows"], 1);
+        assert_eq!(audit["target_met"], false);
+        let id = format!("R-20270101-{wrapped:06x}");
+        paired["requests"][id]["fingerprint"] = json!("unverified");
+        let uncertain = score(&paired);
+        let audit = &uncertain["decision_validation"];
+        assert_eq!(audit["independence"]["unresolved_merges"], 1);
+        assert_eq!(audit["independence"]["unknown_rows"], 2);
+        assert_eq!(audit["target_met"], false);
+    }
     // Flip only a held-out decision. A plausible pinned PR can still be refused.
     ledger["requests"]["R-20270101-000008"]["state"] = json!("denied");
     let changed = score(&ledger);

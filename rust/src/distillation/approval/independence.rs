@@ -1,9 +1,9 @@
 //! Audit predictions already frozen at the split. A later link can exclude
 //! a whole connected group, but can never supply a feature or a prediction.
-use super::{field, first, Case, Score};
+use super::{family, field, first, preflight, Case, Score};
 use crate::{auth, github_sync, util::Moment};
 use serde_json::{json, Value};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 fn tasks<'a>(c: &'a Case<'_>) -> impl Iterator<Item = Option<(&'a str, &'a str)>> {
     let project = field(c.row, "project").trim();
@@ -13,6 +13,18 @@ fn tasks<'a>(c: &'a Case<'_>) -> impl Iterator<Item = Option<(&'a str, &'a str)>
             let task = t.trim();
             (!matches!(project, "" | "-") && !matches!(task, "" | "-")).then_some((project, task))
         })
+}
+
+fn merge_scope(row: &Value) -> Option<&str> {
+    let scope = family(field(row, "scope"));
+    if row["rule"] == "shared-change.pull-request-merge" {
+        return Some(
+            scope
+                .strip_prefix("pull-request-merge:")
+                .unwrap_or_default(),
+        );
+    }
+    scope.strip_prefix("pull-request-merge:")
 }
 
 fn pull_request(row: &Value) -> Option<(String, u64)> {
@@ -33,7 +45,8 @@ fn pull_request(row: &Value) -> Option<(String, u64)> {
             "scope":target, "command":row["command"], "fingerprint":mark
         }))?
     } else {
-        github_sync::merge_target(row)?
+        github_sync::merge_target(row)
+            .or_else(|| github_sync::merge_target(&preflight::nested_merge(row)?))?
     };
     Some((repo.to_ascii_lowercase(), number))
 }
@@ -49,10 +62,20 @@ fn root(parent: &mut [usize], mut i: usize) -> usize {
 pub(super) fn report(data: &[Case<'_>], cutoff: Option<Moment>, frozen: &[Option<bool>]) -> Value {
     let mut by_task = BTreeMap::new();
     let mut prs = BTreeMap::new();
+    let mut unresolved = BTreeSet::new();
+    let mut unknown_merge = vec![false; data.len()];
     let mut parent: Vec<_> = (0..data.len()).collect();
     for (i, c) in data.iter().enumerate() {
         let same_tasks = tasks(c).flatten().filter_map(|key| by_task.insert(key, i));
-        let same_pr = pull_request(c.row).and_then(|key| prs.insert(key, i));
+        let same_pr = if let Some(key) = pull_request(c.row) {
+            prs.insert(key, i)
+        } else {
+            if let Some(scope) = merge_scope(c.row) {
+                unknown_merge[i] = true;
+                unresolved.insert(scope.to_ascii_lowercase());
+            }
+            None
+        };
         for other in same_tasks.chain(same_pr) {
             let a = root(&mut parent, i);
             let b = root(&mut parent, other);
@@ -74,7 +97,15 @@ pub(super) fn report(data: &[Case<'_>], cutoff: Option<Moment>, frozen: &[Option
         if held == 0 {
             continue;
         }
-        if group.iter().any(|&i| tasks(&data[i]).any(|t| t.is_none())) {
+        // An unresolved PR in the older partition can be the very PR
+        // under test. Its own group need not have any held-out rows.
+        if group.iter().any(|&i| {
+            unknown_merge[i]
+                || tasks(&data[i]).any(|t| t.is_none())
+                || merge_scope(data[i].row).is_some_and(|repo| {
+                    unresolved.contains("") || unresolved.contains(&repo.to_ascii_lowercase())
+                })
+        }) {
             unknown += held;
             continue;
         }
@@ -98,6 +129,7 @@ pub(super) fn report(data: &[Case<'_>], cutoff: Option<Moment>, frozen: &[Option
     // independent groups guarantee a cross-group pair of opposite answers.
     let eligible = frozen.len() == data.len()
         && overlap + unknown == 0
+        && unresolved.is_empty()
         && independent >= 2
         && approvals > 0
         && denials > 0
@@ -105,6 +137,7 @@ pub(super) fn report(data: &[Case<'_>], cutoff: Option<Moment>, frozen: &[Option
         && score.correct == rows;
     json!({"holdout_rows":rows+overlap+unknown, "independent_groups":independent,
         "independent_rows":rows, "overlap_rows":overlap, "unknown_rows":unknown,
+        "unresolved_merges":unknown_merge.iter().filter(|&&v| v).count(),
         "explicit_approvals":approvals, "explicit_denials":denials, "score":score,
         "eligible_for_target":eligible})
 }

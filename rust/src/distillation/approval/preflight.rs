@@ -335,9 +335,9 @@ pub(super) fn estimate(rows: &[Value], now: util::Moment) -> Value {
 
 const RETRY_SECONDS: i64 = 15 * 60;
 
-// Cold start. Restrict the command probe to a single proof run for the
-// current task. The checkout can supply the repository, never permission.
-fn proof_action(current: &Value) -> bool {
+// Reconstruct the inner action only for inspection. Its fingerprint
+// cannot authorize the wrapper, or vice versa.
+pub(super) fn nested_merge(current: &Value) -> Option<Value> {
     let task = field(current, "task");
     let command = field(current, "command");
     if !eligible(current)
@@ -347,18 +347,20 @@ fn proof_action(current: &Value) -> bool {
             .is_some_and(|repo| repo.contains('/'))
         || current["rule"] != "shared-change.pull-request-merge"
     {
-        return false;
+        return None;
     }
-    let Some((_, action)) = command.rsplit_once(" -- ") else {
-        return false;
-    };
+    let (_, action) = command.rsplit_once(" -- ")?;
     if !command.contains("harness prove ") || !auth::pinned_merge(action) {
-        return false;
+        return None;
     }
     let mut inner = current.clone();
     inner["command"] = json!(action);
     inner["fingerprint"] = json!(auth::fingerprint(action));
-    proof_wrapper(current, &inner, true)
+    proof_wrapper(current, &inner, true).then_some(inner)
+}
+
+fn proof_action(current: &Value) -> bool {
+    nested_merge(current).is_some()
 }
 
 // Keep the field order of the original journal key. A request also carries

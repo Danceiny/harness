@@ -1682,6 +1682,18 @@ pub fn cmd_task_suggest_context(args: &Args) -> Result<i32> {
     Ok(EXIT_OK)
 }
 
+pub fn cmd_task_obligations(args: &Args) -> Result<i32> {
+    crate::obligations::command(args)
+}
+
+pub fn cmd_task_reopen(args: &Args) -> Result<i32> {
+    crate::cycle::cmd_reopen(args)
+}
+
+pub fn cmd_inbox_route(args: &Args) -> Result<i32> {
+    crate::routing::route(args)
+}
+
 pub fn cmd_task_inquire(args: &Args) -> Result<i32> {
     let project = cwd_project();
     let mut parent = tasks::resolve(args.opt("task"))?;
@@ -4358,9 +4370,9 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
         "task watch" => cmd_task_watch,
         "incident" => cmd_incident,
         "task suggest-context" => cmd_task_suggest_context,
-        "task obligations" => crate::obligations::command,
-        "task reopen" => crate::cycle::cmd_reopen,
-        "inbox route" => crate::routing::route,
+        "task obligations" => cmd_task_obligations,
+        "task reopen" => cmd_task_reopen,
+        "inbox route" => cmd_inbox_route,
         "task inquire" => cmd_task_inquire,
         "task writeback" => cmd_task_writeback,
         "task move" => cmd_task_move,

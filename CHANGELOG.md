@@ -15,6 +15,12 @@ All notable changes to this project are recorded here. The format follows
   where the task began. The task stays where it was while its folder is there, in another repository, and in a checkout
   that lacks some of its commits, which are then named. When harness gives a worktree back, it names the open tasks
   that were checked there ([how](docs/concepts.md#task)).
+
+## [0.2.27] - 2027-01-02
+- Choose telemetry categories once per destination. Future metrics in a selected category inherit the same choice. <!-- cli feature category-consent -->
+- Preserve prior sharing and pending receipts through one optional migration review. <!-- cli feature category-migration -->
+- Restrict uploads by device, workspace and private organization category lists. <!-- cli feature category-ceilings -->
+- Inspect observed categories and protocol mix across deduplicated organization batches. <!-- cli feature category-coverage -->
 - **Surface missed failures on resume and include task checks in branch reviews.** <!-- cli feature delivery-defaults -->
   Closure and period reports summarize checks and retries automatically. Authorized collectors receive aggregate counts for the private dashboard.
 - **Prepare a delivery review with earlier failures and track recipient outcomes.** <!-- cli feature delivery-review -->

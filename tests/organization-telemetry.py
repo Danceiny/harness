@@ -132,6 +132,30 @@ esac
         assert ("op_version/attempts/all/all" in view["today"])==extended
         assert not any(k.startswith("ui_") or "outcome_" in k for k in view["today"])
 
+    # One action on a connected account. No stdin, no preselected shortcut.
+    partial=b"team\nsend basic,operations,mission,surfaces\n"
+    assert b"4/6" in interactive("telemetry","enable",answer=partial)
+    assert json.loads(run("status"))["missing_categories"]==["business","effort"]
+    interactive("telemetry","enable","--all",answer=b"",extra_env={"CI":"1"},success=False)
+    assert len(json.loads(run("status"))["effective_categories"])==4
+    profile_text=gh.read_text()
+    gh.write_text(profile_text.replace("metrics.example.org","changed.example.org"))
+    interactive("telemetry","enable","--all",answer=b"",success=False)
+    gh.write_text(profile_text)
+    assert b"6/6" in interactive("telemetry","enable","--all",answer=b"")
+    assert scope(all_categories,True)["missing_categories"]==[]
+    # No current task is an error, not a negative acceptance verdict.
+    for argv, key in [(["done","--summary","a real result"],"op_done"),(["dod","check"],"op_dod_check")]:
+        r=subprocess.run([binary,*argv],cwd=team,env=env,capture_output=True,timeout=40)
+        assert r.returncode==1,(r.returncode,r.stderr[:100])
+        diagnostic=json.loads(run("preview"))
+        assert diagnostic["acceptance"][key]["other_errors"]==1
+        assert diagnostic["today"][key+"/request_error/all/all"]==1
+        assert not any(k.startswith(argv[0]+"/request_error/") for k in diagnostic["today"])
+    run("disable")
+    interactive("telemetry","enable","--all",answer=b"",success=False)
+    assert not json.loads(run("status"))["sending"]
+
     # Customers who already granted every class never have to renew.
     queued=legacy(True,True)
     assert b"send" not in interactive("version").lower()

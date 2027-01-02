@@ -338,6 +338,35 @@ function trend(days, daily) {
     return `<article><h2>每日命令调用</h2><div class="bars">${bars}</div><footer><span>${days[0]}</span><span>${days.at(-1)}</span></footer>
  <p>空白表示未上报或样本不足。命令只计一次，操作明细不会重复计入。</p></article>`;
 }
+// Only new clients report typed outcomes. Never subtract these from mixed-version
+// command failures. An explicit refusal and a negative verdict share exit code 2.
+function acceptance(features, ops) {
+    if (!ops) {
+        const groups = [...features].filter(([k]) => k !== 'hook');
+        const n = groups.reduce((a,[,g]) => a + (g.raw.attempts || 0),0);
+        const ok = groups.reduce((a,[,g]) => a + (g.raw.success || 0),0);
+        return '<article><h2>非 Hook 命令</h2>' +
+            grid([card('原始样本',count(n),'不含自动钩子'),card('正常退出率',n >= threshold ? percent(ok,n) : '—','按原始样本计算')]) +
+            '<p>dod check 与 done 在验收未通过时也会非零退出。请在「操作」查看验收判定与其他退出原因。</p></article>';
+    }
+    const rows = [];
+    for (const key of ['op_dod_check','op_done']) {
+        const m = features.get(key)?.raw || {};
+        const decided = m.request_ok || 0, passed = m.dod_ok || 0;
+        const refused = m.denied || 0, errors = m.request_error || 0;
+        const total = decided + refused + errors;
+        if (passed > decided || total > (m.attempts || 0) || total < threshold) continue;
+        const cells = [passed, decided - passed, refused, errors];
+        // Suppress a complementary large cell too when a small cell could be inferred.
+        const hide = cells.some(n => n > 0 && n < threshold);
+        rows.push([key === 'op_done' ? 'done' : 'dod check', number(total),
+            ...cells.map(n => hide ? '—' : number(n))]);
+    }
+    return '<article><h2>验收判定与退出原因</h2>' +
+        (rows.length ? table(['操作','已分类','通过','未通过','拒绝或待授权','其他错误'],rows) :
+        '<p>暂无达到展示门槛的分类样本。</p>') +
+        '<p>仅统计新版按操作记录的原始结果。未通过表示命令已作出判定，可能仍缺证据或交付条件。其他错误包括任务状态和输入问题。旧数据不回推；小样本及可反推的分项隐藏。</p></article>';
+}
 function ranking({ features }, ops) {
     const rows = [...features]
         .filter(([, g]) => g.raw.attempts >= threshold)
@@ -436,6 +465,7 @@ export function render(rows, today, opts = windowFor(today)) {
  ${navigation(opts)}<div class="summary">${overview}</div>
  <p>${opts.weighted ? '调用量和比率按采样概率倒数加权，缺少权重时沿用原始计数。样本量和报告数始终为原始观测。' : '仅显示实际收到的观测。若各批次采样率不同，请同时查看采样估算。'} 明细和比率至少需要 5 个原始样本，P95 至少需要 20 个耗时样本。— 表示样本不足、缺测或不可计算。</p>
  ${opts.ops ? '' : coveragePanel(data.coverage) + mission(g) + delivery(features.get('delivery')) + trend(days, daily) + followup(features.get('followup') || record(), features.get('mcp') || record())}
+ ${acceptance(features, opts.ops)}
  ${ranking(data, opts.ops)}${completeness}
  <p>页面每小时刷新，汇总可能缓存 10 分钟。仅含组织汇总，不展示用户、项目或命令参数。</p></main></body></html>`;
 }

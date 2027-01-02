@@ -392,7 +392,7 @@ telemetry
 telemetry check	
 telemetry disable	
 telemetry disconnect	
-telemetry enable	
+telemetry enable	--all
 telemetry flush	
 telemetry local	
 telemetry off	

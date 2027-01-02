@@ -46,9 +46,32 @@ pub(super) fn select(answer: &str, allowed: &[String]) -> util::Result<Vec<Strin
     chosen.sort_by_key(|name| CATEGORIES.iter().position(|c| c == name));
     Ok(chosen)
 }
+pub(super) fn missing(active: &[String]) -> Vec<&'static str> {
+    CATEGORIES
+        .into_iter()
+        .filter(|k| !active.iter().any(|v| v == k))
+        .collect()
+}
+pub(super) fn receipt(s: &State, p: &Policy) {
+    let active = s.effective(p);
+    let absent = missing(&active);
+    eprintln!(
+        "Sharing: {}/{} · {}",
+        active.len(),
+        CATEGORIES.len(),
+        active.join(",")
+    );
+    if !absent.is_empty() {
+        eprintln!(
+            "Not shared: {}. Policy limit: {}.",
+            absent.join(","),
+            s.ceiling(p).join(",")
+        );
+    }
+}
 pub(super) fn explain(allowed: &[String]) {
     eprintln!("Choose once for this destination. Future actions in selected categories inherit this choice. New categories stay off. basic = command counts, timing, cache and repeat use, UTC day and permitted coarse breakdowns; operations = individual commands, requests and diagnostic failures; mission = delivery checks, retries, reviews, task outcomes, approvals, explicit feedback and token bands; surfaces = Desktop, Orca and plugin actions; business = declared milestones including trial and sale; effort = reported human time bands. No text, accounts or persistent IDs.");
-    eprintln!("Available: {}. Type send for all listed, or send basic,operations for a subset including basic. Change via telemetry enable. Stop with telemetry disable.",allowed.join(","));
+    eprintln!("Available: {}. Type send alone for ALL listed categories. Adding a comma-separated list selects ONLY those names and must include basic. Change via telemetry enable. Stop with telemetry disable.",allowed.join(","));
 }
 impl State {
     pub(super) fn grants(&self) -> Vec<String> {

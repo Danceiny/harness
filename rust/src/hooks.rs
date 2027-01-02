@@ -1508,6 +1508,11 @@ fn session_start(run: &mut Run) -> Result<()> {
     if let Some(project) = run.project.as_ref() {
         crate::followup::resume(project);
     }
+    if let Some(project) = run.project.as_ref() {
+        if let Err(error) = crate::commands::testbed::wake_recovery(&project.root) {
+            run.say(&format!("{MARK} Could not start recovery: {error}"));
+        }
+    }
     let mut state = load_session(run);
     state.agent = run.agent.clone();
     if state.started.is_empty() {
@@ -3356,14 +3361,23 @@ fn stop(run: &mut Run) -> Result<()> {
             } else {
                 ""
             };
-            lines.push(format!(
-                "Only a human can unblock it? Ask and send it first (`harness ask add \"<the need>\" \
-                 --who \"<who can do it>\"`, then `harness ask send <id> --channel …`), then \
-                 `harness task block --reason \"<fact>\" --need \"<what only they can give>\"\
-                 {evidence_hint} --ask <id>`, then you may stop. The human told you to stop or \
-                 switch? Triage that message with `--kind stop`. Not this session's task? \
-                 `harness task detach`."
-            ));
+            if open_items.iter().any(|item| item.id == "approvals") {
+                lines.push(format!(
+                    "For a pending decision, use the block command shown by `harness dod check`{evidence_hint}. \
+                     If it omits --ask, the channel accepted this request. Do not send a second ask. \
+                     Continue independent work. Other needs still require a sent ask. The human told you to stop or \
+                     switch? Triage that message with `--kind stop`. Not this session's task? `harness task detach`."
+                ));
+            } else {
+                lines.push(format!(
+                    "Only a human can unblock it? Ask and send it first (`harness ask add \"<the need>\" \
+                     --who \"<who can do it>\"`, then `harness ask send <id> --channel …`), then \
+                     `harness task block --reason \"<fact>\" --need \"<what only they can give>\"\
+                     {evidence_hint} --ask <id>`, then you may stop. The human told you to stop or \
+                     switch? Triage that message with `--kind stop`. Not this session's task? \
+                     `harness task detach`."
+                ));
+            }
             reasons.push(lines.join("\n"));
         }
     } else {

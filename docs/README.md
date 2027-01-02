@@ -27,6 +27,7 @@ Start with the [README](../README.md) for an example assignment. See [delegation
 | [Desktop app](desktop.md) · [中文](desktop.zh-CN.md) | You want to see what waits for you and what is really done, in a window — a preview, built from source |
 | [Android app](android.md) · [中文](android.zh-CN.md) | You want the same on your phone, straight from your computer — a preview, built from source |
 | [Configuration](configuration.md) · [中文](configuration.zh-CN.md) | You are editing `engineer.toml`, `project.toml` or the notify channel |
+| [Goal-driven workflows](workflow.md) · [中文](workflow.zh-CN.md) | Compose domain playbooks with the current infrastructure catalogue |
 | [Testbed provider protocol](testbed-protocol.md) · [中文](testbed-protocol.zh-CN.md) | You are writing a bridge from harness to your company's lanes, config centre, devices or sandboxes |
 | [Writing a bridge](bridge-guide.md) · [中文](bridge-guide.zh-CN.md) | You want to go from an empty file to a bridge the conformance kit accepts, step by step |
 | [Command reference](cli.md) · [中文](cli.zh-CN.md) | You need a command, an exit code or a recipe |

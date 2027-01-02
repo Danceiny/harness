@@ -1501,7 +1501,7 @@ fn cmd_run(args: &Args) -> Result<i32> {
     update?;
     drop(guard);
     if status.success() {
-        stock::after_success(&root);
+        stock::after_success(&root, program_name.as_deref().unwrap_or(""), argv);
     }
     Ok(status
         .code()
@@ -1689,12 +1689,13 @@ fn report(disk: Option<&Args>) -> Result<i32> {
 }
 
 fn cmd_prune(args: &Args) -> Result<i32> {
-    let go = args.flag("go");
-    let ts = args.flag("ts");
-    if !go && !ts {
-        return Err(HarnessError::new("select --go, --ts or both"));
+    let kinds: Vec<_> = stock::KINDS.into_iter().filter(|k| args.flag(k)).collect();
+    if kinds.is_empty() {
+        return Err(HarnessError::new(
+            "select --go, --ts, --rust, --java, --php or --python",
+        ));
     }
-    let report = stock::sweep(&root()?, go, ts, args.flag("apply"), false)?;
+    let report = stock::sweep(&root()?, &kinds, args.flag("apply"), false)?;
     say(&report.to_string());
     Ok(0)
 }
@@ -1762,7 +1763,7 @@ fn cmd_reclaim(args: &Args) -> Result<i32> {
             if inc.canonicalize().ok().as_ref() != Some(&inc) {
                 continue;
             }
-            collect_sessions(&base, &inc, args.flag("apply"), &mut entries)?;
+            collect_sessions(&base, &inc, args.flag("apply"), &mut entries, None)?;
         }
     }
     say(&json!({"entries":entries}).to_string());
@@ -1780,7 +1781,13 @@ fn existing_lock(p: &Path) -> Result<Option<File>> {
     Ok(Some(f))
 }
 
-fn collect_sessions(base: &Path, inc: &Path, apply: bool, rows: &mut Vec<Value>) -> Result<()> {
+fn collect_sessions(
+    base: &Path,
+    inc: &Path,
+    apply: bool,
+    rows: &mut Vec<Value>,
+    mut budget: Option<&mut stock::Budget>,
+) -> Result<()> {
     use std::os::unix::fs::MetadataExt;
     let mut locks = Vec::new();
     for name in [".cargo-lock", ".cargo-build-lock", ".cargo-artifact-lock"] {
@@ -1804,12 +1811,16 @@ fn collect_sessions(base: &Path, inc: &Path, apply: bool, rows: &mut Vec<Value>)
     if inc.metadata()?.dev() != device {
         return Err(HarnessError::new("incremental directory crosses a mount"));
     }
+    let mut objects = stock::RustObjects::default();
     for krate in fs::read_dir(inc)? {
         let krate = krate?;
         if !krate.file_type()?.is_dir()
             || !crate_name.is_match(&krate.file_name().to_string_lossy())
             || krate.metadata()?.dev() != device
         {
+            continue;
+        }
+        if budget.is_some() && krate.path().join(".git").exists() {
             continue;
         }
         'sessions: for item in fs::read_dir(krate.path())? {
@@ -1842,16 +1853,31 @@ fn collect_sessions(base: &Path, inc: &Path, apply: bool, rows: &mut Vec<Value>)
                     rows.push(json!({"path":path,"action":"unknown_contents"}));
                     continue 'sessions;
                 }
+                if budget.is_some() && !objects.eligible(base, &file.path(), &meta) {
+                    continue 'sessions;
+                }
                 bytes += meta.len();
-                files.push((file.path(), meta.ino()));
+                files.push((file.path(), meta));
             }
             if !files.iter().any(|(f, _)| f.ends_with("dep-graph.bin")) {
                 continue;
             }
+            if let Some(limit) = budget.as_deref_mut() {
+                if !limit.reserve(bytes) {
+                    if limit.full {
+                        return Ok(());
+                    }
+                    continue;
+                }
+            }
             if apply {
-                for (file, ino) in files {
+                for (file, before) in files {
                     let meta = file.symlink_metadata()?;
-                    if !meta.is_file() || meta.dev() != device || meta.ino() != ino {
+                    if !meta.is_file()
+                        || meta.dev() != device
+                        || meta.ino() != before.ino()
+                        || (budget.is_some() && !stock::unchanged(&before, &meta))
+                    {
                         return Err(HarnessError::new("changed incremental session"));
                     }
                     fs::remove_file(file)?;

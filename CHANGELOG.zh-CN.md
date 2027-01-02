@@ -22,6 +22,10 @@
   `harness lease add` 登记的东西算到手头任务名下。租约的 `--cleanup` 命令现在在登记时所在的工作区执行（当时没有项目的，
   就在当时的目录），不再在你归还它时所在的项目里执行。那个地方已经不在时，`harness gc` 在一个空目录里执行它，并写明这一点，
   因为换一个检出，同样的名字指的是别的东西；`harness lease release <id>` 则在你所在的目录执行。换过检出的任务不再需要 `gc --all`。
+- **成功构建后默认回收冷缓存。** <!-- cli feature default-cold-caches -->
+  `harness resource run` 根据直接运行的工具选择 Go、TypeScript、Rust、Gradle、PHPUnit 或 Python，
+  仅在空闲时回收七天未修改且可重建的缓存。设置 HARNESS_RESOURCE_AUTOCLEAN=off 可关闭。
+  [查看范围及手动预览方法](docs/host-resources.zh-CN.md)。
 - **凡是用到 `--task` 的命令，都可以只写任务编号的一部分，和帮助里说的一致；任务不存在时拒绝执行。** <!-- cli fix task-option-names-a-task -->
   `prove`、`auth request`、`worker use`、`worker deliver`、`evidence list` 和 `archive` 以前把传入的文字原样使用：为 `load-test`
   证明的运行记在 `load-test` 名下，任务自己的证据里看不到它。对不上任务的名字也照常通过，没有任何提示；`verify` 和 `report` 同样放行，
@@ -39,6 +43,9 @@
   在 Claude 桌面应用里由一个会话开另一个会话，或由 Orca 派活时，任务说明就写在人打字的位置。`harness session distill` 把它当成你的话发给模型，提议就可能引用它来说明你想要什么；`harness govern` 也把它算进你提的要求。现在两者都看这一轮由谁发起，以及这类说明固定的开头。这些会话仍在 `harness session list` 里，标题不变；只有程序说过话的会话不再送给模型读。工具没有标明是谁写的，仍算你的（[发出去什么](docs/sessions.zh-CN.md#提炼出值得记住的)）。以前留下的提议标注不变：保留之前先看引文是谁说的。在 `harness govern` 里，含有这类任务说明的会话会再待审一次：你决定过的不会再问，还没决定的等这次审完再列出来。
 - **Qoder 干活时你打的字，算你说的。** <!-- cli fix typed-while-qoder-works -->
   以前它们没有进摘录，整理历史要求时也看不到。有这种话的会话会再待审一次。
+- **从材料和目标开始工作，按岗位复用审核过的经验。** <!-- cli feature scoped-org-methods -->
+  [材料核验和动态工作流](docs/workflow.zh-CN.md)支持在没有 Git 的目录核对出处，现场验证按项目当前能力执行。
+  私人建议由员工提交、负责人按岗位审核。公开和定向版本需另行确认，接收方自行决定是否采纳。撤回通知经同步核验后生效。
 - **子 Agent 的报告不再算作人说的话。** <!-- cli fix agent-reports-are-not-messages -->
   子 Agent 的报告和其他会话发来的消息，原先会记成人的消息（`M-1`），用 `--from` 要人的话的命令也就把它们当成了人的话。现在不再记录它们，同一条提示词里人写的话照常记下，话里提到 Agent 工具的标签时也不丢字。以前记下的报告留在记录里，在 `harness inbox list --all` 中标出；凡是以人的话为准的命令都会拒绝引用，并说明原因。收到报告不再算新的一轮：停止被拒绝的次数会一直累计，直到人再次发话（`max_blocks_per_turn`）（[详情](docs/concepts.zh-CN.md#收件箱前台)）。
 

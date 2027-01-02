@@ -6,6 +6,22 @@
 
 ## [Unreleased]
 
+## [0.2.31] - 2027-01-02
+- Agent 声明时带上的命令先由绊线读一遍。不需要审批的命令不开单；读出来是红线或另一场景的，不按声明的名义开单。人自己输入的声明照原样开单。 <!-- cli fix approval-declared-command -->
+- `harness auth replay` 新增 `operation_chains`：按 PR、分支、输入或文字认出同一操作的重提，并说明重提时前一张申请的状态。 <!-- cli feature approval-operation-chains -->
+- **你在 Orca 里打的字算你说的，Orca 加在上面的注释不算。** <!-- cli fix typed-under-orca-notes -->
+  以前消息开头只要有这种注释，整条都不收：你在下面打的字既进不了摘录，整理历史要求时也看不到。现在只去掉注释，连同它带的清单和引用。几个人共用一个 Agent 时，别人打的字不收；Orca 不会每条都说明是谁写的，没有说明的那些以前会算成你说的，现在也不收。分不清是谁写的，或你的话从哪里开始时，注释下面的也不收（[发出去什么](docs/sessions.zh-CN.md#提炼出值得记住的)）。有这种话的会话会再待审一次，以前没找到你说过什么的会话也一样。什么算批准，没有变。
+  在 Claude 桌面应用里由一个会话开另一个会话、Orca 派活或自己开始干活，或 Orca 里的 Agent 互相写信时，这些文字就写在人打字的位置。`harness session distill` 把它们当成你的话发给模型，提议就可能引用它们来说明你想要什么；`harness govern` 也把它们算进你提的要求。现在两者都看这一轮由谁发起，以及这类文字固定的开头。这些会话仍在 `harness session list` 里，标题不变；只有程序说过话的会话不再送给模型读。工具没有标明是谁写的，仍算你的（[发出去什么](docs/sessions.zh-CN.md#提炼出值得记住的)）。以前留下的提议标注不变：保留之前先看引文是谁说的。在 `harness govern` 里，含有这类任务说明的会话会再待审一次：你决定过的不会再问，还没决定的等这次审完再列出来。
+- **验证门禁占用整机重型槽位。** <!-- cli fix gate-host-slot -->
+  `harness verify` 和 `harness queue run` 先在共享的工程师主目录里等待重型槽位，再占位置槽位。嵌套调用不再占第二次。
+- 在同一仓库的多个工作树间复用对相同契约问题的明确答复。红线操作仍需每次询问。 <!-- cli fix contract-checkout-reuse -->
+- macOS 上交换区剩余不足 1 GiB，或已用达到 95%，即使空闲内存比例看起来还健康，也判为 critical。交换占用高但仍有余量，本身仍不算压力。 <!-- cli fix mac-swap-critical -->
+  host-104 夹具在状态目录或所监视的根目录消失后退出，被杀掉的测试不会留下 watcher（→ [主机资源](docs/host-resources.zh-CN.md)）。
+- 默认按结果拆分混合消息，单次操作无需单独建任务。 <!-- cli feature intent-routing -->
+- 跟踪承诺与观察期限，调查凭结论和可复核依据验收。 <!-- cli feature responsibility-acceptance -->
+- 新证据推翻旧结论时可重开原任务，保留历次闭环记录。 <!-- cli feature task-cycles -->
+- 支持离线比较人工标注与分诊结果，标出未测量的指标。 <!-- cli feature lifecycle-replay -->
+
 ## [Desktop 0.0.6] - 2027-01-02
 - 从侧栏打开当前任务的统计设置。
 - 全选入口支持首次连接已验证组织。
@@ -30,17 +46,6 @@
 - 团队授权变化时暂停关联项目上报。
 - 可查询是否只对当前项目生效。
 - 切换接收方时清除旧接收方的待发数据。
-- Agent 声明时带上的命令先由绊线读一遍。不需要审批的命令不开单；读出来是红线或另一场景的，不按声明的名义开单。人自己输入的声明照原样开单。 <!-- cli fix approval-declared-command -->
-- `harness auth replay` 新增 `operation_chains`：按 PR、分支、输入或文字认出同一操作的重提，并说明重提时前一张申请的状态。 <!-- cli feature approval-operation-chains -->
-- **你在 Orca 里打的字算你说的，Orca 加在上面的注释不算。** <!-- cli fix typed-under-orca-notes -->
-  以前消息开头只要有这种注释，整条都不收：你在下面打的字既进不了摘录，整理历史要求时也看不到。现在只去掉注释，连同它带的清单和引用。几个人共用一个 Agent 时，别人打的字不收；Orca 不会每条都说明是谁写的，没有说明的那些以前会算成你说的，现在也不收。分不清是谁写的，或你的话从哪里开始时，注释下面的也不收（[发出去什么](docs/sessions.zh-CN.md#提炼出值得记住的)）。有这种话的会话会再待审一次，以前没找到你说过什么的会话也一样。什么算批准，没有变。
-  在 Claude 桌面应用里由一个会话开另一个会话、Orca 派活或自己开始干活，或 Orca 里的 Agent 互相写信时，这些文字就写在人打字的位置。`harness session distill` 把它们当成你的话发给模型，提议就可能引用它们来说明你想要什么；`harness govern` 也把它们算进你提的要求。现在两者都看这一轮由谁发起，以及这类文字固定的开头。这些会话仍在 `harness session list` 里，标题不变；只有程序说过话的会话不再送给模型读。工具没有标明是谁写的，仍算你的（[发出去什么](docs/sessions.zh-CN.md#提炼出值得记住的)）。以前留下的提议标注不变：保留之前先看引文是谁说的。在 `harness govern` 里，含有这类任务说明的会话会再待审一次：你决定过的不会再问，还没决定的等这次审完再列出来。
-- **验证门禁占用整机重型槽位，macOS 把交换区耗尽判为 critical。** <!-- cli fix gate-host-slot -->
-  `harness verify` 和 `harness queue run` 先在共享的工程师主目录里等待重型槽位，再占位置槽位。嵌套调用不再占第二次。macOS 上交换区剩余不足 1 GiB，或已用达到 95%，即使空闲内存比例看起来还健康，也判为 critical。交换占用高但仍有余量，本身仍不算压力。host-104 夹具在状态目录或所监视的根目录消失后退出，被杀掉的测试不会留下 watcher（→ [主机资源](docs/host-resources.zh-CN.md)）。
-- 默认按结果拆分混合消息，单次操作无需单独建任务。 <!-- cli feature intent-routing -->
-- 跟踪承诺与观察期限，调查凭结论和可复核依据验收。 <!-- cli feature responsibility-acceptance -->
-- 新证据推翻旧结论时可重开原任务，保留历次闭环记录。 <!-- cli feature task-cycles -->
-- 支持离线比较人工标注与分诊结果，标出未测量的指标。 <!-- cli feature lifecycle-replay -->
 - **目录没了的任务又能检查和关闭了。** <!-- cli fix task-folder-gone -->
   任务还没结束，它的工作树可能已被删掉或归还。此前这样的任务再也检查不了：`harness dod check` 和 `harness done` 以 `cannot tell what project … is` 结束，或者报 `cannot read git status`。现在它们会说明目录没了，以及哪条命令有用。在同一仓库的另一个检出里运行 `harness task focus <id>`，任务就跟着换过来，命令用一行说明，任务日志里也会记下。改动仍从任务开始的地方算起。目录还在、在另一个仓库里，或者这个检出缺它的一部分提交时，任务留在原处，缺的提交会被点名。harness 归还工作树时，会点名在那里检查的未结束任务（[怎么做](docs/concepts.zh-CN.md#任务)）。
 
@@ -2271,7 +2276,8 @@
 - **集成。** Claude Code（hook、skill、插件）、Codex CLI、ZCode、Qoder、MiniMax Code、dsh 及任何读取 `AGENTS.md` 的工具；通往 LoopX 和 OpenViking 的桥；与 Orca 和 CC Switch 共存；Key 渠道。
 - **一条命令安装与卸载**（`install.sh`），以及 `harness doctor`。
 
-[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.30...HEAD
+[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.31...HEAD
+[0.2.31]: https://github.com/Danceiny/harness/compare/v0.2.30...v0.2.31
 [0.2.30]: https://github.com/Danceiny/harness/compare/v0.2.29...v0.2.30
 [0.2.29]: https://github.com/Danceiny/harness/compare/v0.2.28...v0.2.29
 [0.2.28]: https://github.com/Danceiny/harness/compare/v0.2.27...v0.2.28

@@ -8,6 +8,22 @@ All notable changes to this project are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.2.31] - 2027-01-02
+- An agent's declaration that names a command is read by the tripwires first. A command that needs no approval files no request, and one that reads as a red line or another scenario is not filed under the name it was declared as. What the human types is filed as written. <!-- cli fix approval-declared-command -->
+- `harness auth replay` reports `operation_chains`: which prompts asked again for the same operation, read by its pull request, branch, inputs or words, and what the earlier filing was when the later one opened. <!-- cli feature approval-operation-chains -->
+- **What you type in Orca counts as yours, without the notes Orca puts above it.** <!-- cli fix typed-under-orca-notes -->
+  A message that opened with such a note was left out whole, so what you typed under it reached neither digests nor the review of past requests. Now only the notes go, with their lists and what they quote. Where several people use one agent, what somebody else types stays out, now also where Orca does not say above the message that it is theirs. So does the rest of a message where it is not clear who wrote it or where your words begin ([what is sent](docs/sessions.md#what-they-are-worth-remembering)). Sessions that hold such words come up for review once more, also where nothing of yours was found in them before. What counts as an approval is unchanged.
+  Where one session starts another in Claude's desktop app, where Orca dispatches work or begins some by itself, and where its agents write to one another, that text stands where a person types. `harness session distill` sent it to the model as your words, so a proposal could quote it as what you want, and `harness govern` counted it among your requests. Both now go by who began the turn and by how such text opens. The sessions stay in `harness session list` under the same titles; one in which nobody but a program spoke is not read. Where a tool does not say who wrote a message, it still counts as yours ([what is sent](docs/sessions.md#what-they-are-worth-remembering)). Proposals from before keep their mark: read the quote before you keep one. In `harness govern`, sessions with such work come up for review once more: what you decided stays decided, and what was open waits for that review.
+- **A verification gate takes a machine-wide heavy slot.** <!-- cli fix gate-host-slot -->
+  `harness verify` and `harness queue run` wait for a heavy slot in the shared engineer home before they take a place slot. Nested calls do not take a second slot.
+- Reuse explicit answers to identical contract questions across worktrees of one repository. Red lines still require a fresh answer. <!-- cli fix contract-checkout-reuse -->
+- On macOS, less than 1 GiB of swap free, or swap at least 95% used, is critical even when the free-memory percentage still looks healthy. High swap use with room left is still not pressure by itself. <!-- cli fix mac-swap-critical -->
+  The host-104 fixtures exit when their state directory or watched root is gone, so a killed test does not leave watchers behind (→ [host resources](docs/host-resources.md)).
+- Route mixed messages by outcome. Direct operations need no separate task. Routing is on by default. <!-- cli feature intent-routing -->
+- Track commitments and observation windows through closure, with reproducible evidence for investigations. <!-- cli feature responsibility-acceptance -->
+- Reopen the same incident when new evidence contradicts a result, preserving earlier closure records. <!-- cli feature task-cycles -->
+- Compare labelled routing trials offline and flag missing measurements. <!-- cli feature lifecycle-replay -->
+
 ## [Desktop 0.0.6] - 2027-01-02
 - Open sharing settings for an active task from the sidebar. <!-- desktop feature onboard-sidebar -->
 - Join a verified organization directly from the full-category shortcut. <!-- desktop feature onboard-join -->
@@ -32,17 +48,6 @@ All notable changes to this project are recorded here. The format follows
 - Suspend linked project uploads when team consent changes. <!-- cli feature onboard-stop -->
 - Check whether sharing is limited to the current project. <!-- cli feature onboard-status -->
 - Discard the previous destination's pending data when switching recipients. <!-- cli feature onboard-switch -->
-- An agent's declaration that names a command is read by the tripwires first. A command that needs no approval files no request, and one that reads as a red line or another scenario is not filed under the name it was declared as. What the human types is filed as written. <!-- cli fix approval-declared-command -->
-- `harness auth replay` reports `operation_chains`: which prompts asked again for the same operation, read by its pull request, branch, inputs or words, and what the earlier filing was when the later one opened. <!-- cli feature approval-operation-chains -->
-- **What you type in Orca counts as yours, without the notes Orca puts above it.** <!-- cli fix typed-under-orca-notes -->
-  A message that opened with such a note was left out whole, so what you typed under it reached neither digests nor the review of past requests. Now only the notes go, with their lists and what they quote. Where several people use one agent, what somebody else types stays out, now also where Orca does not say above the message that it is theirs. So does the rest of a message where it is not clear who wrote it or where your words begin ([what is sent](docs/sessions.md#what-they-are-worth-remembering)). Sessions that hold such words come up for review once more, also where nothing of yours was found in them before. What counts as an approval is unchanged.
-  Where one session starts another in Claude's desktop app, where Orca dispatches work or begins some by itself, and where its agents write to one another, that text stands where a person types. `harness session distill` sent it to the model as your words, so a proposal could quote it as what you want, and `harness govern` counted it among your requests. Both now go by who began the turn and by how such text opens. The sessions stay in `harness session list` under the same titles; one in which nobody but a program spoke is not read. Where a tool does not say who wrote a message, it still counts as yours ([what is sent](docs/sessions.md#what-they-are-worth-remembering)). Proposals from before keep their mark: read the quote before you keep one. In `harness govern`, sessions with such work come up for review once more: what you decided stays decided, and what was open waits for that review.
-- **A verification gate takes a machine-wide heavy slot, and macOS treats exhausted swap as critical.** <!-- cli fix gate-host-slot -->
-  `harness verify` and `harness queue run` wait for a heavy slot in the shared engineer home before they take a place slot. Nested calls do not take a second slot. On macOS, less than 1 GiB of swap free, or swap at least 95% used, is critical even when the free-memory percentage still looks healthy. High swap use with room left is still not pressure by itself. The host-104 fixtures exit when their state directory or watched root is gone, so a killed test does not leave watchers behind (→ [host resources](docs/host-resources.md)).
-- Route mixed messages by outcome. Direct operations need no separate task. Routing is on by default. <!-- cli feature intent-routing -->
-- Track commitments and observation windows through closure, with reproducible evidence for investigations. <!-- cli feature responsibility-acceptance -->
-- Reopen the same incident when new evidence contradicts a result, preserving earlier closure records. <!-- cli feature task-cycles -->
-- Compare labelled routing trials offline and flag missing measurements. <!-- cli feature lifecycle-replay -->
 - **A task whose folder is gone can be checked and closed again.** <!-- cli fix task-folder-gone -->
   A worktree can be removed or given back while its task is open. After that nothing could check the task:
   `harness dod check` and `harness done` ended with `cannot tell what project … is`, or with `cannot read git status`.
@@ -3664,7 +3669,8 @@ The first release: the engineer kernel.
   `AGENTS.md` reader; bridges to LoopX and OpenViking; coexistence with Orca and CC Switch; a Key channel.
 - **One-command install** and uninstall (`install.sh`), and `harness doctor`.
 
-[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.30...HEAD
+[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.31...HEAD
+[0.2.31]: https://github.com/Danceiny/harness/compare/v0.2.30...v0.2.31
 [0.2.30]: https://github.com/Danceiny/harness/compare/v0.2.29...v0.2.30
 [0.2.29]: https://github.com/Danceiny/harness/compare/v0.2.28...v0.2.29
 [0.2.28]: https://github.com/Danceiny/harness/compare/v0.2.27...v0.2.28

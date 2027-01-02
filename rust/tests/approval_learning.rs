@@ -1414,6 +1414,10 @@ fn a_line_that_hides_a_command_behind_the_merge_is_asked_for_itself() {
         format!("cd /tmp || {merge}"),
         format!("{merge} 99&>/dev/null"),
         format!("cd ~root && {merge}"),
+        // A here-document whose delimiter is written `$'…'`, and `env`'s split string bundled
+        // with its own option: read to the end, so the merge after it is seen.
+        format!("echo \"$(cat <<$'E'\n'\nE\n)\" && {hidden}"),
+        format!("env -iS '{hidden}'"),
     ] {
         at += 1;
         let (code, said) = gate(&repo, &format!("2027-01-02T00:{at:02}:00Z"), &line);
@@ -1441,6 +1445,24 @@ fn a_line_that_hides_a_command_behind_the_merge_is_asked_for_itself() {
     );
     assert_eq!(code, 2, "{said}");
     assert!(said.contains("commands deep"), "{said}");
+    // A program not written as a name — `${x}gh` is `gh` when `x` is empty — and a line bash
+    // and zsh end at different places: refused outright too, and nothing is filed for either.
+    let before = states().len();
+    for (line, words) in [
+        (
+            "${x}gh pr merge 99 -R evil/other --squash",
+            "not written as a name",
+        ),
+        (
+            "x=abc; echo \"${x#'}\"}\"; gh pr merge 99 -R evil/other --squash; echo \"${x#'}\"}\"",
+            "shells read it differently",
+        ),
+    ] {
+        let (code, said) = gate(&repo, "2027-01-02T00:58:30Z", line);
+        assert_eq!(code, 2, "{line:?}: {said}");
+        assert!(said.contains(words), "{line:?}: {said}");
+        assert_eq!(states().len(), before, "{line:?}: {:?}", states());
+    }
     assert_eq!(
         states()
             .iter()

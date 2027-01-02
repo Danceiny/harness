@@ -11,7 +11,8 @@
 - 同一契约问题在一个仓库里只答一次：别的检出给出同一段文字的答复，会决定后来来到这段文字的检出，同意记一个月；不开单，也不再问人。 <!-- cli feature approval-contract-per-repository -->
 - 针对有自己目标的普通问题——某个接收方、某个仓库、某条依赖或所问的那件事本身——求批通知末尾多一行 `Always:`：带 `--always` 的批准写法，以及这个目标此前被批准的次数。 <!-- cli feature approval-always-line -->
 - `harness auth replay` 的 `operation_chains` 读出推送方式和触发工作流的仓库，不把不同仓库的合并相连，`chains` 只数有重提的操作，并报告 `same_second_ties`。 <!-- cli fix approval-chains-hardening -->
-- shell 读取器读一行读得和 shell 一样远：算术展开、参数展开、定界符没加引号的 here-document，以及替换里套着的 `case` 分支、here-document、带注释的引号替换，里面运行的命令都读得出来；`#` 不再提前闭合 `$(…)`，`${…}` 不再在自己内部的替换里遇到一个花括号就结束，shell 读不成算术的 `$((` 按 shell 的读法当作子 shell，代码块输出的内容也能到达它后面的管道。深于读取深度的内容留成一段，门禁拒绝这一行，而不是运行它看不见的东西。`&>` 前面的数字按 shell 的读法是一个词。 <!-- cli fix shell-reader-expansions -->
+- shell 读取器读一行读得和 shell 一样远：算术展开、参数展开、定界符没加引号的 here-document，以及替换里套着的 `case` 分支、here-document、带注释的引号替换，里面运行的命令都读得出来；`#` 不再提前闭合 `$(…)`，`${…}` 不再在自己内部的替换里遇到一个花括号就结束，shell 读不成算术的 `$((` 按 shell 的读法当作子 shell，代码块输出的内容也能到达它后面的管道。深于读取深度的内容留成一段，门禁拒绝这一行，而不是运行它看不见的东西。`&>` 前面的数字按 shell 的读法是一个词。以下几种在真实 shell 里会再跑一次合并、读出来却什么都不是，现在也读得出来：定界符写成 `$'…'` 的 here-document、以 `\r\n` 结尾的 here-document、双引号里转义的反引号、替换里同一行的两个 here-document、和自己的选项写在一起的 `env` 拆分串（`env -iS '…'`），以及双引号里的展开里、here-document 里的引号。 <!-- cli fix shell-reader-expansions -->
+- 程序名没有写成名字的一行直接拒绝，不去猜：`x` 为空时 `${x}npm publish` 就是 `npm publish`。这一行自己设置的变量会被写出来（`X=gh; $X pr merge 12` 就是它本来的那次合并）。bash 和 zsh 会在不同地方结束的一行——双引号里的展开里又写了引号——同样拒绝，因为它后面的内容不是同一件事。 <!-- cli fix shell-reader-named-program -->
 - 一条合并只有在整行都是平实的字——没有被 shell 展开、引住或分组的东西——旁边最多一个用 `&&` 连接的 `cd`、后面什么都没有时才算一个操作：管道、`||`、`&` 都会让别的命令的退出码顶替合并的退出码。一次触发多条绊线的一行、项目自己的规则，各问各的；人自己敲的声明就是动作本身，用掉那次同意。 <!-- cli fix approval-merge-plain-line -->
 
 ## [Desktop 0.0.6] - 2027-01-02

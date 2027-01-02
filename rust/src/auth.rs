@@ -3553,17 +3553,26 @@ pub fn inspect(
         decision.rule = "self-approval".to_string();
         return decision;
     }
-    // Written deeper than the reader goes: what runs in there is nobody's to see, and a line
-    // with such a stretch in it is not read as the commands around it.
-    if let Some(text) = segments.iter().find_map(Segment::unread) {
+    // Written deeper than the reader goes, or where shells read a line differently: what runs
+    // in there is nobody's to see, and a line with such a stretch in it is not read as the
+    // commands around it. A program not written as a name is not known to be any program.
+    if let Some(segment) = segments.iter().find(|segment| segment.unread().is_some()) {
+        let (why, text) = segment.expect_unread();
         let mut decision = Decision::new(DENY);
-        decision.reason = format!(
-            "Written more than {} commands deep, and what runs in there cannot be read \
-             ({}). Write the steps as commands of their own.",
-            shell::MAX_DEPTH,
-            util::one_line(text, 80)
-        );
-        decision.rule = "unreadable-depth".to_string();
+        decision.reason = if why.ends_with("commands deep") {
+            format!(
+                "Written {why}, and what runs in there cannot be read ({}). Write the steps as \
+                 commands of their own.",
+                util::one_line(text, 80)
+            )
+        } else {
+            format!(
+                "Written {why}, and what runs there cannot be read ({}). Write it plainly: the \
+                 program's own name, and one command after another.",
+                util::one_line(text, 80)
+            )
+        };
+        decision.rule = segment.unread_rule().to_string();
         return decision;
     }
     let policy = load_policy(project, false);
@@ -15550,8 +15559,13 @@ mod tests {
             format!("{merge} 1&>/dev/null"),
             format!("cd ~root && {merge}"),
             format!("cd ~- && {merge}"),
+            // An `&` the shell does not take for `&&`: the line in the background.
+            format!("{merge} &&& echo ok"),
+            format!("{merge} &&&& echo ok"),
+            format!("{merge} &>& echo ok"),
             // Streams to each other and the bin: nothing else.
             format!("{merge} <&1"),
+            format!("{merge} <&0"),
             format!("{merge} < /dev/null"),
             format!("{merge} <> /dev/null"),
             format!("{merge} 2>&/tmp/err"),
@@ -15707,6 +15721,54 @@ mod tests {
         // Within reach, the command is read as itself, and asked for.
         let read = gate_in(&main, &repo, "bash -c 'bash -c \"npm publish\"'", "t2");
         assert_eq!(read.action, ASK, "{}", read.reason);
+    }
+
+    #[test]
+    fn a_program_not_written_as_a_name_and_a_line_shells_read_differently_are_not_run() {
+        let _home = Home::new("auth-unread-line-");
+        let (_dir, repo) = repo_dir("auth-unread-line-");
+        shop(&repo);
+        let main = project_with(&repo, "");
+        // A program not written as a name: `${x}npm` is `npm` when `x` is empty. Each of these
+        // ran the merge or the publish in a real shell while reading as no program at all.
+        for line in [
+            "${x}npm publish",
+            "${x:-npm} publish",
+            "${x}gh pr merge 12 -R acme/shop --squash",
+            "sudo ${x}gh pr merge 12 -R acme/shop --squash",
+        ] {
+            let read = gate_in(&main, &repo, line, "t1");
+            assert_eq!(read.action, DENY, "{line}: {}", read.reason);
+            assert_eq!(read.rule, "unreadable-line", "{line}");
+            assert!(
+                read.reason.contains("not written as a name"),
+                "{line}: {}",
+                read.reason
+            );
+        }
+        // A line bash and zsh end at different places is read as neither: the first is refused
+        // by every shell on hand, the second prints in zsh where bash refuses it.
+        for line in [
+            "X=abc; echo \"${x#'}\"}\"; npm publish; echo \"${x#'}\"}\"",
+            "echo \"${TEXT:-it's}\"",
+        ] {
+            let read = gate_in(&main, &repo, line, "t1");
+            assert_eq!(read.action, DENY, "{line}: {}", read.reason);
+            assert_eq!(read.rule, "unreadable-line", "{line}");
+            assert!(
+                read.reason.contains("shells read it differently"),
+                "{line}: {}",
+                read.reason
+            );
+        }
+        // Written out by the line itself, the program is the one it names, and is asked for.
+        for line in [
+            "X=gh; $X pr merge 12 -R acme/shop --squash",
+            "X=; $X npm publish",
+        ] {
+            let read = gate_in(&main, &repo, line, "t2");
+            assert_eq!(read.action, ASK, "{line}: {}", read.reason);
+        }
     }
 
     #[test]

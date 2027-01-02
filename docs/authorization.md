@@ -723,8 +723,13 @@ file.
 
 It is a seat belt for a capable, over-eager colleague — not a sandbox for an adversary. Know where it ends:
 
-- **Commands built at run time.** `$(echo npm publish)`, `eval "$cmd"` with a variable, a string assembled
-  by a program: the gate reads what is written, not what it will evaluate to.
+- **Commands built at run time.** The gate reads what is written, not what it will evaluate to. A line whose
+  program is not written as a name is refused rather than guessed at: `${x}npm publish` is `npm publish` when
+  `x` is empty. A variable the line itself sets is written out, so `X=gh; $X pr merge 12` is read as the merge
+  it is. Refused as well: a line nested deeper than six commands, and one that bash and zsh end at different
+  places — a quote inside an expansion inside double quotes — since what follows it is not one thing. What a
+  variable holds that the line did not set (`eval "$cmd"`, `bash -c "$cmd"`), and a command written inside an
+  interpreter's own string (`python3 -c '…'`, `trap '…' EXIT`, `coproc`, `git -c alias.x='!…' x`), are not read.
 - **Scripts.** `./release.sh`, `make publish` or `python deploy.py` run whatever the file says; the gate sees
   the name, and asks only when the name or an argument says it deploys to production. For `make`, `npm run` and
   shell scripts of the project (up to 512 KB, two levels deep) it does read what they would run, and only takes

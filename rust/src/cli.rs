@@ -4638,7 +4638,12 @@ fn dispatch_main(argv: &mut Vec<String>) -> Outcome {
                     } else {
                         args.path.clone()
                     };
-                    crate::telemetry::completed_result(&name, outcome.code, start.elapsed(), returned);
+                    crate::telemetry::completed_result(
+                        &name,
+                        outcome.code,
+                        start.elapsed(),
+                        returned,
+                    );
                 }
                 return outcome;
             }

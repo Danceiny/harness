@@ -17,6 +17,7 @@ fn cli(home: &Path) -> Command {
         .env("GIT_CONFIG_GLOBAL", "/dev/null")
         .env("GIT_CONFIG_NOSYSTEM", "1")
         .env_remove("HARNESS_RESOURCE_PARENT")
+        .env_remove("HARNESS_RESOURCE_GROUP")
         .env("HARNESS_RESOURCE_SLOTS", "1")
         .env("HARNESS_RESOURCE_JOBS", "2")
         .arg("resource");

@@ -1332,6 +1332,9 @@ mod tests {
     }
 
     fn pressure_ok(home: &mut Home) -> PathBuf {
+        // This scratch machine is independent of the gate running the test suite.
+        home.set_more("HARNESS_RESOURCE_GROUP", "");
+        home.set_more("HARNESS_RESOURCE_PARENT", "");
         pin_ok_pressure(home);
         home.set_more("HARNESS_RESOURCE_SLOTS", "1");
         home.set_more("HARNESS_PLACE_SLOTS", "2");

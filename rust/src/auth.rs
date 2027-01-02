@@ -4786,13 +4786,10 @@ fn file_with(
         && origin != "native"
         && (!existing || newly_asked || fresh.get(TOLD_WITH).is_some())
     {
-        // Told through another checkout's request: one message is enough, for as long as that one waits too.
-        let through = pending(project)?.into_iter().find(|other| {
-            other.get("notified") == Some(&Value::Bool(true)) && same_question(other, &fresh)
-        });
-        match through {
-            Some(other) => record_told(&mut fresh, false, text_field(&other, "id"))?,
-            None => tell_human(&policy, &mut fresh, project)?,
+        if shared(&fresh) {
+            tell_contract(&policy, &mut fresh, project)?;
+        } else {
+            tell_human(&policy, &mut fresh, project)?;
         }
     }
     Ok((fresh, status))
@@ -4800,6 +4797,39 @@ fn file_with(
 
 /// The request through which the human was told of this one, when several checkouts ask the same.
 const TOLD_WITH: &str = "told_with";
+
+/// Two checkouts can both file while a slow channel is accepting the first
+/// notice. Serialize the lookup, delivery and receipt, never the filing or
+/// the answer. No ledger lock is held across an external notification.
+fn tell_contract(policy: &Policy, request: &mut Value, project: Option<&Project>) -> Result<()> {
+    // At most 256 lock files. Collisions only serialize unrelated sends:
+    // same_question still compares the actual terms. If locking fails, use
+    // the ordinary lookup and prefer a possible repeat to losing a notice.
+    let key = json!([request["project"], request["scenario"], request["scope"]]);
+    let slot = util::digest(&key.to_string(), 2);
+    let path = paths::home().join("contract-notices").join(slot);
+    let _guard = util::locked(&path, util::LOCK_TIMEOUT).ok();
+    let waiting = pending(project)?;
+    // Another caller may have answered, withdrawn, changed or delivered
+    // this very request while we waited. Never spend a receipt here.
+    let Some(current) = waiting.iter().find(|r| r["id"] == request["id"]) else {
+        return Ok(());
+    };
+    if !same_question(current, request) {
+        return Ok(());
+    }
+    if current["notified"] == true {
+        *request = current.clone();
+        return Ok(());
+    }
+    match waiting
+        .iter()
+        .find(|r| r["notified"] == true && same_question(r, current))
+    {
+        Some(other) => record_told(request, false, text_field(other, "id")),
+        None => tell_human(policy, request, project),
+    }
+}
 
 /// Another checkout can carry the prompt, never this checkout's receipt.
 /// A failed re-delivery leaves the old id on file, so check it is still live.
@@ -4921,6 +4951,13 @@ fn notice_terms(r: &Value) -> String {
 
 pub(crate) fn current_notice(r: &Value) -> bool {
     r["notified"] == true && r["notice_terms"] == notice_terms(r)
+}
+
+/// Recheck after a potentially slow delivery, without consuming an answer.
+pub(crate) fn still_waiting(request: &Value) -> bool {
+    get_request(text_field(request, "id")).is_ok_and(|live| {
+        state_of(&live) == PENDING && notice_terms(&live) == notice_terms(request)
+    })
 }
 
 /// Write down how the human was told of a request: by a message of its own, or `through` another one.

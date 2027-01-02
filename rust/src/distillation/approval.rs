@@ -1,5 +1,6 @@
 //! Local, advisory only. Rebuild from retained answers so withdrawal and
 //! retention take effect without a second copy of the authorization ledger.
+mod attention;
 mod merge;
 pub(crate) mod preflight;
 pub(crate) mod shadow;
@@ -477,7 +478,7 @@ pub(crate) fn report(project: &Project, everywhere: bool) -> util::Result<Value>
     let rows = auth::requests((!everywhere).then_some(project), &[])?;
     let now = util::now();
     let mut result = replay(&rows, now);
-    let mut kinds = vec!["auth.prompt_deferred", "auth.request"];
+    let mut kinds = vec!["auth.prompt_deferred", "auth.request", "notify"];
     if everywhere {
         kinds.push("auth.deny");
     }
@@ -491,6 +492,7 @@ pub(crate) fn report(project: &Project, everywhere: bool) -> util::Result<Value>
     result["expirations"] = expirations;
     result["over_budget"] = over_budget;
     result["shadow"] = shadow::report(&rows, &events, now);
+    result["notification_events"] = attention::report(&rows, &events, now);
     result["observed_routing"] = observed(&rows, &events, now);
     result["observed_preflight"] = preflight::observations(project, everywhere, &rows, now);
     Ok(result)

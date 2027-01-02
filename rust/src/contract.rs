@@ -1578,7 +1578,11 @@ pub fn review(project: &Project, task: &str, session: &str) -> Result<Terms> {
         return Ok(Value::Object(verdict));
     }
     put(&mut verdict, "state", Value::String("pending".into()));
-    if let Some(through) = crate::auth::shared_notice(project, &request) {
+    // A decision may arrive while either checkout waits on the channel.
+    // Do not repeat the prompt, or spend an answer outside file_contract.
+    if status == "pending" && !crate::auth::still_waiting(&request) {
+        put(&mut verdict, "recheck", Value::Bool(true));
+    } else if let Some(through) = crate::auth::shared_notice(project, &request) {
         put(&mut verdict, "told_with", Value::String(through.into()));
     }
     put(
@@ -1645,6 +1649,12 @@ pub fn describe(verdict: &Value) -> String {
         );
     }
     if state == "pending" {
+        if verdict["recheck"] == true {
+            return format!(
+                "Do not ask again. Recheck this checkout's receipt ({request}) before retrying. \
+                 The accepted contract remains in force ({changes})"
+            );
+        }
         if let Some(through) = verdict["told_with"].as_str() {
             return format!(
                 "{}. The accepted contract remains in force. Revert the change or wait ({changes})",
@@ -3736,6 +3746,80 @@ mod tests {
                 .map(str::to_string)
                 .collect()
         }
+    }
+
+    #[test]
+    fn concurrent_contract_filings_share_a_delivery_only_after_the_channel_accepts_it() {
+        concurrent_contract_notices(false);
+    }
+
+    #[test]
+    fn an_answer_during_delivery_stops_both_checkouts_from_asking_again() {
+        concurrent_contract_notices(true);
+    }
+
+    fn concurrent_contract_notices(refuse: bool) {
+        let mut home = Home::new("contract-in-flight-");
+        let messages = messages(&home);
+        let (_dir, roots) = place_with(&mut home, "contract-in-flight-", &["second"]);
+        // Hold the first delivery open until the sibling has filed. The
+        // channel must be able to read the ledger while it handles a card.
+        let script = home.engineer().join("tell.sh");
+        let original = fs::read_to_string(&script).unwrap();
+        let started = home.engineer().join("sending");
+        let resume = home.engineer().join("resume");
+        fs::write(&script, format!(
+            "touch '{}'\ni=0\nwhile test ! -f '{}' && test $i -lt 500; do sleep 0.02; i=$((i+1)); done\n{original}",
+            started.display(), resume.display()
+        )).unwrap();
+        let until = |condition: &dyn Fn() -> bool| {
+            let start = std::time::Instant::now();
+            while !condition() {
+                assert!(start.elapsed() < std::time::Duration::from_secs(8));
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+        };
+        let (first, second) = std::thread::scope(|scope| {
+            let one = scope.spawn(|| wants(&roots[0], "true"));
+            until(&|| started.exists());
+            let two = scope.spawn(|| wants(&roots[1], "true"));
+            until(&|| waiting() == 2);
+            if refuse {
+                let pending = auth::pending(None).unwrap();
+                let id = pending[0]["id"].as_str().unwrap();
+                auth::decide(id, false, "tty", false, "", false, "").unwrap();
+            }
+            fs::write(&resume, "").unwrap();
+            (one.join().unwrap(), two.join().unwrap())
+        });
+        let (a, b) = (request_of(&first), request_of(&second));
+        assert_ne!(a, b);
+        assert_eq!(messages(), [format!("Approval needed: {a}")]);
+        if refuse {
+            assert_eq!(waiting(), 0);
+            for (root, verdict) in roots.iter().zip([first, second]) {
+                assert!(describe(&verdict).contains("Do not ask again"));
+                assert!(!describe(&verdict).contains("present_request"));
+                assert_eq!(
+                    auth::get_request(&request_of(&verdict)).unwrap()["state"],
+                    "denied"
+                );
+                assert_eq!(gate_of(root), "test -f app.txt");
+            }
+            return;
+        }
+        assert_eq!(second["told_with"], a);
+        assert_eq!(waiting(), 2);
+        assert_eq!(gate_of(&roots[1]), "test -f app.txt");
+        auth::withdraw(&b, "reverted").unwrap();
+        auth::withdraw(&a, "reverted").unwrap();
+        assert_eq!(
+            messages(),
+            [
+                format!("Approval needed: {a}"),
+                format!("No longer needed: {a}")
+            ]
+        );
     }
 
     #[test]

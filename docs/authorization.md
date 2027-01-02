@@ -227,6 +227,12 @@ card, and your yes or no settles all that wait at that moment. A worktree that a
 answer is stretched to cover it. Each worktree uses its yes the next time it looks at its file, and asks again if
 that takes longer than an approval holds.
 
+If several checkouts file the same ordinary contract change while a channel is still
+accepting the first notification, they wait for its receipt before sending another.
+Filing and answering remain available. If delivery fails, another checkout can try.
+If the notification lock is unavailable, a repeat is possible. Red lines and active
+freezes keep separate notices.
+
 What makes it the same question is its words, and each sentence says what gives way and what takes its place:
 ``project check `lint` changed (run: `make lint` -> `true`)``. Another check added to the file is in force without a
 question, so it neither asks a waiting question again nor reopens one you answered with no. A request made on a red
@@ -906,6 +912,17 @@ the same denominator, time split and requirement for both outcomes in the frozen
 exploratory. Retained fields may have changed on retry, and a test designed after seeing historical
 cases needs fresh validation. Its `target_met` applies only to the experiment. It cannot affect a live
 request, the main score or permission.
+
+`notification_events` links approval-channel events to retained requests. It counts
+approval messages, withdrawals and unrecognized titles separately. `delivered` means
+the channel accepted a message. `failed` includes an unconfigured channel.
+`repeat_deliveries` counts additional successful messages of the same kind on one ID.
+The groups `all`, `contract`, `ordinary_shared` and `rapid_withdrawals` overlap.
+The last group uses the withdrawal target below. A request without its own event may
+have shared another checkout's card. `contract.shared_with_receipt` counts those
+without a direct successful approval notice whose retained link points to a delivered
+card for the same terms in another checkout. A withdrawal goes against the ID on
+the original card. These counts cannot show whether anyone read a message.
 
 The separate `shadow` section asks whether the requester will withdraw an ordinary shared
 change in under 30 seconds with no recorded answer or external merge observation.

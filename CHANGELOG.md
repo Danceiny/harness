@@ -40,6 +40,10 @@ All notable changes to this project are recorded here. The format follows
   waited for it, with its slot and its time limit running, and a run that was stopped had a few seconds for it: a busy Mac
   whose security software looks at every file removes as few as eight in a second. What another user's run left stays, and
   so does what does not say whose it is.
+- **Send one contract notice when checkouts ask together.** <!-- cli fix contract-delivery-race -->
+  A slow channel could receive the same question once per checkout. Checkouts now wait for
+  the delivery receipt and can retry a failed send. Approval replay counts requests and
+  cancellation messages separately, including cards shared across checkouts.
 - **Give agents a specific check before they ask.** <!-- cli fix approval-context-check -->
   A protected push around an input block or a pinned merge inside a proof can prompt a check.
   A contrary example in the same project suspends that clue. Replay separates these estimates,

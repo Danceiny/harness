@@ -605,14 +605,14 @@ fn mixed_intents_preserve_focus_and_replay_through_cli() {
     assert_eq!(preview["dry_run"], true);
     assert!(world.run(&["inbox", "list"]).contains(id));
     args.pop();
-    assert!(world.fail(&args).contains("preview only"));
     let config = world.repo().join(".harness/project.toml");
     let settings = std::fs::read_to_string(&config).unwrap();
     world.write(
         ".harness/project.toml",
-        &settings.replacen("[project]", "[project]\ntask_lifecycle = true", 1),
+        &settings.replacen("[project]", "[project]\ntask_lifecycle = false", 1),
     );
-    world.commit();
+    assert!(world.fail(&args).contains("preview only"));
+    world.write(".harness/project.toml", &settings);
     let applied = parse(&args);
     let target = applied["parts"][1]["target"].as_str().unwrap();
     assert_ne!(target, parent);

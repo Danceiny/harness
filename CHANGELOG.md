@@ -7,6 +7,12 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+
+## [0.2.27] - 2027-01-02
+- Route mixed messages by outcome. Direct operations need no separate task. Routing is on by default. <!-- cli feature intent-routing -->
+- Track commitments and observation windows through closure, with reproducible evidence for investigations. <!-- cli feature responsibility-acceptance -->
+- Reopen the same incident when new evidence contradicts a result, preserving earlier closure records. <!-- cli feature task-cycles -->
+- Compare labelled routing trials offline and flag missing measurements. <!-- cli feature lifecycle-replay -->
 - Show a native placeholder before WebKit paints and keep a loading view until tasks arrive. <!-- desktop fix desktop-startup-first-paint -->
 - Inspect or copy startup timings from the Mac menu bar, even if the workbench is unavailable. <!-- desktop feature desktop-startup-diagnostics -->
 - After a WebKit content process crash, the window reloads automatically. Repeated crashes stop at a manual retry. <!-- desktop fix desktop-renderer-recovery -->
@@ -3541,7 +3547,9 @@ The first release: the engineer kernel.
   `AGENTS.md` reader; bridges to LoopX and OpenViking; coexistence with Orca and CC Switch; a Key channel.
 - **One-command install** and uninstall (`install.sh`), and `harness doctor`.
 
-[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.25...HEAD
+[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.27...HEAD
+[0.2.27]: https://github.com/Danceiny/harness/compare/v0.2.26...v0.2.27
+[0.2.26]: https://github.com/Danceiny/harness/compare/v0.2.25...v0.2.26
 [0.2.25]: https://github.com/Danceiny/harness/compare/v0.2.24...v0.2.25
 [0.2.24]: https://github.com/Danceiny/harness/compare/v0.2.23...v0.2.24
 [0.2.23]: https://github.com/Danceiny/harness/compare/v0.2.22...v0.2.23

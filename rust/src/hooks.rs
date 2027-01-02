@@ -5677,7 +5677,7 @@ mod tests {
             outcome.stdout
         );
         assert!(
-            outcome.stdout.contains("harness task new"),
+            outcome.stdout.contains("harness inbox route M-1"),
             "{}",
             outcome.stdout
         );

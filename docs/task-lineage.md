@@ -9,9 +9,8 @@ models that without forcing either "one giant task" or "unrelated new tasks".
 ## Route by responsibility
 
 Use `harness inbox route M-4 --input - --dry-run --json` to preview the agent's proposed intent batch.
-Writing is opt-in. Set `task_lifecycle = true` under `[project]` in `.harness/project.toml`
-after upgrading every writer. Omit --dry-run to record it. Remove the setting to stop new routing
-and reopening. Recovery, reading and settling existing obligations remain available. See `harness playbook task-lifecycle` for the JSON format. A version query
+Routing is enabled by default. Omit --dry-run to record the batch. Set `task_lifecycle = false`
+under `[project]` in `.harness/project.toml` to stop new routing and reopening. Recovery, reading and settling existing obligations remain available. See `harness playbook task-lifecycle` for the JSON format. A version query
 is a step. A discrepancy investigation creates one queued task. A progress question for an existing
 incident adds an obligation to that task. No command execution is implied by a route.
 
@@ -19,8 +18,7 @@ Inspect `harness task obligations <id> --json`. Satisfy an investigation with a 
 reproducible evidence. Use `harness task reopen <id> --cycle 1 --from M-7 --why "same batch still differs"`
 for new human evidence contradicting the first closure. The same ID returns to the queue, with the
 previous verdict in closures. A different incident has a separate outcome.
-Use the same routing-capable version for all writers sharing an engineer home. Test in preview mode
-before enabling writes. Older clients cannot enforce these records.
+Use the same routing-capable version for all writers sharing an engineer home. Use preview mode during rolling upgrades. Older clients cannot enforce these records.
 
 ## Two layers
 
@@ -172,7 +170,7 @@ Implementation: [`task_recall.rs`](../rust/src/task_recall.rs), [`tasks::inquire
 - [Concepts — Task](concepts.md)
 - [Task ids](task-ids.md)
 - [Handoff](concepts.md#handoff)
-## Evaluate an opt-in trial
+## Evaluate routing
 
 Run `python3 scripts/task-lifecycle-replay.py labels.jsonl capture.jsonl` locally.
 Use one object per message. Independently label each id with parts containing part_id,

@@ -1695,7 +1695,7 @@ pub fn prompt_line_for(
         let wording = if ids.len() == 1 { "it is" } else { "each is" };
         let routing = project
             .config()
-            .is_ok_and(|cfg| cfg.project.task_lifecycle == Some(true));
+            .is_ok_and(|cfg| cfg.project.task_lifecycle != Some(false));
         let new_work = if routing
             && !current.is_empty()
             && !message.is_some_and(|m| m.rule_candidate)
@@ -2698,7 +2698,7 @@ mod tests {
         fs::create_dir_all(project.dir()).unwrap();
         fs::write(
             project.dir().join("project.toml"),
-            "[project]\nid = \"demo\"\ntask_lifecycle = true\n",
+            "[project]\nid = \"demo\"\n",
         )
         .unwrap();
         let msg = inbox::add(&project, "Run git status", "S1", "prompt")

@@ -597,8 +597,8 @@ fn execute(project: &Project, id: &str, batch: Batch, dry: bool) -> Result<Value
 }
 
 pub(crate) fn require_writes(project: &Project) -> Result<()> {
-    if project.config()?.project.task_lifecycle != Some(true) {
-        bail!("preview only: use --dry-run until all writers support task cycles and [project] task_lifecycle = true");
+    if project.config()?.project.task_lifecycle == Some(false) {
+        bail!("preview only: [project] task_lifecycle = false disables new writes");
     }
     Ok(())
 }

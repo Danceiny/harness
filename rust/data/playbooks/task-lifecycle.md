@@ -11,7 +11,7 @@ matter more than focus, speaker or duration. Use the installed grammar to check 
 For a version without routing, attach a follow-up by triage and use other for a standalone step.
 
 Use `harness inbox route M-4 --input - --dry-run --json` with a JSON batch on stdin. Review candidates,
-then submit without --dry-run only when [project] task_lifecycle = true. Otherwise keep using
+then submit without --dry-run by default. If [project] task_lifecycle = false, keep using
 single-message triage, attach follow-ups to their task and classify standalone steps as other. The agent supplies these decisions automatically. Do not ask
 the user to label each step. Use stable part IDs and retry unchanged requests with the same key.
 

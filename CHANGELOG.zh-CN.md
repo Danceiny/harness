@@ -5,6 +5,12 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+
+## [0.2.27] - 2027-01-02
+- 默认按结果拆分混合消息，单次操作无需单独建任务。 <!-- cli feature intent-routing -->
+- 跟踪承诺与观察期限，调查凭结论和可复核依据验收。 <!-- cli feature responsibility-acceptance -->
+- 新证据推翻旧结论时可重开原任务，保留历次闭环记录。 <!-- cli feature task-cycles -->
+- 支持离线比较人工标注与分诊结果，标出未测量的指标。 <!-- cli feature lifecycle-replay -->
 - WebKit 绘制前先显示原生骨架屏，网页接手后保留加载提示直到任务返回。 <!-- desktop fix desktop-startup-first-paint -->
 - 在 Mac 菜单栏查看或复制启动各阶段耗时，工作台无法打开时也可用。 <!-- desktop feature desktop-startup-diagnostics -->
 - WebKit 内容进程异常退出后自动重新加载，连续崩溃时停止重试并提示手动恢复。 <!-- desktop fix desktop-renderer-recovery -->
@@ -2158,7 +2164,9 @@
 - **集成。** Claude Code（hook、skill、插件）、Codex CLI、ZCode、Qoder、MiniMax Code、dsh 及任何读取 `AGENTS.md` 的工具；通往 LoopX 和 OpenViking 的桥；与 Orca 和 CC Switch 共存；Key 渠道。
 - **一条命令安装与卸载**（`install.sh`），以及 `harness doctor`。
 
-[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.25...HEAD
+[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.27...HEAD
+[0.2.27]: https://github.com/Danceiny/harness/compare/v0.2.26...v0.2.27
+[0.2.26]: https://github.com/Danceiny/harness/compare/v0.2.25...v0.2.26
 [0.2.25]: https://github.com/Danceiny/harness/compare/v0.2.24...v0.2.25
 [0.2.24]: https://github.com/Danceiny/harness/compare/v0.2.23...v0.2.24
 [0.2.23]: https://github.com/Danceiny/harness/compare/v0.2.22...v0.2.23

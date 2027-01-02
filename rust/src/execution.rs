@@ -414,6 +414,11 @@ pub fn acquire(entry: &str, task: &str, keys: &[String]) -> Result<Claim> {
 /// Record the runner group this process started: the fence a dead driver leaves behind. Every
 /// held claim whose holder pid is this process gets the group once.
 pub fn attach_group(group: u32) -> Result<()> {
+    // No claim has ever been taken in this home: nothing to attach to, and no lock file left
+    // beside the machine home just because a command ran.
+    if !state_path().try_exists()? {
+        return Ok(());
+    }
     let _lock = util::locked(&state_path(), util::LOCK_TIMEOUT)?;
     let mut state = load()?;
     let start = crate::leases::started_at(group).unwrap_or_default();

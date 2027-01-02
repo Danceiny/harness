@@ -49,7 +49,10 @@ impl Piece {
     fn files(&self, repo: &Path) -> Option<Vec<String>> {
         let mut files = match &self.to {
             Some(to) => util::git_files_between(repo, &self.from, to),
-            None => util::git_changed_files(repo, &self.from),
+            None => match crate::task_snapshot::clean_review_head(repo) {
+                Some(head) => util::git_files_between(repo, &self.from, &head),
+                None => util::git_changed_files(repo, &self.from),
+            },
         }?;
         files.retain(|file| self.only.is_empty() || self.only.contains(file));
         Some(files)
@@ -79,13 +82,13 @@ pub(crate) fn pieces_for_scope(
     task: &Task,
     scope: Option<&crate::task_scope::Scope>,
 ) -> Vec<Piece> {
+    if scope.is_some_and(|scope| !scope.moved && !scope.blocked) {
+        return Vec::new();
+    }
     let mut pieces = raw_pieces(repo, task);
     // A summary and the actual review diff must describe the same paths. An empty
     // pathspec means *all* files in git, so drop an empty piece altogether.
     if let Some(scope) = scope {
-        if !scope.moved && !scope.blocked {
-            return Vec::new();
-        }
         pieces.retain_mut(|piece| {
             if piece.to.is_some() || scope.excluded.is_empty() {
                 return true;

@@ -282,7 +282,7 @@ fn submodule_status(mut query: impl FnMut(&[&str]) -> util::Captured) -> Option<
 /// submodule as it stands (tracked and untracked files), so an edit inside the submodule is seen.
 fn submodule_dirt(sub: &Path) -> Option<String> {
     let status = util::git_status_lines(sub)?.join("\n");
-    let content = util::git_content_id(sub, "");
+    let content = crate::task_snapshot::content_id(sub, "");
     (!content.is_empty()).then(|| util::digest(&format!("{status}\0{content}"), 24))
 }
 

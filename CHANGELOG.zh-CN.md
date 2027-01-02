@@ -5,6 +5,16 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- 文件系统报告删除后文件仍存在，或读取被忽略的依赖元数据失败时，LayerFS 会要求重新核验。 <!-- cli fix layerfs-unreadable-dependency -->
+- 同一次任务复核只查找一次嵌套仓库，基本功检查与测试检查共用本次结果。再次打开时会重新查找。 <!-- cli fix review-shared-roots -->
+- 遇到读不到的目录或仓库查找达到上限，复核会明确报错，避免漏掉改动。 <!-- cli fix review-incomplete-roots -->
+- Git 差异读取失败时显示缺失的证据。比较不完整时不再宣称没有改动。 <!-- cli fix review-missing-diff -->
+- 工作树干净时，核对当前索引、子模块和未跟踪文件后直接使用提交树。工作树有修改或状态不明时仍构造完整快照。 <!-- cli feature review-index-delta -->
+- 再次打开复核时，历史记录一致即可复用频繁改动文件的统计。浅克隆补全历史后重新计算。 <!-- cli feature review-history-index -->
+- 慢复核自动在本机保留目录遍历、子进程、Git 和页面渲染的分段计数与耗时。 <!-- cli feature review-local-profile -->
+- LayerFS 状态已包含完整改动时省去重复查询。预览截断时仍读取全部分页。 <!-- cli fix layerfs-inline-delta -->
+- LayerFS 分页出现重复路径、游标不前进或总数不一致时不再复用验证凭据。 <!-- cli fix layerfs-changing-pages -->
+- 没有涉及产品代码的改动跳过 90 天产品历史查询。产品代码改名后仍检查旧路径。 <!-- cli fix review-docs-history -->
 - Agent 声明时带上的命令先由绊线读一遍。不需要审批的命令不开单；读出来是红线或另一场景的，不按声明的名义开单。人自己输入的声明照原样开单。 <!-- cli fix approval-declared-command -->
 - `harness auth replay` 新增 `operation_chains`：按 PR、分支、输入或文字认出同一操作的重提，并说明重提时前一张申请的状态。 <!-- cli feature approval-operation-chains -->
 

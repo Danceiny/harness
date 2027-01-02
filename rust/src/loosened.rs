@@ -217,6 +217,14 @@ pub fn is_test(path: &str) -> bool {
 
 /// What this task's change loosened, over all its repositories. None when nothing was.
 pub fn found(root: &Path, task: &Task) -> Result<Option<Found>> {
+    Ok(inspect(root, task)?.0)
+}
+
+/// A review also needs to know if any test was added or edited. Answer both
+/// questions from the same before/after contents, including untracked files.
+pub(crate) fn inspect(root: &Path, task: &Task) -> Result<(Option<Found>, bool)> {
+    let _timer = crate::review_timing::stage("test_changes");
+    let mut edited = false;
     let mut lines = Vec::new();
     let mut seen = String::new();
     for one in repositories(root, task) {
@@ -252,17 +260,18 @@ pub fn found(root: &Path, task: &Task) -> Result<Option<Found>> {
                 seen.push_str(&now);
             }
         }
-        for (file, line, now) in fewer_tests(&one.files, &before, &|file| held_now(&one.repo, file))
-        {
+        let tests = test_changes(&one.files, &before, &|file| held_now(&one.repo, file));
+        edited |= tests.edited;
+        for (file, line, now) in tests.losses {
             lines.push(format!("{}: {line}", one.label(&file)));
             seen.push_str(&now);
         }
     }
     if lines.is_empty() {
-        return Ok(None);
+        return Ok((None, edited));
     }
     let digest = util::digest(&format!("{}\0{seen}", lines.join("\n")), 16);
-    Ok(Some(Found { lines, digest }))
+    Ok((Some(Found { lines, digest }), edited))
 }
 
 /// Record that somebody else looked. `human`: this process is the human, at their own terminal.
@@ -329,18 +338,26 @@ pub fn somebody_else(
 /// The files of `repo` that are not as they were at `base`, the uncommitted and new ones included.
 fn changed(repo: &Path, base: &str) -> Vec<String> {
     let mut files = BTreeSet::new();
-    for args in [
-        vec![
-            "diff",
-            "--name-only",
-            "-z",
-            "--no-renames",
-            "--no-ext-diff",
-            "--relative",
-            base,
-        ],
-        vec!["ls-files", "-z", "--others", "--exclude-standard"],
-    ] {
+    let clean = crate::task_snapshot::clean_review_head(repo);
+    let mut diff = vec![
+        "diff",
+        "--name-only",
+        "-z",
+        "--no-renames",
+        "--no-ext-diff",
+        "--relative",
+        base,
+    ];
+    let mut queries = Vec::new();
+    if let Some(head) = &clean {
+        // The existing comparison uses the exact base, even if the merge
+        // base could not be found. Preserve that two-endpoint comparison.
+        diff.extend([head.as_str(), "--"]);
+    } else {
+        queries.push(vec!["ls-files", "-z", "--others", "--exclude-standard"]);
+    }
+    queries.insert(0, diff);
+    for args in queries {
         let (code, out, _) = util::git_ask(repo, &args);
         if code == 0 {
             files.extend(
@@ -394,7 +411,8 @@ pub fn between(
         .map(|(name, _)| format!("the gate `{command}` does not run what it ran: {name} changed"));
     Ok(gate
         .chain(
-            fewer_tests(files, before, now)
+            test_changes(files, before, now)
+                .losses
                 .into_iter()
                 .map(|(file, line, _)| format!("{file}: {line}")),
         )
@@ -626,17 +644,25 @@ fn count(text: &str) -> [i64; 3] {
     found
 }
 
+struct TestChanges {
+    edited: bool,
+    losses: Vec<(String, String, String)>,
+}
+
 /// The files that lost tests or assertions, or skip more, with what they hold now. Losses count over
 /// the whole change, so tests that only moved to another file are not a loss. A skip in a new file
 /// loosens nothing that was there, unless tests went away elsewhere: they may have moved into it.
-fn fewer_tests(changed: &[String], before: Held, now: Held) -> Vec<(String, String, String)> {
+fn test_changes(changed: &[String], before: Held, now: Held) -> TestChanges {
+    let mut edited = false;
     let mut files = Vec::new();
     let mut total = [0i64; 3];
     for file in changed.iter().filter(|file| may_test(file)) {
         let now = now(file);
         let now_tests = tested(file, now.as_deref().unwrap_or_default());
         let before = before(file);
-        let old = count(tested(file, before.as_deref().unwrap_or_default()));
+        let old_tests = tested(file, before.as_deref().unwrap_or_default());
+        edited |= !now_tests.is_empty() && now_tests != old_tests;
+        let old = count(old_tests);
         files.push((
             file.clone(),
             before.is_none(),
@@ -660,7 +686,7 @@ fn fewer_tests(changed: &[String], before: Held, now: Held) -> Vec<(String, Stri
         2 => total[2] > 0 && new > old,
         _ => total[slot] < 0 && new < old,
     };
-    files
+    let losses = files
         .into_iter()
         .filter_map(|(file, _, old, new, gone, text)| {
             let said: Vec<String> = (0..3)
@@ -679,7 +705,8 @@ fn fewer_tests(changed: &[String], before: Held, now: Held) -> Vec<(String, Stri
                 )
             })
         })
-        .collect()
+        .collect();
+    TestChanges { edited, losses }
 }
 
 #[cfg(test)]

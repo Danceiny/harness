@@ -7,6 +7,16 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- LayerFS now invalidates standing checks when metadata for ignored dependencies is unreadable or a reported deletion has reappeared. <!-- cli fix layerfs-unreadable-dependency -->
+- A task review now discovers nested repositories once, including in the engineering and test checks. Reopening it discovers current repositories again. <!-- cli fix review-shared-roots -->
+- An unreadable directory or exhausted repository search budget stops a review that could otherwise miss work. <!-- cli fix review-incomplete-roots -->
+- An unavailable Git diff is identified as missing evidence. An incomplete comparison can no longer report an empty review. <!-- cli fix review-missing-diff -->
+- Clean task worktrees reuse the committed tree after checking the live index, submodules and untracked files. Dirty or ambiguous worktrees retain full snapshot checks. <!-- cli feature review-index-delta -->
+- Reopening a review reuses frequently changed file counts when the history still matches, including in shallow clones. <!-- cli feature review-history-index -->
+- Slow reviews keep a local breakdown of directory reads, child processes, Git and rendering. It contains only counters and durations. <!-- cli feature review-local-profile -->
+- LayerFS workspaces with a complete change list in status avoid another round trip. Truncated previews still fetch the complete set. <!-- cli fix layerfs-inline-delta -->
+- LayerFS refuses to reuse evidence on duplicate paths, stalled cursors and inconsistent change counts. <!-- cli fix layerfs-changing-pages -->
+- Reviews of changes with no product code skip the 90-day product history scan. A rename from a product file still checks its old path. <!-- cli fix review-docs-history -->
 - An agent's declaration that names a command is read by the tripwires first. A command that needs no approval files no request, and one that reads as a red line or another scenario is not filed under the name it was declared as. What the human types is filed as written. <!-- cli fix approval-declared-command -->
 - `harness auth replay` reports `operation_chains`: which prompts asked again for the same operation, read by its pull request, branch, inputs or words, and what the earlier filing was when the later one opened. <!-- cli feature approval-operation-chains -->
 

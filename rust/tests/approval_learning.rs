@@ -188,6 +188,23 @@ fn replay_uses_only_answers_known_at_request_time_and_leaves_authority_untouched
     record(&project, 16, 17, "used", "tty"); // Conflicting history requires abstention.
     record(&project, 18, 19, "withdrawn", "asker");
     record(&project, 20, 19, "used", "tty"); // Malformed decision predating its request.
+    for (created, waited) in [(2, 5), (10, 10), (12, 13), (14, 16), (16, 15)] {
+        let id = format!("R-20270101-{created:06x}");
+        ledger["requests"][&id]["overtime"] = json!(at(waited));
+    }
+    let journal = home.0.join("home/engineers/default/journal");
+    fs::create_dir_all(&journal).unwrap();
+    let entries = [
+        ("auth.deny", "self-approval", at(1)),
+        ("auth.deny", "shared-change.protected-push", at(2)),
+        ("auth.deny", "private-fixture", at(3)),
+        ("auth.denied", "self-approval", at(4)),
+        ("auth.deny", "self-approval", "2027-01-03T00:00:00Z".into()),
+    ]
+    .map(|(kind, rule, ts)| {
+        json!({"kind":kind,"ts":ts,"rule":rule,"what":"private-fixture"}).to_string()
+    });
+    fs::write(journal.join("2027-01.jsonl"), entries.join("\n") + "\n").unwrap();
     let path = home.0.join("home/engineers/default/auth.json");
     let bytes = serde_json::to_vec(&ledger).unwrap();
     fs::write(&path, &bytes).unwrap();
@@ -207,12 +224,26 @@ fn replay_uses_only_answers_known_at_request_time_and_leaves_authority_untouched
         assert_eq!(report[key], count, "{key}: {report}");
     }
     assert_eq!(report["exact"]["false_positive"], 1);
+    assert!(report["policy_blocks"].is_null());
+    assert_eq!(
+        report["expirations"],
+        json!({"after_approval":1, "without_answer_evidence":1, "unknown":0})
+    );
+    assert_eq!(
+        report["over_budget"],
+        json!({"requests":3,"approved_later":1,"used_after_approval":1,"ambiguous_order":1,"invalid_timing":2})
+    );
     assert_eq!(report["target_met"], false);
     let all = home.run(
         env!("CARGO_BIN_EXE_harness"),
         &["auth", "replay", "--everywhere"],
     );
     let combined: Value = serde_json::from_slice(&all).unwrap();
+    assert_eq!(
+        combined["policy_blocks"],
+        json!({"events":3, "self_approval_guard":1, "protected_push":1, "other":1})
+    );
+    assert!(!String::from_utf8_lossy(&all).contains("private-fixture"));
     assert_eq!(combined["total"], 10);
     assert_eq!(combined["wrong"], 1);
     assert_eq!(combined["correct"], 1);

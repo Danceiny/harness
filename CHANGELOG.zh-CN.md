@@ -5,6 +5,8 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- **回放分开统计策略拦截、等待超时与授权过期。** <!-- cli fix approval-wait-recovery -->
+  任务等待超时后，申请仍可答复。首次等待到期后，五秒内的并发重试只给出一次表单提示。
 - **审批学习区分终端默认拒绝和明确拒绝。** <!-- cli fix approval-keyboard-default -->
   空回车、输入结束和目标拼错仍阻止执行，不再作为人工拒绝训练。来源不明的旧终端拒绝不能单独验证拒绝识别。
 - **重复申请已消费的合并操作前先核对 PR 结果。** <!-- cli fix approval-spent-merge-check -->

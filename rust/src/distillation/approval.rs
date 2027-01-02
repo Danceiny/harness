@@ -350,7 +350,7 @@ fn observed(rows: &[Value], events: &[Value], now: util::Moment) -> Value {
     let index: BTreeMap<_, _> = rows.iter().map(|r| (field(r, "id"), r)).collect();
     let mut first_wait = BTreeMap::new();
     for e in events {
-        if e["kind"] == "auth.request" {
+        if e["kind"] != "auth.prompt_deferred" {
             continue;
         }
         let id = field(e, "request");
@@ -393,6 +393,83 @@ fn observed(rows: &[Value], events: &[Value], now: util::Moment) -> Value {
         "unresolved":unresolved,"ambiguous_order":ambiguous})
 }
 
+// A policy stop happens before filing, so it may have neither a project
+// nor a request. Keep these events separate from all answer denominators.
+fn policy_blocks(events: &[Value], now: util::Moment) -> Value {
+    let (mut guard, mut push, mut other) = (0usize, 0usize, 0usize);
+    for event in events {
+        if event["kind"] != "auth.deny"
+            || !util::parse_iso(field(event, "ts")).is_ok_and(|t| t <= now)
+        {
+            continue;
+        }
+        match field(event, "rule") {
+            "self-approval" => guard += 1,
+            "shared-change.protected-push" => push += 1,
+            _ => other += 1,
+        }
+    }
+    json!({"events":guard+push+other,"self_approval_guard":guard,"protected_push":push,"other":other})
+}
+
+// Request counts, including sibling checkouts. An overrun only marks the
+// end of a task's wait budget. It can precede either approval or expiry.
+fn wait_outcomes(rows: &[Value], now: util::Moment) -> (Value, Value) {
+    let (mut approved, mut unanswered, mut unknown) = (0usize, 0usize, 0usize);
+    let (mut waits, mut later, mut used, mut tied, mut invalid) =
+        (0usize, 0usize, 0usize, 0usize, 0usize);
+    for row in rows {
+        let mark = field(row, "overtime");
+        if mark.is_empty() && row["state"] != "expired" {
+            continue;
+        }
+        let opened = util::parse_iso(field(row, "created")).ok();
+        let end = util::parse_iso(field(row, "decided")).ok();
+        let ordered = opened.zip(end).is_some_and(|(a, b)| a <= b && b <= now);
+        let has_yes = matches!(field(row, "state"), "approved" | "used" | "expired")
+            && !matches!(field(row, "via"), "" | "asker")
+            && ordered;
+        if row["state"] == "expired" {
+            if has_yes {
+                approved += 1;
+            } else if ordered
+                && field(row, "via").is_empty()
+                && field(row, "by").is_empty()
+                && row.get("prior_denial").is_none()
+            {
+                unanswered += 1;
+            } else {
+                unknown += 1;
+            }
+        }
+        if mark.is_empty() {
+            continue;
+        }
+        let Some(at) = util::parse_iso(mark)
+            .ok()
+            .filter(|t| opened.is_some_and(|a| a <= *t && *t <= now))
+        else {
+            invalid += 1;
+            continue;
+        };
+        if row["state"] != auth::PENDING && (!ordered || end.is_some_and(|t| t < at)) {
+            invalid += 1;
+            continue;
+        }
+        waits += 1;
+        if end == Some(at) {
+            tied += 1;
+        } else if has_yes {
+            later += 1;
+            used += usize::from(row["state"] == "used");
+        }
+    }
+    (
+        json!({"after_approval":approved,"without_answer_evidence":unanswered,"unknown":unknown}),
+        json!({"requests":waits,"approved_later":later,"used_after_approval":used,"ambiguous_order":tied,"invalid_timing":invalid}),
+    )
+}
+
 pub(crate) fn report(project: &Project, everywhere: bool) -> util::Result<Value> {
     if !super::permits_local_recall(project) {
         crate::bail!("Local distillation is unavailable or paused.")
@@ -400,7 +477,19 @@ pub(crate) fn report(project: &Project, everywhere: bool) -> util::Result<Value>
     let rows = auth::requests((!everywhere).then_some(project), &[])?;
     let now = util::now();
     let mut result = replay(&rows, now);
-    let events = crate::journal::tail(usize::MAX, &["auth.prompt_deferred", "auth.request"], "");
+    let mut kinds = vec!["auth.prompt_deferred", "auth.request"];
+    if everywhere {
+        kinds.push("auth.deny");
+    }
+    let events = crate::journal::tail(usize::MAX, &kinds, "");
+    result["policy_blocks"] = if everywhere {
+        policy_blocks(&events, now)
+    } else {
+        Value::Null
+    };
+    let (expirations, over_budget) = wait_outcomes(&rows, now);
+    result["expirations"] = expirations;
+    result["over_budget"] = over_budget;
     result["shadow"] = shadow::report(&rows, &events, now);
     result["observed_routing"] = observed(&rows, &events, now);
     result["observed_preflight"] = preflight::observations(project, everywhere, &rows, now);
@@ -590,6 +679,18 @@ fn grace(rows: &[Value], request: &Value, now: util::Moment) -> Option<i64> {
     (remaining > 0).then_some(remaining)
 }
 
+// An integer is the original first-offer format. A recovery can only
+// coalesce a short burst, never reopen the initial 90-second window.
+const FIRST_OFFER: i64 = 90;
+const RECOVERY: i64 = 5;
+
+fn offer_window(value: &Value) -> Option<(i64, i64)> {
+    if let Some(first) = value.as_i64() {
+        return Some((first, FIRST_OFFER));
+    }
+    Some((value.get("recovery")?.as_i64()?, RECOVERY))
+}
+
 // Sending a form instruction does not prove a person saw it. Serialize the
 // first suggestion with receipt writes, and let normal guidance recover if
 // its presenter disappeared. Neither a retry nor a new session buys more time.
@@ -636,20 +737,30 @@ fn repeat_offer(project: &Project, request: &Value, budget: i64) -> Option<Strin
     let mut offers = util::read_json_or(&cache, json!({})).ok()?;
     let map = offers.as_object_mut()?;
     let key = util::digest(&format!("{id}|{opened}"), 64);
-    let Some(at) = map.get(&key) else {
+    let stamp = now.timestamp();
+    let mut seconds = 0;
+    if let Some(value) = map.get(&key) {
+        let (at, window) = offer_window(value)?;
+        if at < opened.timestamp() || at > stamp {
+            return None;
+        }
+        seconds = (window - (stamp - at)).min(budget);
+    }
+    if seconds <= 0 {
         map.retain(|_, v| {
-            v.as_i64()
-                .is_some_and(|t| t <= now.timestamp() && t > now.timestamp() - 90)
+            offer_window(v).is_some_and(|(at, window)| at <= stamp && at > stamp - window)
         });
         if map.len() < 256 {
-            map.insert(key, json!(now.timestamp()));
+            // Another request can evict an expired entry. In that case
+            // the request age still prevents a second long wait.
+            let offer = if (now - opened).num_seconds() >= FIRST_OFFER {
+                json!({"recovery":stamp})
+            } else {
+                json!(stamp)
+            };
+            map.insert(key, offer);
             util::write_json(&cache, &offers, util::PRIVATE_MODE).ok()?;
         }
-        return None;
-    };
-    let first = util::Moment::from_timestamp(at.as_i64()?, 0)?;
-    let seconds = (90 - (now - first).num_seconds()).min(budget);
-    if first < opened || first > now || seconds <= 0 {
         return None;
     }
     drop(guard);
@@ -826,6 +937,23 @@ mod tests {
         assert!(quiet_wait(&project, &r).unwrap().contains("--timeout 1s"));
         home.set_more("HARNESS_NOW", "2026-12-01T12:01:30Z");
         assert!(quiet_wait(&project, &r).is_none());
+        assert!(quiet_wait(&project, &r).unwrap().contains("--timeout 5s"));
+        home.set_more("HARNESS_NOW", "2026-12-01T12:01:31Z");
+        assert!(quiet_wait(&project, &r).unwrap().contains("--timeout 4s"));
+        assert!(repeat_offer(&project, &r, 2)
+            .unwrap()
+            .contains("--timeout 2s"));
+        home.set_more("HARNESS_NOW", "2026-12-01T12:01:35Z");
+        assert!(quiet_wait(&project, &r).is_none());
+        assert!(quiet_wait(&project, &r).unwrap().contains("--timeout 5s"));
+        util::write_json(
+            &paths::home().join("approval-forms.json"),
+            &json!({}),
+            util::PRIVATE_MODE,
+        )
+        .unwrap();
+        assert!(quiet_wait(&project, &r).is_none());
+        assert!(quiet_wait(&project, &r).unwrap().contains("--timeout 5s"));
         let mut saved = auth::get_request(id).unwrap();
         let cache = std::fs::read_to_string(paths::home().join("approval-forms.json")).unwrap();
         assert!(!cache.contains(id));
@@ -846,8 +974,7 @@ mod tests {
     fn observed_deferrals_are_scoped_and_retries_do_not_extend_the_original_window() {
         let mut row = question(0);
         row["id"] = json!("one");
-        let event =
-            |id: &str, t| json!({"request":id,"ts":question(t)["created"],"wait_seconds":10});
+        let event = |id: &str, t| json!({"kind":"auth.prompt_deferred","request":id,"ts":question(t)["created"],"wait_seconds":10});
         let events = [event("one", 15), event("one", 1), event("other", 1)];
         let now = util::parse_iso("2026-12-02T00:00:00Z").unwrap();
         let counts = observed(&[row.clone()], &events, now);

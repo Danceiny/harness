@@ -7,6 +7,9 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **Separate policy stops, timeouts and expired approvals in replay.** <!-- cli fix approval-wait-recovery -->
+  The end of a task's wait budget leaves the request open. Concurrent retries share one form
+  suggestion for five seconds when the initial wait ends.
 - **Keep terminal defaults out of approval training.** <!-- cli fix approval-keyboard-default -->
   Empty input, EOF and a mistyped target still prevent execution. Only explicit new refusals
   teach a negative preference. Legacy terminal records alone cannot validate refusal detection.

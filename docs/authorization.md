@@ -885,6 +885,18 @@ explicit `n`, `no` or denial command still counts as a refusal. Earlier terminal
 this distinction (`legacy_tty_denials`) stay in the historical denominator but cannot by themselves
 establish the refusal class in the frozen test. The ledger never needs the mistyped text.
 
+Three counts explain why an action can stop without a human refusal.
+
+- `harness auth replay --everywhere` reports retained policy stop events in `policy_blocks`.
+  The self-approval guard also protects authority files and hooks. Some stops have no project,
+  so this field is null in project-only reports. Retried tool calls can produce multiple events.
+- `over_budget` counts retained requests that outlasted their task's wait budget. A person can
+  still approve them. Only approvals strictly after the marker count as later. Same-second
+  outcomes are ambiguous. Invalid timing is reported separately.
+- `expirations` separates requests that expired after approval, those with no evidence of
+  an answer, and unknowns. An expired request cannot be used. Its state alone says nothing
+  about whether the work happened. A single decision may cover multiple requests.
+
 `abstention_causes` separates missing context, unseen scenarios, sparse evidence and conflicting answers.
 The offline `merge_hypothesis` asks what would happen if a single, task-bound ordinary PR merge with an
 explicit matching repository, command fingerprint and full head pin predicted approval, and an explicit
@@ -977,7 +989,9 @@ after an answer, confirmed automatic closures and unknown sources. Missing evide
 cannot establish that the human was undisturbed.
 
 During an interactive retry the agent can get a receipt check instead of another form
-instruction for up to 90 seconds, bounded by the task budget. A Codex form answer does
+instruction for up to 90 seconds. When guidance resumes, concurrent retries check the
+same receipt for up to five seconds from that offer. Checks never extend either window.
+Both waits are bounded by the task budget. A Codex form answer does
 not establish that an external notification works. Both retry clocks use bounded private
 caches of digests and timestamps. They cannot give permission.
 

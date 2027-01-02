@@ -1105,6 +1105,21 @@ pub fn cmd_auth_request(args: &Args) -> Result<i32> {
             return Ok(auth::EXIT_ASK);
         }
         Some(pair) => pair,
+        // The tripwires read the command an agent names before anyone is asked.
+        None if agent && !args.opt("command").trim().is_empty() => {
+            match auth::declared_command(&scenario, args.opt("command")) {
+                Some(pair) => pair,
+                None => auth::agent_declaration(
+                    project.as_ref(),
+                    &scenario,
+                    &scope,
+                    &what,
+                    args.opt("command"),
+                    &task,
+                    &session(),
+                )?,
+            }
+        }
         None if agent => auth::agent_declaration(
             project.as_ref(),
             &scenario,
@@ -1126,6 +1141,14 @@ pub fn cmd_auth_request(args: &Args) -> Result<i32> {
             &session(),
         )?,
     };
+    if status == "unchecked" {
+        say(&text_of(&request, "hint"));
+        return Ok(match text_of(&request, "action").as_str() {
+            auth::ALLOW => auth::EXIT_ALLOW,
+            auth::DENY => auth::EXIT_DENY,
+            _ => auth::EXIT_ASK,
+        });
+    }
     if status == auth::DENY {
         say(&text_of(&request, "reason"));
         return Ok(auth::EXIT_DENY);
@@ -6937,9 +6960,12 @@ mod command_tests {
 
     #[test]
     fn approval_declaration_does_not_reopen_an_explicit_refusal() {
+        // A command the tripwires ask about: one they let through is no
+        // question and files nothing.
+        const PUSH: &str = "docker push registry.example/team/app:1";
         for (bound, command, changed) in [
-            (false, "echo one", "echo  one"),
-            (true, "echo one", "echo two"),
+            (false, PUSH, "docker push  registry.example/team/app:1"),
+            (true, PUSH, "docker push registry.example/team/app:2"),
             (true, "", ""),
         ] {
             let mut sandbox = Sandbox::new("agent-refusal-");

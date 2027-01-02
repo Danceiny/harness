@@ -2094,7 +2094,7 @@ fn core_path_edit(
 
 /// Inspect parsed commands, never a substring of a commit message or an issue body.
 /// A direct API call with fields defaults to POST unless the caller set a method.
-fn gh_creates_issue(segment: &Segment) -> bool {
+pub(crate) fn gh_creates_issue(segment: &Segment) -> bool {
     if segment.name() != "gh"
         || segment
             .args()

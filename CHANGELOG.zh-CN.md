@@ -5,6 +5,8 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- Agent 声明时带上的命令先由绊线读一遍。不需要审批的命令不开单；读出来是红线或另一场景的，不按声明的名义开单。人自己输入的声明照原样开单。 <!-- cli fix approval-declared-command -->
+- `harness auth replay` 新增 `operation_chains`：按 PR、分支、输入或文字认出同一操作的重提，并说明重提时前一张申请的状态。 <!-- cli feature approval-operation-chains -->
 
 ## [Desktop 0.0.6] - 2027-01-02
 - 从侧栏打开当前任务的统计设置。

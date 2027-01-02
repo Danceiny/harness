@@ -15,11 +15,15 @@ use std::{
     sync::OnceLock,
     time::Duration,
 };
+mod consent;
 type Counts = BTreeMap<String, u64>;
 const OFFICIAL: Option<&str> = None; // Pin a verified deployment in a reviewed release.
 #[derive(Default, Serialize, Deserialize)]
 #[serde(default)]
 struct State {
+    consent_categories: Option<Vec<String>>,
+    org_categories: Option<Vec<String>>,
+    category_reviewed: bool,
     extended_consent: bool,
     surface_consent: bool,
     mode: String,
@@ -131,10 +135,61 @@ pub fn invite(cmd: &str) {
         return;
     }
     let p = resolve_for(true);
-    if p.deny || p.mandatory || path(&p).exists() {
+    if p.deny || p.mandatory {
         return;
     }
-    let _ = manage("telemetry invite");
+    let file = path(&p);
+    if !file.exists() {
+        let _ = manage("telemetry invite");
+    } else if load(&file).is_ok_and(|s| s.needs_review(&p)) {
+        let _ = review(&p, &file);
+    }
+}
+// Reserve the notice under lock before reading input. EOF and Enter preserve
+// the exact old grant, today's counters, retries and all eligible pending rows.
+fn review(p: &Policy, file: &Path) -> util::Result<()> {
+    let guard = util::locked(file, Duration::from_millis(100))?;
+    let mut s = load(file)?;
+    if !terminal() || !s.needs_review(p) {
+        return Ok(());
+    }
+    let Some(url) = destination(p, &s).map(str::to_owned) else {
+        return Ok(());
+    };
+    let ceiling = s.ceiling(p);
+    s.category_reviewed = true;
+    save(file, &s)?;
+    drop(guard);
+    eprintln!("Optional category review for {url}. Currently sharing: {}. Press Enter to keep these settings. Daily 90 days, monthly 24 months. Network providers may see IPs. Merged totals cannot be withdrawn.",s.grants().join(","));
+    consent::explain(&ceiling);
+    io::stderr().flush()?;
+    let mut input = String::new();
+    io::stdin().read_line(&mut input)?;
+    if input.trim().is_empty() {
+        return Ok(());
+    }
+    let names = consent::select(input.trim(), &ceiling)?;
+    crate::commands::human("review optional telemetry categories")?;
+    let _guard = util::locked(file, Duration::from_secs(6))?;
+    let mut latest = load(file)?;
+    let current = resolve_for(true);
+    if latest.generation != s.generation
+        || !active(&current, &latest)
+        || current.mandatory
+        || current.scope != p.scope
+        || destination(&current, &latest) != Some(&url)
+        || latest.ceiling(&current) != ceiling
+    {
+        return Err(HarnessError::new(
+            "telemetry settings changed during review",
+        ));
+    }
+    latest.apply_grant(names);
+    latest.restrict(&current);
+    latest.generation = util::random_hex(16)?;
+    save(file, &latest)?;
+    eprintln!("Sharing: {}", latest.effective(&current).join(","));
+    Ok(())
 }
 fn organization_settings(disconnect: bool) -> util::Result<i32> {
     let folder = crate::machine::machine_home().join("telemetry");
@@ -158,6 +213,7 @@ fn organization_settings(disconnect: bool) -> util::Result<i32> {
             let _guard = util::locked(&file, Duration::from_secs(6))?;
             let mut s = load(&file)?;
             if disconnect && s.mode == "send" {
+                s.forget_grant();
                 s.reset_upload(false);
                 s.mode = "local".into();
                 s.organization_url = None;
@@ -226,8 +282,16 @@ pub fn manage(cmd: &str) -> util::Result<i32> {
     match cmd {
         "telemetry status" | "telemetry preview" => {
             let mut data = json!({"mode":mode,"organization":organization(&p),"destination":destination(&p,&s),"sending":active(&p,&s),"pending":s.pending.len(),"policy_expires_at":p.expires_at,"last_ack_at":s.last_ack,"retry_at":s.retry,"aggregate_only":p.aggregate_only,"sample_basis_points":if s.expires < now()/86400 {p.initial_rate} else {s.rate}});
-            data["extended_sharing"] = json!(active(&p, &s) && (p.mandatory || s.extended_consent));
-            data["surface_sharing"] = json!(active(&p, &s) && (p.mandatory || s.surface_consent));
+            let effective = s.effective(&p);
+            data["consent_categories"] = json!(s.grants());
+            data["effective_categories"] = json!(effective);
+            data["category_reviewed"] = json!(s.reviewed());
+            data["review_pending"] = json!(s.needs_review(&p));
+            data["extended_sharing"] = json!(["operations", "mission"]
+                .iter()
+                .all(|k| effective.iter().any(|v| v == k)));
+            data["surface_sharing"] = json!(effective.iter().any(|v| v == "surfaces"));
+            data["category_limit"] = json!(s.ceiling(&p));
             if cmd.ends_with("preview") {
                 data["local"] = json!(s.totals);
                 data["queued"] = json!(s.pending);
@@ -249,6 +313,7 @@ pub fn manage(cmd: &str) -> util::Result<i32> {
                 s.mode = "off".into()
             }
             s.organization_url = None;
+            s.forget_grant();
             s.reset_upload(false)
         }
         "telemetry off" | "telemetry purge" => {
@@ -262,9 +327,13 @@ pub fn manage(cmd: &str) -> util::Result<i32> {
                 return Err(HarnessError::new("requires an interactive human terminal"));
             }
 
+            let mut chosen = vec![];
             let org = organization(&p);
             let target = endpoint(&p);
             eprintln!("Optional statistics: desktop, Orca and plugin actions, explicit business milestones, feedback and human effort bands, command and operation counts, task outcomes, approvals, decision counts, token usage bands from explicit reports, UTC day, timing buckets, repeat usage, coarse version, OS or host. No text, accounts or persistent IDs. Off by default. Local keeps statistics on this machine.");
+            if org.is_none() {
+                consent::explain(&p.categories);
+            }
             if let Some(name) = org {
                 eprintln!("GitHub workspace {name}. Type team to check membership and view the private destination using GitHub CLI. No statistics sent yet.");
             } else if let Some(url) = target {
@@ -290,20 +359,21 @@ pub fn manage(cmd: &str) -> util::Result<i32> {
                     let name = org.unwrap();
                     let profile = telemetry_org::fetch(name).map_err(HarnessError::new)?;
                     check_profile(name, &profile, None)?;
+                    s.org_categories = Some(profile.categories.clone());
+                    consent::explain(&s.ceiling(&p));
                     eprint!("Share daily UI actions, explicit business milestones, feedback, human effort bands, operation counts, task outcomes, decision counts, explicit report token bands and latency buckets by UTC day for {name} with {} until disabled? No breakdowns. Network providers see IPs. Merged totals cannot be withdrawn. Stop with 'harness telemetry disable'. Type send: ",profile.endpoint);
                     io::stderr().flush()?;
                     input.clear();
                     io::stdin().read_line(&mut input)?;
-                    if input.trim() != "send" {
-                        return Ok(1);
-                    }
+                    chosen = consent::select(input.trim(), &s.ceiling(&p))?;
                     if resolve_for(true).scope != p.scope {
                         return Err(HarnessError::new("workspace policy changed"));
                     }
                     s.organization_url = Some(profile.endpoint);
                     s.mode = "send".into()
                 }
-                "send" if target.is_some() => {
+                value if target.is_some() && org.is_none() && value.starts_with("send") => {
+                    chosen = consent::select(value, &p.categories)?;
                     crate::commands::human("allow telemetry uploads")?;
                     s.mode = "send".into()
                 }
@@ -318,21 +388,33 @@ pub fn manage(cmd: &str) -> util::Result<i32> {
                 || current.scope != p.scope
                 || current.deny
                 || current.mandatory
+                || current.categories != p.categories
                 || current.endpoint != p.endpoint
             {
                 return Err(HarnessError::new(
                     "telemetry settings changed during consent; retry",
                 ));
             }
+            let preserve = latest.mode == "send"
+                && s.mode == "send"
+                && latest.organization_url == s.organization_url;
+            latest.org_categories = s.org_categories;
             latest.mode = s.mode;
             latest.organization_url = s.organization_url;
             s = latest;
             if s.mode != "send" {
                 s.organization_url = None;
             }
-            s.extended_consent = s.mode == "send";
-            s.surface_consent = s.extended_consent;
-            s.reset_upload(true);
+            if s.mode == "send" {
+                s.apply_grant(chosen);
+            } else {
+                s.forget_grant();
+            }
+            if preserve {
+                s.restrict(&p)
+            } else {
+                s.reset_upload(true);
+            }
             s.generation = util::random_hex(16)?;
             save(&file, &s)?;
             crate::commands::say(&format!("Telemetry: {}", s.mode));
@@ -485,7 +567,10 @@ impl State {
             }
             for chunk in pending {
                 let mut body = json!({"schema":2,"day":self.day,"rate":self.rate,"detail_rate":self.detail_rate,"batch":util::random_hex(16)?,"rows":chunk});
-                if self.mode == "send" && !self.extended_consent {
+                if self.mode == "send"
+                    && !self.extended_consent
+                    && self.consent_categories.is_none()
+                {
                     body["schema"] = json!(1);
                     body.as_object_mut().unwrap().remove("day");
                 }
@@ -498,26 +583,13 @@ impl State {
     }
     fn count(&mut self, f: &str, m: &str, n: u64, send: bool) {
         add(&mut self.totals, format!("{f}/{m}"), n);
-        if send
-            && self.mode == "send"
-            && !self.surface_consent
-            && (f.starts_with("ui_") || m.starts_with("outcome_"))
-        {
-            return;
-        }
-        // Existing voluntary agreements cover the original v1 categories only.
-        if send
-            && self.mode == "send"
-            && !self.extended_consent
-            && (f.starts_with("op_")
-                || matches!(f, "mission" | "quality")
-                || matches!(m, "request_ok" | "request_error"))
-        {
+        if send && !self.permit(f, m) {
             return;
         }
         let m = if send
             && self.mode == "send"
             && !self.extended_consent
+            && self.consent_categories.is_none()
             && matches!(m, "lookup_le_1ms" | "lookup_le_5ms")
         {
             "lookup_le_10ms"
@@ -813,6 +885,9 @@ fn capture_checked(
             s.count(f, m, n, send)
         }
     }
+    if send && p.categories.len() < crate::telemetry_policy::CATEGORIES.len() {
+        s.restrict(&p);
+    }
     let due = send && !s.pending.is_empty() && s.retry <= t && s.scheduled_until <= t;
     if due {
         s.scheduled_until = t + 600
@@ -884,6 +959,15 @@ fn flush(p: &Policy, include_today: bool) -> util::Result<i32> {
     if !active(p, &s) {
         return Ok(0);
     }
+    if let Some(profile) = &verified {
+        if Some(&profile.endpoint) != s.organization_url.as_ref() {
+            return Ok(0);
+        }
+        let mut limit = s.ceiling(p);
+        limit.retain(|c| profile.categories.contains(c));
+        s.org_categories = Some(limit);
+    }
+    s.restrict(p);
     let t = now();
     s.rotate(t / 86400, true, p.initial_rate)?;
     if s.retry > t {
@@ -906,7 +990,13 @@ fn flush(p: &Policy, include_today: bool) -> util::Result<i32> {
     if !crate::telemetry_wire::valid_batch(&b["body"], t / 86400) || body.len() > 65536 {
         return Err(HarnessError::new("invalid or oversized telemetry batch"));
     }
-    if resolve().scope != p.scope {
+    let live = resolve();
+    if live.scope != p.scope
+        || live.deny
+        || live.mandatory != p.mandatory
+        || live.endpoint != p.endpoint
+        || live.categories != p.categories
+    {
         return Ok(0);
     }
     // Keep the managed write-only token out of argv, process environments and previews.

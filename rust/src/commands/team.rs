@@ -623,16 +623,16 @@ fn cmd_team_assist(args: &Args) -> Result<i32> {
 fn cmd_team_wake(args: &Args) -> Result<i32> {
     let home = paths::home();
     let action = args.first("");
-    let task = args.opt("task");
     if action != "status" {
         humans_terminal("Changing automatic task resumption")?;
     }
     if action != "on" && (!args.opt("check").is_empty() || !args.opt("daily_limit").is_empty()) {
         bail!("team: --check and --daily-limit require on");
     }
-    if !task.is_empty() && !matches!(action.as_str(), "pause" | "resume") {
+    if !args.opt("task").is_empty() && !matches!(action.as_str(), "pause" | "resume") {
         bail!("team: --task applies to pause and resume");
     }
+    let task = crate::commands::task_arg(args)?;
     let mut status = match action.as_str() {
         "status" => features::wakeup::desktop(&home, "wake_status", &Value::Null)?,
         "pause" | "resume" => features::wakeup::desktop(

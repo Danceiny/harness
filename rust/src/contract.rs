@@ -226,6 +226,9 @@ fn extract(config: &ProjectConfig, raw_items: Vec<Value>, raw_rules: Vec<Value>)
     if !config.time.is_empty() {
         terms.insert("time".to_string(), serde_json::json!(config.time));
     }
+    if config.dod.workflow {
+        terms.insert("workflow".into(), Value::Bool(true));
+    }
     if config.audit.on {
         terms.insert("audit".to_string(), Value::Bool(true));
     }
@@ -581,6 +584,9 @@ fn turned(old: &Value, new: &Value, names: &[&str]) -> String {
 /// human reads, and the question is the same one wherever the sentences are ([`review`]).
 pub fn weakenings(old: &Value, new: &Value) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
+    if old["workflow"] == true && new["workflow"] != true {
+        out.push("task workflow evidence is no longer required".to_string());
+    }
     if let Some(change) = crate::task_delivery::change(old, new) {
         out.push(change);
     }
@@ -789,7 +795,7 @@ pub fn weakenings(old: &Value, new: &Value) -> Vec<String> {
             ));
         }
         // A party that is no longer claimed shares what was isolated; another action does something else.
-        let does = ["claim", "prepare", "act"];
+        let does = ["claim", "prepare", "act", "discover", "intent"];
         if does.iter().any(|key| item.get(*key) != now.get(*key)) {
             out.push(format!(
                 "project check `{ident}` changed what it claims, prepares or does in its environment{}",
@@ -1312,6 +1318,9 @@ fn strictest(old: &Value, new: &Value) -> Terms {
     }
     if !time.is_empty() {
         put(&mut terms, "time", serde_json::json!(time));
+    }
+    if old["workflow"] == true || new["workflow"] == true {
+        put(&mut terms, "workflow", Value::Bool(true));
     }
     if audit_of(old) || audit_of(new) {
         put(&mut terms, "audit", Value::Bool(true));
@@ -4371,4 +4380,14 @@ scenarios = [\"shared-change\"]\ntargets = [\"pull-request-merge:*\"]\n";
             "an unagreed removal keeps the accepted paths"
         );
     }
+}
+
+#[test]
+fn a_workflow_requirement_cannot_silently_disappear() {
+    let old = serde_json::json!({"workflow":true});
+    let next = serde_json::json!({});
+    assert!(weakenings(&old, &next)
+        .iter()
+        .any(|s| s.contains("workflow")));
+    assert_eq!(strictest(&old, &next)["workflow"], true);
 }

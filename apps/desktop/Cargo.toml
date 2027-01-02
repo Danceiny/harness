@@ -1,6 +1,6 @@
 [package]
 name = "harness-desktop"
-version = "0.0.2"
+version = "0.0.3"
 edition = "2021"
 description = "The acceptance desk: what waits for you, and what is really done."
 license = "MIT"
@@ -26,3 +26,6 @@ libc = "0.2"
 
 [profile.dev]
 debug = 0
+
+[target.'cfg(target_os = "macos")'.build-dependencies]
+cc = "1"

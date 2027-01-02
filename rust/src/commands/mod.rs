@@ -18,6 +18,7 @@ pub mod poteto;
 pub mod project;
 mod relations;
 pub(crate) mod resource;
+pub use resource::recovery::worker as cache_recovery_worker;
 pub mod route;
 pub mod secret;
 pub mod session;
@@ -40,6 +41,10 @@ use crate::bail;
 /// The command in whichever file serves it; `None` when no file does. The order is the order the
 /// files were ported in; a path is served by one file only.
 pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
+    // Field work and the method library can start from a directory without a project.
+    if name.starts_with("field ") || name.starts_with("methods ") {
+        return packs::dispatch(name, args);
+    }
     // Machine-wide, even with a broken project. Never recreate a gate pointer on exit.
     if name == "uninstall" || name.starts_with("telemetry ") {
         return work::dispatch(name, args);
@@ -196,9 +201,13 @@ pub fn adopted_project() -> Result<Project> {
     Ok(project)
 }
 
-/// The first positional or `--task`, as the id of the task a command is about.
-pub fn task_arg(args: &Args) -> String {
-    args.given("task").unwrap_or_default().to_string()
+/// The whole id of the task `--task` names; empty when it names none. What is kept or looked up under the words as
+/// typed belongs to no task, and nothing says so.
+pub fn task_arg(args: &Args) -> Result<String> {
+    match args.given("task").unwrap_or_default() {
+        "" => Ok(String::new()),
+        named => Ok(crate::tasks::resolve(named)?.id),
+    }
 }
 
 /// A session harness delegated to, or drives turn by turn: neither is the human.

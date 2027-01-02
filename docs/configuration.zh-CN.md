@@ -99,7 +99,7 @@ enforce = true               # false: the stop hook only reports
 max_blocks_without_progress = 3    # refusals in a row with no progress in between, then the task stalls; progress is
                                    # another open item, a changed tree or new evidence, not just any tool call
 max_blocks_same_gaps = 10          # refusals against the same open items even with progress in between
-max_blocks_per_turn = 12           # refusals in one turn, whatever the reasons
+max_blocks_per_turn = 12           # 人上次发话以来最多拒绝几次，不论原因
 advance_queue = true               # 本轮明确要求推进队列或宿主未发送提问和答复时，提示下一项一次
 
 # --- 路线检查点提示（M3，#257）------------------------------------------------------------------

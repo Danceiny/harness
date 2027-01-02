@@ -314,24 +314,55 @@ target 或 rust/target。仅回收 debug 或 release 下已完成的 rustc 增�
 未知内容和链接目录会阻止相应范围的回收。仅移除已识别的缓存文件，下次编辑可能增加编译耗时。
 该操作保留 Cargo 锁、依赖、二进制、Go 模块、共享包存储和任意外部路径。旧构建目录不会自动纳管。
 
-## 自动回收 Go 和 TypeScript 缓存
+## 默认回收冷缓存
 
-先预览已有条目。可以只选一种编译器，也可同时选择。显式执行会重新扫描，无需先登记旧缓存。
+**默认按磁盘压力自动回收。** 会话开始、提交提示、停止、会话结束、`harness brief` 和
+`harness resource run` 前台任务退出时，检查 ~/work 所在卷的可用空间。可用空间降至容量的
+3% 或更低时，低优先级后台进程跨仓库发现六类缓存及符合条件的 Cargo 冷构建产物。
+每批执行前复测，恢复到 4% 就停止。水位随卷容量变化，无常驻进程。压力持续时，
+未完成的扫描在 30 秒后的下次事件重试，完成的扫描间隔 15 分钟。每台机器只允许一个回收进程
+执行扫描。`harness resource status` 的 cache_recovery 显示实时水位和最近一次结果。
+
+跳过链接、跨卷目录、证据目录，以及其他用户所有、组可写或全局可写的目录。受管构建的子进程
+持有槽位，发现阶段遇到占用会让路，删除前在准入锁内复核。另用 lsof 检查独立占用，检测 Go
+编译进程，遵守 Cargo 和 Gradle 锁。进程检查只能观察当时状态。要防止删除中途启动新构建，
+各构建应共用同一机器目录并通过资源命令启动。
+
+可在工程师配置 [resources] 下用 cache_workspace 指定其他受信任的绝对目录。使用非默认
+HARNESS_HOME 时须显式指定。设置 auto_reclaim = false 或 HARNESS_HOUSEKEEPING=off
+可停用后台回收。HARNESS_RESOURCE_AUTOCLEAN 的工具列表和 off 同样适用。
+
+**盘点整个工作目录。** 在受信任的工作区外运行下面的命令。第一条只预览，第二条重新校验后执行。
+结果按缓存目录列出条目数、逻辑字节、分配字节和跳过原因。分配字节按文件系统报告的块数计算，
+快照、共享块或同期写入都会影响整盘可用空间。
 
 ```sh
-harness resource prune --go --ts
-harness resource prune --go --ts --apply
+harness resource prune --under ~/work --cold-builds
+harness resource prune --under ~/work --cold-builds --apply
 ```
 
-在最外层 resource run 进程上设置 HARNESS_RESOURCE_AUTOCLEAN 为 go、ts 或 go,ts 即可启用。
-不设置时关闭。例如：
+指定 --under 时默认选择六类工具，也可加 --go 等选项缩小范围。只扫描指定目录所在的文件系统，
+跳过符号链接、Git 内部目录、.harness 和包存储。按缓存标记发现独立 Go 和 Gradle 缓存，其他栈按
+Git 仓库识别。不会回退到工作区外的全局缓存。Go 按分片遍历，每批执行前检查占用、缓存标记及准入锁。
+--cold-builds 还对 Harness 项目尝试下文的三种 Cargo 冷回收，遵守各自的 24 小时、锁和工作树条件。
+检查独立占用需 lsof。结果中 incomplete 为真时查看各行和 scan_errors。非 Go 预览遇到批次上限时
+标记 partial，执行会继续分批处理。不要在仍有独立写入者的目录上执行。前台构建无需等待工作区扫描。
+
+`harness resource run` 还会为直接运行的工具回收已有缓存。Go 对应 go，TypeScript 对应
+tsc、npm、pnpm、yarn、bun、npx，Rust 对应 cargo、rustc，Java 对应 gradle、gradlew，
+PHP 对应 php、phpunit、composer，Python 对应 python、python3、pytest、py.test。
+普通 shell 和 make 不推断内部命令。用 HARNESS_RESOURCE_AUTOCLEAN=off 关闭，
+设为 auto 恢复默认。也可指定逗号分隔的 go、ts、rust、java、php、python，覆盖自动识别。
+手动命令可任选一种或多种，默认预览，加 --apply 后重新检查并执行。
 
 ```sh
-HARNESS_RESOURCE_AUTOCLEAN=go harness resource run -- go test ./...
-HARNESS_RESOURCE_AUTOCLEAN=ts harness resource run -- tsc --build
+harness resource prune --go --ts --rust --java --php --python
+harness resource prune --rust --java --apply
+HARNESS_RESOURCE_AUTOCLEAN=off harness resource run -- cargo test
+HARNESS_RESOURCE_AUTOCLEAN=go,ts harness resource run -- make test
 ```
 
-仅前台任务成功退出后尝试自动扫描。按选择项与实际根目录组合，每 24 小时完成一轮。
+单工具扫描仅在前台任务成功退出后触发。按选择项与实际根目录组合，每 24 小时完成一轮。
 每批最多 512 项，或在候选逻辑大小达到 256 MiB 后停止。满批可于下一次任务成功后继续。
 自动回收失败不改变构建退出码。删除期间持有准入锁，阻止新的协作构建启动。任何槽仍被占用
 （包括子进程继承）都会推迟回收。所有写入者应共享同一本地 HARNESS_HOME 并使用该包装命令。
@@ -342,7 +373,16 @@ HARNESS_RESOURCE_AUTOCLEAN=ts harness resource run -- tsc --build
 * TypeScript 仅处理当前 Git 工作树中已忽略、未跟踪的 .tsbuildinfo。校验编译元数据，
   跳过超过 16 MiB 的文件以及 node_modules、vendor、dist 和 release 目录。不清理包管理器存储、
   已安装依赖或输出文件。
-* 两者以七天未修改为准。Go 使用缓存时会刷新时间戳，TypeScript 读取元数据时可能不改写，
+* Rust 只回收 Git 忽略且无跟踪文件的 target 或 rust/target 中已完成的增量会话。
+  需要 Cargo 和会话锁可用、全部文件可识别且都已冷却。保留二进制、依赖和锁。
+  若对象另有一个硬链接且能核对到同一 profile 的 deps 内的 .rcgu.o，保留那一份。其他硬链接会阻止回收。
+* Java 仅处理 GRADLE_USER_HOME（默认 ~/.gradle）下 caches/build-cache-1 中能核对缓存键的
+  Gradle 任务缓存，执行前尝试获取文件锁。保留项目构建目录、Gradle 依赖和 Maven 仓库。
+* PHP 仅处理 Git 忽略且未跟踪的 PHPUnit 结果 JSON（.phpunit.result.cache 或
+  .phpunit.cache/test-results）。下一次按失败或耗时排序可能变化。保留 vendor 和应用缓存。
+* Python 仅处理 Git 忽略且未跟踪、仍有对应源码的 __pycache__ 下 CPython 字节码。
+  跳过 .venv、venv、site-packages 和仓库外的缓存。
+* 以上均以七天未修改为准。Go 使用缓存时会刷新时间戳，TypeScript 读取元数据时可能不改写，
   下次构建可能需要重建元数据。跳过链接，逐文件删除前复核身份和时间戳。
   输出逻辑字节数，实际释放空间可能不同。中断后可重跑。
 

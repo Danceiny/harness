@@ -7,16 +7,67 @@
 ## [Unreleased]
 - **手动 drive、后台 lane 与调度派发共用同一份执行权。** <!-- cli fix unified-execution-claim -->
   `harness drive`、`harness lane start` 与 `harness schedule --once`/`--watch` 在写入开始前对每个任务和检出申请同一份执行权，两个入口不会同时写同一任务，两个并发申请只会留下一个持有者。交接只在存活判定确认旧持有者结束后发生：活着的 pid 永不被抢占，驱动消失后仍在运行的执行器进程组继续持有，读不到状态或未记录 pid 的持有者作为「状态未知」报告并拒绝，过期租约只被点名而不算退出证明。每个持有者记录代次，只有当前代次可以记录结果，旧代次的迟到结果会被拒（见[全局调度](docs/global-scheduler.zh-CN.md#统一执行权)）。
+- WebKit 绘制前先显示原生骨架屏，网页接手后保留加载提示直到任务返回。 <!-- desktop fix desktop-startup-first-paint -->
+- 在 Mac 菜单栏查看或复制启动各阶段耗时，工作台无法打开时也可用。 <!-- desktop feature desktop-startup-diagnostics -->
+- WebKit 内容进程异常退出后自动重新加载，连续崩溃时停止重试并提示手动恢复。 <!-- desktop fix desktop-renderer-recovery -->
+- 工作台脚本加载失败时，窗口内会立即提供重新加载入口。 <!-- desktop fix desktop-module-retry -->
+- 启动时展示当前账户的只读任务统计与上次同步时间，超过一天或账户不明时不显示。 <!-- desktop feature desktop-count-snapshot -->
+- 手机和桌面共享进行中的读取，等待命令返回期间不再锁住整个工作台。 <!-- desktop fix desktop-phone-reader -->
+- 读取过程中发生写入时丢弃过期结果，避免旧状态覆盖新操作。 <!-- desktop fix desktop-stale-write -->
+- 后台轮询只有时间变化时不再重绘任务。 <!-- desktop fix desktop-unchanged-poll -->
+- 治理模块按需加载，加载失败可在任务治理页重试，其他页面仍可使用。 <!-- desktop fix desktop-lazy-governance -->
+- 从 Mac 菜单栏重新加载卡住的窗口，无需退出应用或中断手机访问。 <!-- desktop fix desktop-manual-reload -->
+- **任务启动的东西，从任何目录登记的都找得到，也能归还。** <!-- cli fix leases-by-task -->
+  从别的项目、或不在任何项目里为任务登记的租约，以前任务的 `leases` 项和 `harness gc --task` 都看不到：服务还在运行，这一项却判
+  `PASS`，任务可以完成。现在两者都按任务查找。只归还登记给这个任务的；属于别的任务的、没有登记给任何任务的、hook 在别的项目里发现的，
+  一律不动。不带 `--task` 的 `harness gc` 和以前一样。没有项目的地方也能用 `harness gc --task`，在那里用
+  `harness lease add` 登记的东西算到手头任务名下。租约的 `--cleanup` 命令现在在登记时所在的工作区执行（当时没有项目的，
+  就在当时的目录），不再在你归还它时所在的项目里执行。那个地方已经不在时，`harness gc` 在一个空目录里执行它，并写明这一点，
+  因为换一个检出，同样的名字指的是别的东西；`harness lease release <id>` 则在你所在的目录执行。换过检出的任务不再需要 `gc --all`。
+- **成功构建后默认回收冷缓存。** <!-- cli feature default-cold-caches -->
+  `harness resource run` 根据直接运行的工具选择 Go、TypeScript、Rust、Gradle、PHPUnit 或 Python，
+  仅在空闲时回收七天未修改且可重建的缓存。设置 HARNESS_RESOURCE_AUTOCLEAN=off 可关闭。
+  [查看范围及手动预览方法](docs/host-resources.zh-CN.md)。
+- 磁盘空间紧张时，自动跨工作区回收冷缓存，正在构建时让路。 <!-- cli feature cache-pressure-recovery -->
+- **一次盘点多个工作树的编译缓存。** <!-- cli feature workspace-cache-reclamation -->
+  `harness resource prune --under ~/work` 发现嵌套缓存并按目录预览可回收字节。加 --apply 后分批执行。
+  [范围和限制](docs/host-resources.zh-CN.md)。
+- **凡是用到 `--task` 的命令，都可以只写任务编号的一部分，和帮助里说的一致；任务不存在时拒绝执行。** <!-- cli fix task-option-names-a-task -->
+  `prove`、`auth request`、`worker use`、`worker deliver`、`evidence list` 和 `archive` 以前把传入的文字原样使用：为 `load-test`
+  证明的运行记在 `load-test` 名下，任务自己的证据里看不到它。对不上任务的名字也照常通过，没有任何提示；`verify` 和 `report` 同样放行，
+  只是不再理会这个任务。现在先换成完整编号；对不上任务，或对上不止一个时报错，什么也不执行、不记录。已经移交给别人的任务，
+  它的完整编号同样被拒绝，哪怕另一个任务的编号正好以它开头。`team wake` 和 `decision propose` 以前拒绝部分编号，现在接受；
+  `harness clock --task` 在项目之外也能用。不给 `--task` 时一切照旧。
+  已经不在这里的任务，仍可按完整编号列出它的证据，列表会写明这一点。以前按部分编号记下的内容保留原名，用 `harness evidence list` 可以看到。
 - **清理测试留下的文件时，不会再删到还在跑的那一次，也不用任何人等。** <!-- test gate-leaves-nothing-behind -->
   `scripts/rust-test.sh` 会删除被强制杀掉的运行留下的目录，并用 `ps` 判断那次运行是否已经结束。但在 Mac 的沙箱里 `ps` 启动不了，换了时区或语言，
   `ps` 给出的启动时间又不一样：这时还在跑的那一次会被当成已经结束，目录连同测试文件一起被删。现在 `ps` 必须同时查得到发问的这次运行；
   同一进程号上跑的还是这个脚本，就算那次运行还在。说不准的时候，或者测试启动的东西还在命令行里写着这个目录，就等两天没有新内容再删。
   删除改在后台进行，先删大文件。以前下一次运行要等它删完，占着槽位，也算进自己的时限；被中断的运行只有几秒可以删，而安全软件逐个检查文件的
   Mac 忙起来时，一秒有时只删得了八个。别的用户的运行留下的不删，没写明是谁的也不删。
+- **申请前提示 Agent 核实输入块和固定头提交的合并。** <!-- cli fix approval-context-check -->
+  同项目出现反例后暂停同类提示。本地回放单列这些线索、重复核对次数和快速撤回的漏报原因。
+  同秒申请一起学习，编号不影响预测。
+- **固定头提交的合并命令只申请一次。** <!-- cli fix approval-pinned-order -->
+  PR 编号后可按任意顺序指定合并方式、仓库和完整头提交，执行时仍须与申请原文一致。
+  人工决策计数排除未经确认的终端拦截。撤回预测区分退回批准和未见答复的申请。
+- **回放分开统计策略拦截、等待超时与授权过期。** <!-- cli fix approval-wait-recovery -->
+  任务等待超时后，申请仍可答复。首次等待到期后，五秒内的并发重试只给出一次表单提示。
+- **审批学习区分终端默认拒绝和明确拒绝。** <!-- cli fix approval-keyboard-default -->
+  空回车、输入结束和目标拼错仍阻止执行，不再作为人工拒绝训练。来源不明的旧终端拒绝不能单独验证拒绝识别。
+- **重复申请已消费的合并操作前先核对 PR 结果。** <!-- cli fix approval-spent-merge-check -->
+  同一任务在原工作区重复相同命令，或从取证命令中取出合并操作重试时，先提示核对结果。
+  再次执行仍需授权。审批回放区分答复后撤回，
+  迟到的预测不计入实测成绩。另有离线对照检验固定头提交的合并申请能否在冷启动时预测。
 - **别的会话派的活，不再算成你说的话。** <!-- cli fix given-is-not-said -->
   在 Claude 桌面应用里由一个会话开另一个会话，或由 Orca 派活时，任务说明就写在人打字的位置。`harness session distill` 把它当成你的话发给模型，提议就可能引用它来说明你想要什么；`harness govern` 也把它算进你提的要求。现在两者都看这一轮由谁发起，以及这类说明固定的开头。这些会话仍在 `harness session list` 里，标题不变；只有程序说过话的会话不再送给模型读。工具没有标明是谁写的，仍算你的（[发出去什么](docs/sessions.zh-CN.md#提炼出值得记住的)）。以前留下的提议标注不变：保留之前先看引文是谁说的。在 `harness govern` 里，含有这类任务说明的会话会再待审一次：你决定过的不会再问，还没决定的等这次审完再列出来。
 - **Qoder 干活时你打的字，算你说的。** <!-- cli fix typed-while-qoder-works -->
   以前它们没有进摘录，整理历史要求时也看不到。有这种话的会话会再待审一次。
+- **从材料和目标开始工作，按岗位复用审核过的经验。** <!-- cli feature scoped-org-methods -->
+  [材料核验和动态工作流](docs/workflow.zh-CN.md)支持在没有 Git 的目录核对出处，现场验证按项目当前能力执行。
+  私人建议由员工提交、负责人按岗位审核。公开和定向版本需另行确认，接收方自行决定是否采纳。撤回通知经同步核验后生效。
+- **子 Agent 的报告不再算作人说的话。** <!-- cli fix agent-reports-are-not-messages -->
+  子 Agent 的报告和其他会话发来的消息，原先会记成人的消息（`M-1`），用 `--from` 要人的话的命令也就把它们当成了人的话。现在不再记录它们，同一条提示词里人写的话照常记下，话里提到 Agent 工具的标签时也不丢字。以前记下的报告留在记录里，在 `harness inbox list --all` 中标出；凡是以人的话为准的命令都会拒绝引用，并说明原因。收到报告不再算新的一轮：停止被拒绝的次数会一直累计，直到人再次发话（`max_blocks_per_turn`）（[详情](docs/concepts.zh-CN.md#收件箱前台)）。
 
 ## [0.2.26] - 2027-01-01
 - 单列桌面工作台动作结果，区分界面与命令执行。 <!-- cli feature desktop-observations -->
@@ -88,6 +139,8 @@
   繁忙的 Mac 上 `lsof` 常常超过五秒。扫描于是把每条 stdio 对端都当成未检查，客户端已经离开的服务会停在 `unknown`，而不是 `orphan`。
 - **Orca 插件的 `--try` 演示现在安装的是插件自身发布的版本。** <!-- cli fix orca-demo-pin -->
   `orca/handoff.sh` 仍钉在 v0.2.3 及其安装程序校验值上，而 `orca/src/version.ts`、`orca/src/commands.ts` 里的安装程序校验值，以及面板安装的发行版都已到 v0.2.22；`orca/README.zh-CN.md` 和面板的确认文案也还写着 v0.2.3。现在演示下载 v0.2.22 并核对 `commands.ts` 信任的校验值，工作进程副本用 `node orca/embed-demo.mjs` 重新生成，`node orca/demo-smoke.mjs` 会拒绝钉在其他版本或其他校验值上的演示（两者都从各自的来源读取）。它的证据断言也接受 v0.2.22 输出的 `(E-…) FAIL(1)` 行。
+- **`harness schedule --rank rec05` 按 REC-05 排列就绪任务：满四小时提升、损害来自观察到的损害、每对相邻给出理由（Refs [#707](https://github.com/Danceiny/harness/issues/707)）。** <!-- cli feature rec05-rank-ordering -->
+  `rust/src/schedule_rank.rs` 是 `experiments/rec-05/schedule.py` 的忠实 Rust 移植：同样的 17 个夹具与 2 个闭环场景对照各自手写期望重放通过（`cargo test --test schedule_rank`，测试输出即对照表）。带 `--rank rec05` 时 `harness schedule` 使用它：就绪满 `promote_after`（14,400 秒）的任务进入提升道、排在所有更晚就绪者之前，其余就绪任务按实际损害（本单元服务或沿 `needs`/合并边被挡任务上观察到的损害，每个来源只计一次，环在两侧点名）、再按就绪先后、再按键名；每行带 `rank`、`lane`、`promoted`、`rec05_damage`、`ahead`/`behind` 与两两理由。循环依赖两方都等待并写明 `死锁：T-a → T-b → T-a`，环外任务照常就绪；声明 urgent/P0 却无观察损害的任务损害为 0，排在有损害与已提升任务之后；持续更高损害到达也不能越过等待任务满四小时的提升。不带该参数时预览不变（`--rank priority`）。`cargo test --test rec05_rank` 用真实二进制在临时 home 里验证同一组规则。
 
 ## [0.2.22] - 2026-12-31
 - 企业接收端可要求独立的只写凭据。 <!-- cli feature managed-ingestion-key -->

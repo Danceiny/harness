@@ -1793,8 +1793,30 @@ const AUTHORITY_FILES: [&str; 9] = [
     "phones.json",
     "exchange.json",
 ];
-const AUTHORITY_DIRS: [&str; 6] = ["journal", "evidence", "contracts", "audit", "peers", "team"];
-const HUMAN_VERBS: [(&str, &str); 11] = [
+const AUTHORITY_DIRS: [&str; 8] = [
+    "journal",
+    "evidence",
+    "contracts",
+    "audit",
+    "peers",
+    "team",
+    "methods",
+    "field",
+];
+const HUMAN_VERBS: [(&str, &str); 24] = [
+    ("field", "transfer"),
+    ("methods", "init"),
+    ("methods", "member"),
+    ("methods", "bind"),
+    ("methods", "discard"),
+    ("methods", "submit"),
+    ("methods", "approve"),
+    ("methods", "reject"),
+    ("methods", "disable"),
+    ("methods", "sync"),
+    ("methods", "adopt"),
+    ("methods", "withdraw"),
+    ("methods", "publish"),
     ("decision", "choose"),
     ("auth", "approve"),
     ("auth", "channel"),
@@ -2009,10 +2031,11 @@ fn authority() -> Authority {
         .map(|name| format!("{}/{}", home, name))
         .collect();
     files.insert(format!("{}/{}", machine_home, machine::ROSTER));
-    let directories: Vec<String> = AUTHORITY_DIRS
+    let mut directories: Vec<String> = AUTHORITY_DIRS
         .iter()
         .map(|name| format!("{}/{}", home, name))
         .collect();
+    directories.push(format!("{machine_home}/method-orgs"));
     let mut whole = vec![home.clone()];
     for root in [engineers.clone(), machine_home.clone()] {
         if !whole.contains(&root) {
@@ -2228,7 +2251,12 @@ fn human_only(segment: &Segment) -> Option<String> {
         .collect();
     let first = verbs.first().copied().unwrap_or("");
     let second = verbs.get(1).copied().unwrap_or("");
-    if HUMAN_VERBS.contains(&(first, second))
+    if (HUMAN_VERBS.contains(&(first, second))
+        && !(first == "methods"
+            && second == "publish"
+            && !words
+                .iter()
+                .any(|w| w == "--digest" || w.starts_with("--digest="))))
         || (first == "auth" && second == "policy" && in_words(&words, "--edit"))
     {
         return Some(ONLY_HUMAN.to_string());
@@ -4043,17 +4071,50 @@ fn spend_covered(state: &mut Value, grant: &Value, to_state: &str) -> Result<()>
 }
 
 pub(crate) fn pinned_merge(command: &str) -> bool {
-    // Only a literal, head-pinned merge with one numeric target. The tripwire
-    // itself resolves the repository, scope, risk and content fingerprint.
-    static PINNED: OnceLock<Regex> = OnceLock::new();
-    let pinned = PINNED.get_or_init(|| {
-        Regex::new(concat!(
-            r"^gh pr merge [0-9]+ (?:(?:-R|--repo) [A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+ )?",
-            r"--(?:merge|squash|rebase) --match-head-commit [0-9a-fA-F]{40}$"
-        ))
-        .expect("literal head-pinned merge")
-    });
-    command.len() <= 300 && pinned.is_match(command)
+    // Recognise each option once, in any order. Never canonicalise the
+    // command: the tool gate must still see the exact bytes that were filed.
+    let Some(rest) = command.strip_prefix("gh pr merge ") else {
+        return false;
+    };
+    let mut args = rest.split(' ');
+    if command.len() > 300
+        || !args.next().is_some_and(|n| {
+            n.bytes().all(|b| b.is_ascii_digit()) && n.parse::<u64>().is_ok_and(|v| v > 0)
+        })
+    {
+        return false;
+    }
+    let part = |s: &str| {
+        !s.is_empty()
+            && s.bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"_.-".contains(&b))
+    };
+    let (mut repo, mut method, mut head) = (false, false, false);
+    while let Some(flag) = args.next() {
+        match flag {
+            "-R" | "--repo" if !repo => {
+                let Some((owner, name)) = args.next().and_then(|s| s.split_once('/')) else {
+                    return false;
+                };
+                if !part(owner) || !part(name) {
+                    return false;
+                }
+                repo = true;
+            }
+            "--merge" | "--squash" | "--rebase" if !method => method = true,
+            "--match-head-commit" if !head => {
+                if !args
+                    .next()
+                    .is_some_and(|s| s.len() == 40 && s.bytes().all(|b| b.is_ascii_hexdigit()))
+                {
+                    return false;
+                }
+                head = true;
+            }
+            _ => return false,
+        }
+    }
+    method && head
 }
 
 /// An agent can name the precise tripwire before the tool runs. Prepare that
@@ -4680,8 +4741,13 @@ fn file_with(
     }
     if fresh.is_none() {
         if let Some(mut previous) = refused {
+            let reason = if explicit_denial(&previous) {
+                "The human refused this exact command"
+            } else {
+                "This exact command was stopped without a confirmed refusal"
+            };
             previous["reason"] = json!(format!(
-                "The human refused this exact command ({}). Do not ask again.",
+                "{reason} ({}). Do not ask again.",
                 text_field(&previous, "id")
             ));
             return Ok((previous, DENY.into()));
@@ -4824,11 +4890,52 @@ fn tell_human(policy: &Policy, request: &mut Value, project: Option<&Project>) -
     Ok(())
 }
 
+/// A request can keep its id while moving to a red line. Bind the receipt
+/// to what actually went to the channel, including the plan and target.
+fn notice_terms(r: &Value) -> String {
+    util::digest(
+        &json!([
+            r["id"],
+            r["created"],
+            r["project"],
+            r["checkout"],
+            r["task"],
+            r["origin"],
+            r["level"],
+            r["scenario"],
+            r["scope"],
+            r["what"],
+            r["command"],
+            r["facts"],
+            r["rule"],
+            r["fingerprint"],
+            r["freeze"],
+            r["remote"],
+            r["plan"],
+            r["asked"]
+        ])
+        .to_string(),
+        32,
+    )
+}
+
+pub(crate) fn current_notice(r: &Value) -> bool {
+    r["notified"] == true && r["notice_terms"] == notice_terms(r)
+}
+
 /// Write down how the human was told of a request: by a message of its own, or `through` another one.
 fn record_told(request: &mut Value, notified: bool, through: &str) -> Result<()> {
     let ident = text_field(request, "id").to_string();
+    // Compute before reloading the ledger. It may have changed during delivery.
+    let terms =
+        (notified && !text_field(request, "task").is_empty()).then(|| notice_terms(request));
     let record = |request: &mut Value| {
         request["notified"] = Value::Bool(notified);
+        if let Some(terms) = &terms {
+            request["notice_terms"] = json!(terms);
+        } else if let Some(fields) = request.as_object_mut() {
+            fields.remove("notice_terms");
+        }
         if !through.is_empty() {
             request[TOLD_WITH] = Value::String(through.to_string());
         } else if let Some(fields) = request.as_object_mut() {
@@ -5192,6 +5299,58 @@ pub(crate) fn decide_checked(
     named: &str,
     displayed: Option<&Value>,
 ) -> Result<Outcome> {
+    record_decision(
+        request_id,
+        Reply::Explicit(approve),
+        via,
+        once,
+        note,
+        always,
+        within,
+        named,
+        displayed,
+    )
+}
+
+enum Reply {
+    Explicit(bool),
+    KeyboardDefault,
+}
+
+/// A denied request or journal event always stops execution. Only a
+/// documented choice can be attributed to the human in a report.
+pub(crate) fn explicit_denial(event: &Value) -> bool {
+    match event["via"].as_str() {
+        None | Some("" | "asker") => false,
+        Some("tty") => event["implicit_denial"] == false,
+        Some(_) => true,
+    }
+}
+
+/// Empty input, EOF and a misspelled target still stop the operation.
+/// Keep only the distinction from an explicit refusal, never the text.
+pub(crate) fn decline_at_keyboard(request_id: &str, answer: &str) -> Result<Outcome> {
+    let reply = match answer {
+        "n" | "no" => Reply::Explicit(false),
+        _ => Reply::KeyboardDefault,
+    };
+    record_decision(request_id, reply, "tty", false, "", false, "", "", None)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn record_decision(
+    request_id: &str,
+    reply: Reply,
+    via: &str,
+    once: bool,
+    note: &str,
+    always: bool,
+    within: &str,
+    named: &str,
+    displayed: Option<&Value>,
+) -> Result<Outcome> {
+    let approve = matches!(reply, Reply::Explicit(true));
+    let implicit = matches!(reply, Reply::KeyboardDefault);
     let mut outcome = Outcome {
         request: Value::Null,
         grant: Value::Null,
@@ -5389,13 +5548,21 @@ pub(crate) fn decide_checked(
                             "via": request["via"], "by": request["by"], "decided": request["decided"],
                             "note": request["note"], "state": "denied", "once": request["once"]
                         });
+                        if let Some(value) =
+                            request.as_object_mut().unwrap().remove("implicit_denial")
+                        {
+                            request["prior_denial"]["implicit_denial"] = value;
+                        }
                         request.as_object_mut().unwrap().remove("note");
                     }
                     request["decided"] = Value::String(util::iso(util::now()));
                     request["via"] = Value::String(via.clone());
-                    request["by"] = Value::String(vouched_for(&via));
-                    // Who answered, not only through what (#234): read from the channel alone, and
-                    // written as unverified where the channel names nobody.
+                    // A keyboard default cannot be attributed to the owner of the terminal.
+                    request["by"] = Value::String(if implicit {
+                        UNVERIFIED.into()
+                    } else {
+                        vouched_for(&via)
+                    });
                     request["once"] = Value::Bool(once || (approve && frozen.is_some()));
                     if !note.is_empty() {
                         request["note"] = Value::String(util::one_line(&note, 300));
@@ -5405,6 +5572,9 @@ pub(crate) fn decide_checked(
                     }
                     if !approve {
                         request["state"] = Value::String("denied".into());
+                        if via == "tty" {
+                            request["implicit_denial"] = Value::Bool(implicit);
+                        }
                     } else {
                         // A native prompt is answered and spent in one step; anything else is
                         // approved now and spent when the action is retried.
@@ -5498,6 +5668,9 @@ pub(crate) fn decide_checked(
         ("via", Value::String(via.to_string())),
         ("once", outcome.request["once"].clone()),
     ];
+    if !approve && via == "tty" {
+        fields.push(("implicit_denial", Value::Bool(implicit)));
+    }
     if !emergency.is_empty() {
         fields.push(("emergency", Value::Bool(true)));
         fields.push(("note", Value::String(emergency)));
@@ -5627,7 +5800,15 @@ fn answer_the_same(state: &mut Value, request: &Value) -> Vec<String> {
         if state_of(other) != PENDING || !same_question(request, other) {
             continue;
         }
-        for name in ["state", "decided", "via", "by", "once", "note"] {
+        for name in [
+            "state",
+            "decided",
+            "via",
+            "by",
+            "once",
+            "note",
+            "implicit_denial",
+        ] {
             if let Some(value) = request.get(name) {
                 other[name] = value.clone();
             }
@@ -7454,6 +7635,59 @@ mod tests {
     use crate::testutil::{self, Home};
     use crate::util::TempDir;
     use std::path::PathBuf;
+
+    #[test]
+    fn pinned_merge_requires_one_literal_target_method_and_head() {
+        let head = format!("--match-head-commit {}", "aB".repeat(20));
+        for method in ["--merge", "--rebase", "--squash"] {
+            for options in [
+                format!("{head} {method}"),
+                format!("{method} {head}"),
+                format!("{method} -R owner/name {head}"),
+                format!("{head} {method} --repo owner/name"),
+                format!("--repo owner/name {head} {method}"),
+                format!("{head} -R owner/name {method}"),
+                format!("--repo owner/name {method} {head}"),
+                format!("{method} {head} --repo owner/name"),
+            ] {
+                assert!(
+                    pinned_merge(&format!("gh pr merge 1 {options}")),
+                    "{options}"
+                );
+            }
+        }
+        let base = format!("gh pr merge 1 {head} --merge");
+        for tail in [
+            " --admin",
+            " --auto",
+            " --merge",
+            " --rebase",
+            " --repo a/b -R a/b",
+            " -R a/b/c",
+            " -R a/",
+            " -R /b",
+            " -R a/b;echo",
+            " --repo",
+            " ",
+            "\n",
+            " && ls",
+        ] {
+            assert!(!pinned_merge(&format!("{base}{tail}")), "{tail}");
+        }
+        for invalid in [
+            format!("{base} {head}"),
+            format!("gh pr merge 1 {head}"),
+            format!("env {base}"),
+            base.replace(" 1 ", " 0 "),
+            base.replace(" 1 ", "  1 "),
+            base.replace(" 1 ", " +1 "),
+            base.replace("aB", "a"),
+            base.replace("aB", "zz"),
+            base.replace("--merge", "--auto"),
+        ] {
+            assert!(!pinned_merge(&invalid), "{invalid}");
+        }
+    }
 
     fn work_dir(prefix: &str) -> (TempDir, PathBuf) {
         let dir = TempDir::new(prefix).expect("a scratch directory");
@@ -10029,6 +10263,36 @@ mod tests {
     }
 
     #[test]
+    fn organization_authority_and_confirmed_transfers_are_human_decisions() {
+        let home = Home::new("auth-org-review-");
+        for command in [
+            "harness methods submit lesson --org studio",
+            "harness methods member sam --org studio --role desk",
+            "harness methods publish lesson --digest=abc",
+            "harness methods approve lesson --org studio --digest abc --role desk",
+            "harness field transfer report --org studio --material S1 --goal review",
+        ] {
+            assert_eq!(self_case(command).action, DENY, "{command}");
+        }
+        for command in [
+            "harness methods list",
+            "harness methods publish lesson --org studio",
+        ] {
+            assert_eq!(self_case(command).action, ALLOW, "{command}");
+        }
+        for path in [
+            home.engineer().join("methods/library.json"),
+            home.engineer().join("field/record.json"),
+            machine::machine_home().join("method-orgs/studio.json"),
+        ] {
+            assert_eq!(
+                self_case(&format!("echo '{{}}' > {}", path.display())).action,
+                DENY
+            );
+        }
+    }
+
+    #[test]
     fn an_agent_cannot_reset_the_engineer_or_unwire_the_hooks() {
         let _home = Home::new("auth-self-");
         let installer = install_sh();
@@ -11827,6 +12091,40 @@ mod tests {
     }
 
     #[test]
+    fn default_keyboard_denial_still_stops_and_survives_reconsideration() {
+        let _home = Home::new("auth-default-denial-");
+        let (_dir, work) = work_dir("auth-default-denial-");
+        let id = force_push(&work).request["id"].as_str().unwrap().to_owned();
+        let original = plan_if_needed(&id);
+        let target = target_of(&original);
+        let denied = decline_at_keyboard(&id, "misspelled-private-target")
+            .unwrap()
+            .request;
+        assert_eq!(denied["state"], "denied");
+        assert_eq!(denied["implicit_denial"], true);
+        assert_eq!(denied["by"], UNVERIFIED);
+        assert_eq!(crate::snapshot::request(&denied)["implicit_denial"], true);
+        assert!(!denied.to_string().contains("misspelled-private-target"));
+        assert!(grants(None).unwrap().is_empty());
+        assert!(decide(&id, true, "chat", true, "", false, "").is_err());
+        let reviewed = decide_checked(
+            &id,
+            true,
+            "tty",
+            true,
+            "",
+            false,
+            "",
+            &target,
+            Some(&denied),
+        )
+        .unwrap();
+        assert_eq!(reviewed.request["prior_denial"]["implicit_denial"], true);
+        assert!(reviewed.request.get("implicit_denial").is_none());
+        assert!(reviewed.grant.is_null());
+    }
+
+    #[test]
     fn only_a_fresh_terminal_reconsideration_can_reverse_a_denial_once() {
         let _home = Home::new("auth-reconsider-");
         let (_dir, work) = work_dir("auth-reconsider-");
@@ -12530,11 +12828,23 @@ mod tests {
             "\n<system-reminder>\n".to_string(),
             "\n</system-reminder>\n".to_string(),
         ];
-        // The same texts, quoted in a file and in a notice of the agent tool.
-        for tag in ["open_file", "system-reminder", "task-notification"] {
+        // The same texts, quoted in a file, in a notice of the agent tool and in another agent's report.
+        for (tag, attributes) in [
+            ("open_file", ""),
+            ("system-reminder", ""),
+            ("task-notification", ""),
+            ("agent-message", " from=\"x\""),
+            ("cross-session-message", " from=\"x\""),
+        ] {
+            let open = format!("<{tag}{attributes}");
             let quoted: Vec<String> = forged
                 .iter()
-                .map(|text| format!("<{tag}>{}</{tag}>\n", text.replace("open_file", tag)))
+                .map(|text| {
+                    let text = text
+                        .replace("</open_file", &format!("</{tag}"))
+                        .replace("<open_file", &open);
+                    format!("{open}>{text}</{tag}>\n")
+                })
                 .chain([String::new()])
                 .collect();
             let count = |raw: &str| {

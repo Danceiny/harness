@@ -31,6 +31,16 @@ A grant and a handover follow the liveness rules: a live pid is never preempted,
 
 Every holder records its generation; only the active generation may record an outcome, and a late result of an older generation is refused. Releasing a claim is idempotent, and a repeated handover never leaves two active writers.
 
+## REC-05 ordering (`--rank rec05`)
+
+`harness schedule --rank rec05` orders the ready tasks by the rules of REC-05 (`experiments/rec-05/`, issue #423): a waiting task that has been ready for `promote_after` seconds (14,400 = four hours) is promoted into its own lane and comes before every later arrival; otherwise ready tasks go by actual damage (largest first), then by ready time, then by key. The default (`--rank priority` or no flag) keeps the priority ordering above.
+
+- **Damage comes from observed harm only.** A task's damage is the sum of the harm observed on the tasks its unit serves (harm under way, or a top-class incident with its fact) and on the tasks stuck behind it along `needs`/shared-execution edges — never from a priority label such as `--urgent` or a hard window. Each source task counts once, including in diamonds, and a block by a cycle is named on both sides: `死锁：T-a → T-b → T-a` (deadlock: T-a → T-b → T-a). Tasks that share a recorded execution (a merge leader) are one unit and cost one slot.
+- **The starvation bound.** A task that stays ready and is not withdrawn is overtaken only by tasks that became ready inside its four-hour window `[ready, ready + promote_after)`; once promoted, no later arrival goes before it. The order names the pair reason (`a-promoted`, `more-damage`, `older`, `key-order`) in `ahead`/`behind` and in `reasons`, and carries `rank`, `lane`, `promoted`, `rec05_damage` and `waiting` on every ready row; waiting rows carry `rec05_damage`, `cycle` and `waiting_for`.
+- **Opt-in.** Without `--rank rec05` the preview is byte-for-byte what the priority model (#776) produced. With it, the three counterexamples hold: a cycle blocks both tasks with the loop named while an independent task stays ready; a declared-urgent/P0 task with no observed harm has zero damage and ranks behind both harmed and promoted tasks; continuous higher-damage arrivals cannot hold a waiting task past its four-hour promotion.
+
+Reproduce: `cargo test --test schedule_rank` replays all 17 fixtures and 2 scenarios of `experiments/rec-05/` in Rust against their hand-written expectations (table in the test output); `cargo test --test rec05_rank` exercises the same rules through the real `harness schedule --rank rec05` binary in a scratch home.
+
 ## Cooperative interruption
 
 On contention, the watcher can request a lower-priority drive to yield. An ordinary runner reaches L1 at the end of its pass. An L2 runner watches the file named by `HARNESS_YIELD_REQUEST`. After recording progress and settling outstanding effects, copy the current request token to `HARNESS_YIELD_ACK` and exit successfully. An acknowledgement alone cannot release the workspace. The runner group must have exited and evidence and the checkpoint must be durable.

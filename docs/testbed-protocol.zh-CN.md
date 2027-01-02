@@ -207,3 +207,40 @@ Harness 忽略不认识的字段。
 [配置中心模板](../examples/testbed-config-centre/config-centre.sh)在它的替身上达到 L3；
 [k8s 泳道桥接器](../rust/crates/harness-bridge/src/k8s_lane.rs)通过 `kubectl` 对一个没有节点的真实 API Server 达到 L3；
 [compose 桥接器](../rust/crates/harness-bridge/src/compose.rs)在 docker 快照上达到 L3（见[配置](configuration.zh-CN.md)）。
+
+## 预防回包丢失后重复执行
+
+桥接器在清单中声明 `recovery = true`，并提供 identify、act、observe 和 compensate。
+旧桥接器保留原有行为，但不能承接指定恢复指纹的请求。
+
+1. `params.operation` 是调用前确定的唯一业务引用，`params.recovery` 是预期目标指纹。
+   两者均不含秘密，最长 128 字节。准入时 identify 的 token 为空。只有能凭该引用可靠查证时，
+   才能在 `observe.recovery` 返回匹配的指纹。
+   指定实例时，identify 必须回显该实例。声明值、其他提供器或实例的回执、尚需人工处理的响应都不能作为发起动作或确认清理的依据。
+2. Harness 先记录待处理副作用，再以业务引用为请求 ID 调用 act。桥接器在写入前复核目标和限额，
+   在业务系统按引用去重，返回唯一且同 ID 的 real 副作用。回包丢失不得重发 act。本地锁只覆盖
+   同一工程师目录下的同一任务。
+3. 会话启动时由独立进程运行简报，或手动执行 `harness brief` 时检查当前工作树的未结任务。恢复请求以原引用为 token。此时 identify
+   核对原目标绑定，不受新操作是否仍能准入的影响。observe 通过 `observe.status` 报告状态。
+   仅 active 可在授权后幂等补偿，只有 cleared 且 `satisfied: true` 才能销账。
+   无结果、歧义或冲突均保留待处理记录，下次启动简报时复查。
+
+恢复依赖简报入口。对有时限的操作应保留独立清理路径。协议探针不会执行此类写操作，请用隔离任务验证。
+
+## 按开发任务选择环境
+
+项目检查项设置 `discover = true` 后，可以同时声明 `intent = ["区域发布"]` 和
+`when = ["regions/**"]`。任务标题或目标包含关键词时，建任务就会只读探测。
+匹配忽略大小写，文件变更仍独立触发检查。
+
+用 `harness testbed resolve` 查看计划，用 `harness testbed check` 单独运行命中的环境检查。
+没有匹配、候选并列、条件不足或清理失败均返回非零。提供器每次读取都须回显选中的实例。
+在符合条件的实例中，优先选择需准备项最少的一个。矩阵请拆成独立检查项。
+准备仅限有约束的提供器字段，沿用提供器授权。检查程序通过 HARNESS_TESTBED_INSTANCE、
+HARNESS_TESTBED_TASK 和 HARNESS_TESTBED_FACTS（按字段索引的 JSON 观测值）核对实际目标。
+补足条件后可重复检查，最终门禁会重新读取环境。
+
+任务简报会按最新改动重新探测。准备前必须读到字段版本，拟写入值须满足约束。
+提供器在写入前核对 `if_version`，每个字段返回一个撤销令牌。撤销后 Harness
+会重读原实例，与原值的摘要比对。未核实的撤销记录会阻止下次环境检查。
+每次准备前，账本会记录实例、字段和原值摘要。缺少可靠撤销令牌时，后续检查会在同一实例上重读这个字段。恢复原值后再试。请求编号不能代替撤销令牌。

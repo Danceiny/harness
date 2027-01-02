@@ -334,6 +334,8 @@ impl Default for Lanes {
 pub struct Resources {
     /// Give back processes, containers and worktrees by itself once their session or time is over.
     pub auto_reclaim: bool,
+    /// Trusted workspace for pressured cache recovery. Empty selects ~/work for the default home.
+    pub cache_workspace: String,
     /// Say so once when a file system harness works on is this full; 0 never does.
     pub disk_percent: f64,
     /// Say so once when the five-minute load per core is this high; 0 never does.
@@ -346,6 +348,7 @@ impl Default for Resources {
     fn default() -> Self {
         Self {
             auto_reclaim: true,
+            cache_workspace: String::new(),
             disk_percent: 90.0,
             load_per_core: 2.0,
             memory_percent: 90.0,
@@ -458,7 +461,7 @@ pub struct StopConfig {
     /// After this many refusals without progress the task is marked stalled, the human is told, and the session may stop.
     pub max_blocks_without_progress: i64,
     pub max_blocks_same_gaps: i64,
-    /// Whatever the reasons, one turn is refused no more often than this.
+    /// Whatever the reasons, no more stops than this are refused until the human writes again.
     pub max_blocks_per_turn: i64,
     /// With nothing in hand and tasks waiting, a stop is refused once with the next task named.
     pub advance_queue: bool,
@@ -961,6 +964,9 @@ impl Default for ProjectItem {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct DodConfig {
+    /// Require a fresh workflow verdict in addition to the project's normal gate.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub workflow: bool,
     /// Generic items switched off here, by name.
     pub disable: Vec<String>,
     pub item: Vec<ProjectItem>,
@@ -969,6 +975,7 @@ pub struct DodConfig {
 impl Default for DodConfig {
     fn default() -> Self {
         Self {
+            workflow: false,
             disable: Vec::new(),
             item: Vec::new(),
         }

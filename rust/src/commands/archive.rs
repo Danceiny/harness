@@ -8,7 +8,7 @@ use crate::util::Result;
 
 pub fn cmd_archive_publish(args: &Args) -> Result<i32> {
     let project = project()?;
-    let task_id = task_arg(args);
+    let task_id = task_arg(args)?;
     if task_id.is_empty() {
         bail!("give the task: `harness archive publish --task <id>` or pass the id");
     }
@@ -31,7 +31,7 @@ pub fn cmd_archive_publish(args: &Args) -> Result<i32> {
 }
 
 pub fn cmd_archive_check(args: &Args) -> Result<i32> {
-    let task_id = task_arg(args);
+    let task_id = task_arg(args)?;
     if task_id.is_empty() {
         bail!("give the task: `harness archive check --task <id>` or pass the id");
     }

@@ -203,13 +203,15 @@ harness task new "Add retry to the payment client" --due 3h \
 
 **优先级阶梯与 `severity`。** 每个项目的 `.harness/project.toml` 可用 `[priority] ladder` 划分影响，默认为 `incident > exposure > gate > hygiene`。单靠类别无法判断是否必须立即介入。任务用 `--severity <class>` 声明自己的等级（`harness task edit` 修改），并且除阶梯最低级（默认 `hygiene`）之外，必须用 `--severity-evidence "<错误信息、数据差异、客户影响或失败检查>"` 说出把它放进该等级的事实——没有事实的等级会被拒绝，不在阶梯上的等级也会被拒绝。等级会显示在 `harness task show`、会话简报（同时打印阶梯）和交接中，写入关闭记录（`harness record` 按 severity 统计关闭任务）。
 
-**当较低级门禁挡住较高级任务时**，阶梯就是默认裁决：较高级可以越过较低级，但若较低级门禁本身正是为了防止较高级的伤害（例如密钥扫描门禁阻止明文凭据、资金路径场景检查），那就不算冲突——先寻找同时满足两者的路径。只有在不存在这样的路径时：按较高级处理，并记录一条例外，写明事实、门禁、尝试过的路径、补偿控制、到期时间和后续任务。高于阶梯最低级的任务调用 `harness task block` 时，必须给出 `--tried "<在自己权限内已经尝试过的路径>"`（可重复）和 `--why-human "<为什么这些路径都无法解决——只有人能提供什么>"`：缺少任一标志时命令拒绝阻塞并点名缺少的标志，停止闸门也会在两者尚未记录、且阻塞未指明已发请示（`--ask <id>`）之前拒绝让 Agent 停下。例外本身就是有期限的豁免：`harness dod waive D2 --why "<why>" [--until <when>] [--compensate "<control>"] [--because <class>]` 记录到期时间（与 `--due` 相同的时长、时钟时间和 ISO 日期；过去的时间会被拒绝）、补偿控制和阶梯等级（`--because` 必须是阶梯上的等级）。带 `--until` 的豁免在时刻过去后自行重新打开：该项变成失败判定，详情写明 `waiver expired <when>` 以及补偿控制和原始原因，因此 `harness dod check` 以非零退出、`harness done` 不能关闭、停止闸门会拒绝；首次看到到期时（在 `harness dod check`、`harness done` 或停止闸门中）会创建一个排队中的后续任务 `Re-check waiver <item> on <task>`，绝不重复创建。不带 `--until` 的普通豁免与以前一样永久有效，不记录任何新字段。`harness task show`、会话简报、交接和 `harness board` 显示尝试过的路径与 why-human（为空时输出不变）；`harness task show`、`harness dod list`、会话简报、交接和关闭记录（`harness record` 按 `--because` 等级统计豁免项）将有期限的豁免显示为 `waived until <when> (because <class>; compensate: <control>)`，到期后显示 `waiver expired <when>`（普通豁免输出不变）。会话简报会打印阶梯和这条规则。（→ [授权](authorization.zh-CN.md#优先级冲突当门禁挡住更高级任务时)）
+**当较低级门禁挡住较高级任务时**，阶梯就是默认裁决：较高级可以越过较低级，但若较低级门禁本身正是为了防止较高级的伤害（例如密钥扫描门禁阻止明文凭据、资金路径场景检查），那就不算冲突——先寻找同时满足两者的路径。只有在不存在这样的路径时：按较高级处理，并记录一条例外，写明事实、门禁、尝试过的路径、补偿控制、到期时间和后续任务。高于阶梯最低级的任务调用 `harness task block` 时，必须给出 `--tried "<在自己权限内已经尝试过的路径>"`（可重复）和 `--why-human "<为什么这些路径都无法解决——只有人能提供什么>"`：缺少任一标志时命令拒绝阻塞并点名缺少的标志，停止闸门也会在两者尚未记录、或未指明已发请示（`--ask <id>`）或下文所述的精确待批事项时拒绝让 Agent 停下。例外本身就是有期限的豁免：`harness dod waive D2 --why "<why>" [--until <when>] [--compensate "<control>"] [--because <class>]` 记录到期时间（与 `--due` 相同的时长、时钟时间和 ISO 日期；过去的时间会被拒绝）、补偿控制和阶梯等级（`--because` 必须是阶梯上的等级）。带 `--until` 的豁免在时刻过去后自行重新打开：该项变成失败判定，详情写明 `waiver expired <when>` 以及补偿控制和原始原因，因此 `harness dod check` 以非零退出、`harness done` 不能关闭、停止闸门会拒绝；首次看到到期时（在 `harness dod check`、`harness done` 或停止闸门中）会创建一个排队中的后续任务 `Re-check waiver <item> on <task>`，绝不重复创建。不带 `--until` 的普通豁免与以前一样永久有效，不记录任何新字段。`harness task show`、会话简报、交接和 `harness board` 显示尝试过的路径与 why-human（为空时输出不变）；`harness task show`、`harness dod list`、会话简报、交接和关闭记录（`harness record` 按 `--because` 等级统计豁免项）将有期限的豁免显示为 `waived until <when> (because <class>; compensate: <control>)`，到期后显示 `waiver expired <when>`（普通豁免输出不变）。会话简报会打印阶梯和这条规则。（→ [授权](authorization.zh-CN.md#优先级冲突当门禁挡住更高级任务时)）
 
 **层级（Layer）**（`--layer`、`harness task edit --layer`）是能够负责修复的最低责任层：`task`（P5）、`module`（P6）、`system`（P7）、`cross_org`（P8）、`platform`（P9）、`company`（P10）。也接受 P 编码并存储为名称；为空表示未声明。Agent 可以调高已写明的层级；调低要写明人的消息（`--from M-n`）。它会显示在 `harness task show`、会话简报和交接中；`harness task escalate --layer <above> --why "<the root cause>"` 记录根因位于任务层级之上，`escalation` 完成标准在任务提升到该层级或请示送达该层 owner 之前拒绝在更低层修复（→ [组织分层](org-layers.zh-CN.md#层级阶梯组织席位)）。
 
-**状态**：`queued` → `active` ⇄ `paused` → `done`，另有 `blocked`（只有人能解除，且会明确说出需要什么以及由哪条已发请示承载：`harness task block --ask <id>`；高于阶梯最低级时还必须说明已经尝试过什么以及为什么只有人能推进：`--tried … --why-human …`）、`stalled`（Agent 停止取得进展；已通知人）和 `cancelled`。每个检出只有一个手头任务；当该检出已有手头任务时新建的任务在队列中等待。
+**状态**：`queued` → `active` ⇄ `paused` → `done`，另有 `blocked`（只有人能解除，且会明确说出需要什么以及由哪条已发请示或审批申请承载；高于阶梯最低级时还必须说明已经尝试过什么以及为什么只有人能推进：`--tried … --why-human …`）、`stalled`（Agent 停止取得进展；已通知人）和 `cancelled`。每个检出只有一个手头任务；当该检出已有手头任务时新建的任务在队列中等待。
 
-**任务需要别人做的事。** 请示是任务记录旁的一条记录（`asks.json`）：做什么、找谁、为了什么、为什么这里做不了、何时要；先为草稿，发出后为已发，再到已答复或已撤回。`harness ask add` 写下它，`harness ask send <id>` 发一条，`harness ask send` 不写编号则发出该任务的全部草稿；`harness ask answer` 和 `harness ask withdraw` 把它移出看板。阻塞要指明承载它的请示（`harness task block --ask <id>`）：那条请示必须已发出，停止闸门也会拦下没指明已发请示的阻塞——发一条不相干的请示不能换来放行。请示过了 `by` 期限要有一个动作：跟进（`harness ask followup <id> --note "…"`，可带新期限 `--by`）、约新期限（`harness ask reschedule <id> --by <when>`）、答复或撤回。下一次检查（停止闸门或简报）写明那个期限和这些动作一次；该期限记在请示上（`reminded_by`、`reminded_at`），不会再提醒。新期限到期前不出声；已答复或已撤回的请示永不提醒。没有请示也没有阻塞的任务不受影响。
+**任务需要别人做的事。** 请示是任务记录旁的一条记录（`asks.json`）：做什么、找谁、为了什么、为什么这里做不了、何时要；先为草稿，发出后为已发，再到已答复或已撤回。`harness ask add` 写下它，`harness ask send <id>` 发一条，`harness ask send` 不写编号则发出该任务的全部草稿；`harness ask answer` 和 `harness ask withdraw` 把它移出看板。需要单独答复时，阻塞要指明承载它的请示（`harness task block --ask <id>`）：那条请示必须已发出，停止闸门也会拦下没指明已发请示的阻塞——发一条不相干的请示不能换来放行。请示过了 `by` 期限要有一个动作：跟进（`harness ask followup <id> --note "…"`，可带新期限 `--by`）、约新期限（`harness ask reschedule <id> --by <when>`）、答复或撤回。下一次检查（停止闸门或简报）写明那个期限和这些动作一次；该期限记在请示上（`reminded_by`、`reminded_at`），不会再提醒。新期限到期前不出声；已答复或已撤回的请示永不提醒。没有请示也没有阻塞的任务不受影响。
+
+**如果只等一项已经发出的审批**，按 `harness dod check` 显示的阻塞命令操作。命令省略 `--ask` 时，保留完整的 `--need` 参数，红线操作还要保留目标。CLI 在阻塞和停止时分别核对任务、工作树、待批状态和渠道接收的具体内容。普通阻塞无需再发通知。另有建议、紧急工作或事故仍会通知，额外需求仍要单独请示。渠道接收不能证明人已读或同意，操作仍须获得授权。收到答复后先核对申请状态，再恢复任务。没有记录通知内容指纹的旧回执不能用作等待凭据。
 
 **每个检出一个手头任务。** 同一仓库的兄弟 git 工作树是不同检出：各自有自己的焦点（工程师主目录里的 `tasks/focus-<checkout>`，是检出 git 目录的短摘要）。在一个工作树聚焦的任务在另一个工作树里不是手头任务，所以停止闸门、简报、时钟以及一个工作树里的 `harness done` / `dod check` / `checkpoint` 永远不会解析到兄弟工作树里拿起的任务（把任务换过去的那个会话仍受它约束，见下）；`in_hand` 回退和停止闸门的队列只提供植根于它们所运行检出的任务。会话、证据、记忆和任务仍属于工程师，跨检出共享；任务记录指明它的工作区根（`Task::root`）。仍然只有旧版单一 `tasks/focus` 的主目录可以继续工作：那条记录只对它所属任务的检出生效，无法归属时只对主检出生效，且永不被链接工作树信任。
 
@@ -391,6 +393,10 @@ harness inbox triage M-7 --kind change --task T-20260301-add-retry --note "also 
 | `other` | 都不是 | — |
 
 仅仅是一条批准（`approve R-…`）的消息会自行归类。
+
+只有人自己写的才算消息。Agent 工具的通知、子 Agent 的报告、其他会话发来的消息都不记录；它们和人的话同在一条提示词里时，只记人的话。人引用报告时写在句子里、缩进写，或放在工具标明的粘贴内容里，它都仍是这条消息的一部分；照工具送来的原样复制、又没有粘贴标记的，和送来的报告看不出区别，不会记下。收到报告也不算新的一轮：停止被拒绝的次数会一直累计，直到人再次发话（[`max_blocks_per_turn`](configuration.zh-CN.md)）。
+
+较早的版本会把这类报告记成人的消息。它们留在记录里，在 `harness inbox list --all` 中标为 `not the human's`。它们不再卡住停止；凡是以人的话为准的命令（`--from M-7`、`harness dod attest`）都会拒绝引用，并说明原因。任务已经据此接下的要求仍然有效，直到你把它放下：`harness inbox triage M-7 --kind other --note "<原因>"`。
 
 归类是停止闸门读取的内容：没有类别的消息会卡住停止。`harness inbox triage M-7 --kind task` 没有 `--task` 会被拒绝（退出 1），而不是记成已归类却没有任务；在该规则之前写入、没有关联任务的 `task` 记录会留在 `harness inbox list` 里，像未归类的消息一样卡住停止。
 
@@ -702,7 +708,10 @@ harness gc                                  # everything expired or orphaned, pl
 
 **资源吃紧。** 磁盘用到 90%、五分钟负载达到每核 2，或内存用到 90% 时，下一次发消息或开始会话会提醒一次，并指出登记的东西占用最多的任务（见[配置](configuration.zh-CN.md#engineertoml)里的 `[resources]`）。文件缓存不算占用的内存。Linux 容器自己有内存上限（cgroup v2）、并且离上限更近时，以上限为准。
 
-`leases` 项在任务仍持有你登记的东西时让任务保持打开，所以清理是完成的一部分，而不是人情。
+`leases` 项在任务仍持有你登记的东西时让任务保持打开，所以清理是完成的一部分，而不是人情。从哪个目录登记的都算，包括别的项目；
+`harness gc --task <id>` 会把它们全部归还。登记给别的任务、或没有登记给任何任务的，一律不动；hook 在别的项目里发现的也不动，
+它随自己的会话归还，除非加上 `--all`。不带 `--task` 的 `harness gc` 归还手头项目里到期的；加了 `--all`，或手头没有项目时，
+所有项目的都归还。
 
 **没有租约覆盖的东西。** `harness gc` 还会读自己所站检出的工作树清单，点名每一个在所有租约之外的工作树——它占了多少，有没有被锁以及锁的原因（带原因的锁显示为 `locked: <reason>`，无原因的裸锁显示为 `locked, with no reason recorded`），以及目录已经不在时说明 `git worktree prune` 能清掉那条记录。只点名，到此为止：harness 没有登记过的工作树，可能是另一个会话的检出，也可能就是你正待着的那个，锁也是别人的决定。要让它被 `gc` 归还，先解锁（`git worktree unlock <path>`），再用 `harness lease add worktree <path>` 登记租约。其它没有人登记的东西——进程、容器、临时目录——它仍然看不见，并且照直这么说。
 
@@ -716,7 +725,9 @@ harness lease add path .harness/local/browser/T-1/dev --env dev --task T-1
 
 仍有活跃消费者的租约永远不会被回收：活着的进程、未到期的租约和未关闭的任务都会保住它。崩溃的拥有者（进程已死）
 立即到期，`harness gc` 会执行拥有者启动资源时登记在租约上的清理命令——对开发服务器就是终止它启动的进程组，
-因此不会留下未认领的监听。除了自己写的文件，harness 只回收登记在本工程师名下的东西。无论以什么身份运行，都不会向 1 号进程或正在运行这条命令的进程发信号。
+因此不会留下未认领的监听。清理命令在登记租约时手头项目的工作区里执行，当时没有项目的，就在当时的目录里执行，而不是在运行
+`harness gc` 的地方。那个地方已经不在时，就在一个空目录里执行，输出会写明这一点，因为换一个检出，同样的名字指的是别的东西。
+在那里执行失败的租约会留在列表里，`harness lease release <id>` 在你所在的目录执行它的命令。除了自己写的文件，harness 只回收登记在本工程师名下的东西。无论以什么身份运行，都不会向 1 号进程或正在运行这条命令的进程发信号。
 
 **不能确定的时候。** 在 macOS 上，harness 靠 `ps` 得知登记的进程是否还在运行。在沙箱里（例如 Codex 运行命令的沙箱）启动不了 `ps`；机器非常忙时，它也可能来不及回答。
 这时 `harness lease list` 和 `harness board` 会写 `cannot tell whether it runs`（不能确定它是否还在运行），租约保留；`harness gc` 照常归还其余的，也说明这一点，并以退出码 1 结束。

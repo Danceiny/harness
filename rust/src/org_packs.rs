@@ -1177,17 +1177,43 @@ pub fn for_brief(project: &Project) -> BriefPacks {
         return out;
     }
     let Some(manifest) = manifest else { return out };
+    let (selected, problems) = declared(&manifest, &cfg, rev);
+    out.lines.extend(problems);
+    for pack in &selected {
+        let summary = body_summary(&dir, pack, 120);
+        if summary.is_empty() {
+            out.lines.push(format!(
+                "Org pack {} [{}]: (empty body)",
+                pack.id,
+                pack.kind_line()
+            ));
+        } else {
+            out.lines.push(format!(
+                "Org pack {} [{}]: {}",
+                pack.id,
+                pack.kind_line(),
+                summary
+            ));
+        }
+    }
+    out
+}
+
+/// The brief can warn and continue, whereas workflow evidence requires every
+/// declared pack. Both consumers load the same parents and no other domains.
+fn declared(manifest: &Manifest, cfg: &ProjectConfig, rev: &str) -> (Vec<PackEntry>, Vec<String>) {
+    let mut problems = Vec::new();
     let mut selected: Vec<PackEntry> = Vec::new();
     let mut seen: BTreeSet<String> = BTreeSet::new();
     let mut add = |id: &str, want_kind: &str, kind_name: &str| -> bool {
         let Some(pack) = manifest.get(id) else {
-            out.lines.push(format!(
+            problems.push(format!(
                 "Org packs: declared {kind_name} {id:?} is not in manifest.toml at rev {rev}."
             ));
             return false;
         };
         if pack.kind != want_kind {
-            out.lines.push(format!(
+            problems.push(format!(
                 "Org packs: declared {kind_name} {id:?} is a `{}` in manifest.toml, not a {kind_name}.",
                 pack.kind
             ));
@@ -1217,24 +1243,90 @@ pub fn for_brief(project: &Project) -> BriefPacks {
         add(id, "domain", "domain");
     }
     drop(add);
-    for pack in &selected {
-        let summary = body_summary(&dir, pack, 120);
-        if summary.is_empty() {
-            out.lines.push(format!(
-                "Org pack {} [{}]: (empty body)",
-                pack.id,
-                pack.kind_line()
-            ));
-        } else {
-            out.lines.push(format!(
-                "Org pack {} [{}]: {}",
-                pack.id,
-                pack.kind_line(),
-                summary
-            ));
+    (selected, problems)
+}
+
+pub(crate) struct Snapshot {
+    pub meta: SyncMeta,
+    pub dir: PathBuf,
+    pub packs: Vec<PackEntry>,
+}
+
+// The sync digest covers regular files only. Never follow a link to load
+// prose that the digest did not cover, including a linked bindings directory.
+fn check_tree(dir: &Path) -> Result<()> {
+    for entry in fs::read_dir(dir)? {
+        let entry = entry?;
+        let kind = entry.file_type()?;
+        if entry.file_name() == ".git" || !(kind.is_dir() || kind.is_file()) {
+            bail!(
+                "unexpected entry in pinned org packs: {}",
+                entry.path().display()
+            )
+        }
+        if kind.is_dir() {
+            check_tree(&entry.path())?;
         }
     }
-    out
+    Ok(())
+}
+
+/// A workflow cannot silently plan without declared inputs. Resolve the
+/// project's own pin offline and bind even a tag to the exact synced commit.
+pub(crate) fn workflow_snapshot(project: &Project) -> Result<Option<Snapshot>> {
+    let cfg = project.config()?;
+    if !pin_complete(&cfg.packs) {
+        let problem = pin_problem(&cfg.packs);
+        if !problem.is_empty() {
+            bail!("{problem}")
+        }
+        return Ok(None);
+    }
+    let id = project.id();
+    let rev = cfg.packs.rev.trim();
+    let dir = cache_dir(&id, rev);
+    let receipt = meta_path(&id, rev);
+    let home = paths::home();
+    for path in dir.ancestors().take_while(|p| *p != home) {
+        if !fs::symlink_metadata(path).is_ok_and(|m| m.is_dir()) {
+            bail!(
+                "org packs at {rev} need a local directory without links; run `harness packs sync`"
+            )
+        }
+    }
+    if !fs::symlink_metadata(&receipt).is_ok_and(|m| m.is_file()) {
+        bail!("missing org pack receipt for {rev}; run `harness packs sync`")
+    }
+    check_tree(&dir)?;
+    let status = pin_status(project).ok_or_else(|| HarnessError::new("missing org pack pin"))?;
+    let Some(meta) = status.meta else {
+        bail!("missing or invalid org pack cache for {rev}; run `harness packs sync`")
+    };
+    let full_commit =
+        |s: &str| matches!(s.len(), 40 | 64) && s.bytes().all(|b| b.is_ascii_hexdigit());
+    if meta.project != id
+        || meta.rev != rev
+        || meta.remote != cfg.packs.remote.trim()
+        || !full_commit(&meta.commit)
+        || (full_commit(rev) && !meta.commit.eq_ignore_ascii_case(rev))
+        || meta.digest != tree_digest(&dir)
+    {
+        bail!("org pack pin or digest changed for {rev}; refresh the synced copy")
+    }
+    if let Some(problem) = status.check.errors.first() {
+        bail!("invalid org packs at {rev}: {problem}")
+    }
+    let manifest = status
+        .manifest
+        .ok_or_else(|| HarnessError::new("missing org pack manifest"))?;
+    if meta.org_id != manifest.org_id {
+        bail!("org pack organization changed at {rev}")
+    }
+    let (packs, problems) = declared(&manifest, cfg, rev);
+    if !problems.is_empty() {
+        bail!("{}", problems.join(" "))
+    }
+    Ok(Some(Snapshot { meta, dir, packs }))
 }
 
 /// Declared ids that the manifest does not hold with the right kind: `(list, message)`.

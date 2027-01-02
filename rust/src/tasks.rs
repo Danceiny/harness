@@ -5352,54 +5352,163 @@ pub fn baselines(root: &Path) -> Vec<Baseline> {
         .collect()
 }
 
+// The core-path, handoff and test checks all ask for today's roots independently.
+// Only the read-only task page shares this observation. Another page, a different
+// root, a verification or a signature must make its own discovery.
+struct ReviewRoots {
+    root: PathBuf,
+    paths: Vec<String>,
+}
+
+thread_local! {
+    static REVIEW_ROOTS: std::cell::RefCell<Option<std::rc::Rc<ReviewRoots>>> = const { std::cell::RefCell::new(None) };
+    #[cfg(test)]
+    static DISCOVERIES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+pub(crate) fn reviewing(repo: &Path) -> bool {
+    REVIEW_ROOTS.with_borrow(|roots| {
+        roots.as_ref().is_some_and(|set| {
+            repo.strip_prefix(&set.root)
+                .is_ok_and(|rel| set.paths.iter().any(|p| rel == Path::new(p)))
+        })
+    })
+}
+
+pub(crate) fn review_roots(root: &Path) -> Result<impl Drop> {
+    // Rc binds the guard to the thread that installed it. Restore even on early return.
+    struct Restore(Option<std::rc::Rc<ReviewRoots>>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            REVIEW_ROOTS.set(self.0.take());
+        }
+    }
+
+    let scan = RepoScan::read(root);
+    if let Some(reason) = scan.incomplete {
+        bail!("cannot review an incomplete list of repositories: {reason}");
+    }
+    let roots = ReviewRoots {
+        root: root.to_path_buf(),
+        paths: scan.paths,
+    };
+    Ok(Restore(REVIEW_ROOTS.replace(Some(std::rc::Rc::new(roots)))))
+}
+
 /// The repositories [`baselines`] records, by their path below the root ("" is the root itself). Enough where nothing
 /// more is asked of them: a baseline starts git three times.
 pub(crate) fn repo_paths(root: &Path) -> Vec<String> {
-    let mut out = Vec::new();
-    if is_repo_root(root) {
-        out.push(String::new());
-    }
-    let mut visits = 0usize;
-    walk_repos(root, root, 0, &mut out, &mut visits);
-    out
+    REVIEW_ROOTS
+        .with_borrow(|current| {
+            current
+                .as_ref()
+                .filter(|set| set.root == root)
+                .map(|set| set.paths.clone())
+        })
+        .unwrap_or_else(|| RepoScan::read(root).paths)
 }
 
-fn walk_repos(root: &Path, dir: &Path, depth: usize, out: &mut Vec<String>, visits: &mut usize) {
-    if depth >= WALK_DEPTH || out.len() >= WALK_LIMIT || *visits >= WALK_VISITS {
-        return;
+#[derive(Default)]
+struct RepoScan {
+    paths: Vec<String>,
+    visits: usize,
+    incomplete: Option<String>,
+}
+
+impl RepoScan {
+    fn read(root: &Path) -> Self {
+        let _timer = crate::review_timing::stage("discovery");
+        #[cfg(test)]
+        DISCOVERIES.set(DISCOVERIES.get() + 1);
+        let mut scan = Self::default();
+        scan.walk(root, root, 0);
+        crate::review_timing::count("directories", scan.visits);
+        scan
     }
-    *visits += 1;
-    let Ok(entries) = fs::read_dir(dir) else {
-        return;
-    };
-    let mut children: Vec<PathBuf> = entries.flatten().map(|entry| entry.path()).collect();
-    children.sort();
-    for child in children {
-        if out.len() >= WALK_LIMIT {
+
+    /// Keep a partial listing for older callers. The read-only review refuses it.
+    fn observed<T>(&mut self, result: std::io::Result<T>) -> Option<T> {
+        match result {
+            Ok(value) => Some(value),
+            Err(error) => {
+                self.incomplete.get_or_insert_with(|| error.to_string());
+                None
+            }
+        }
+    }
+
+    fn check(&mut self, root: &Path, dir: &Path) {
+        match checked_repo_root(dir) {
+            Ok(true) => {
+                let relative = dir.strip_prefix(root).unwrap();
+                if relative.to_str().is_none() {
+                    self.incomplete
+                        .get_or_insert_with(|| "a repository path is not UTF-8".into());
+                }
+                self.paths.push(relative.to_string_lossy().into_owned());
+            }
+            Ok(false) => {}
+            Err(error) => {
+                self.incomplete.get_or_insert(error.message);
+            }
+        }
+    }
+
+    fn walk(&mut self, root: &Path, dir: &Path, depth: usize) {
+        // At the depth boundary only the marker is checked. Directories we list
+        // already tell us whether to look for .git, avoiding a miss per directory.
+        if depth >= WALK_DEPTH || self.visits >= WALK_VISITS {
+            if depth < WALK_DEPTH {
+                self.incomplete.get_or_insert_with(|| {
+                    format!("reached the limit of {WALK_VISITS} directories")
+                });
+            }
+            self.check(root, dir);
             return;
         }
-        // A symlinked directory is not a place to look for repositories.
-        let Ok(meta) = fs::symlink_metadata(&child) else {
-            continue;
+        self.visits += 1;
+        let Some(entries) = self.observed(fs::read_dir(dir)) else {
+            self.check(root, dir);
+            return;
         };
-        if !meta.is_dir() {
-            continue;
+        let mut children = Vec::new();
+        let mut marker = false;
+        for entry in entries {
+            let Some(entry) = self.observed(entry) else {
+                marker = true;
+                continue;
+            };
+            let name = entry.file_name();
+            let name = name.to_string_lossy();
+            if name.starts_with('.') {
+                marker |= name.eq_ignore_ascii_case(".git");
+                continue;
+            }
+            if WALK_SKIP.contains(&name.as_ref()) {
+                continue;
+            }
+            // Use the directory's type hint, never follow a symlink, and sort
+            // only directories that we will visit.
+            let kind = entry
+                .file_type()
+                .or_else(|_| fs::symlink_metadata(entry.path()).map(|m| m.file_type()));
+            if self.observed(kind).is_some_and(|kind| kind.is_dir()) {
+                children.push(entry.path());
+            }
         }
-        let name = child
-            .file_name()
-            .map(|name| name.to_string_lossy().into_owned())
-            .unwrap_or_default();
-        if WALK_SKIP.contains(&name.as_str()) || name.starts_with('.') {
-            continue;
+        if marker {
+            self.check(root, dir);
         }
-        if is_repo_root(&child) {
-            let relative = child
-                .strip_prefix(root)
-                .map(|path| path.to_string_lossy().into_owned())
-                .unwrap_or_default();
-            out.push(relative);
+        children.sort();
+        for child in children {
+            if self.paths.len() >= WALK_LIMIT {
+                self.incomplete.get_or_insert_with(|| {
+                    format!("reached the limit of {WALK_LIMIT} repositories")
+                });
+                break;
+            }
+            self.walk(root, &child, depth + 1);
         }
-        walk_repos(root, &child, depth + 1, out, visits);
     }
 }
 
@@ -5408,13 +5517,16 @@ fn walk_repos(root: &Path, dir: &Path, depth: usize, out: &mut Vec<String>, visi
 /// Only a directory that holds `.git` — a repository's own directory, a worktree's or a submodule's
 /// file — can be one, and asking git about every directory of a large tree is what made this slow.
 pub(crate) fn is_repo_root(path: &Path) -> bool {
-    if !path.join(".git").exists() {
-        return false;
+    checked_repo_root(path).unwrap_or(false)
+}
+
+fn checked_repo_root(path: &Path) -> Result<bool> {
+    if !path.join(".git").try_exists()? {
+        return Ok(false);
     }
-    match util::git_toplevel(path) {
-        Some(top) => util::realpath(&top) == util::realpath(path),
-        None => false,
-    }
+    Ok(crate::gitdir::of(path)?
+        .and_then(|repo| repo.top)
+        .is_some_and(|top| util::realpath(&top) == util::realpath(path)))
 }
 
 // Only a newly created task can attest to the bytes present at its start.
@@ -5830,7 +5942,7 @@ impl<'a> Evaluation<'a> {
                 .config()
                 .map(|config| config.state.dir.clone())
                 .unwrap_or_default();
-            let content_id = util::git_content_id(&path, &exclude);
+            let content_id = crate::task_snapshot::content_id(&path, &exclude);
             let appeared_here = appeared.contains(&record.path);
             let scope = crate::task_scope::Scope::inspect(
                 &path,
@@ -8068,6 +8180,9 @@ fn unheard(project: &Project, task: &Task, session: &str) -> Vec<inbox::Message>
 
 /// The files of `repo` nobody committed, harness's own aside. None when git could not look.
 pub(crate) fn uncommitted(repo: &Path) -> Option<Vec<String>> {
+    if crate::task_snapshot::clean_review_head(repo).is_some() {
+        return Some(Vec::new());
+    }
     let entries = util::git_status(repo)?;
     let state_dir = format!(
         "{}/",
@@ -8206,13 +8321,19 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
 /// changes the verdict actually considered, without making a second snapshot.
 #[derive(Default)]
 pub(crate) struct ReviewFacts {
+    /// Paths that exist now, in discovery order. Detached baselines do not belong here.
+    pub repositories: Vec<String>,
+    pub tests_changed: bool,
     pub changed: Option<Vec<String>>,
     pub scopes: BTreeMap<String, crate::task_scope::Scope>,
     pub loosened: Vec<String>,
 }
 
 pub(crate) fn evaluate_review(root: &Path, task: &Task) -> Result<(Vec<ItemResult>, ReviewFacts)> {
-    let mut facts = ReviewFacts::default();
+    let mut facts = ReviewFacts {
+        repositories: repo_paths(root),
+        ..ReviewFacts::default()
+    };
     let results = evaluate_inner(root, task, false, Some(&mut facts))?;
     Ok((results, facts))
 }
@@ -8429,9 +8550,12 @@ fn evaluate_inner(
     // The work must not be verified by checks it loosened itself.
     let checks_enabled = !disabled.iter().any(|id| id == crate::loosened::ITEM);
     if checks_enabled || review.is_some() {
-        let found = crate::loosened::found(root, task)?;
-        if let (Some(facts), Some(changes)) = (review.as_deref_mut(), &found) {
-            facts.loosened = changes.lines().to_vec();
+        let (found, edited) = crate::loosened::inspect(root, task)?;
+        if let Some(facts) = review.as_deref_mut() {
+            facts.tests_changed = edited;
+            if let Some(changes) = &found {
+                facts.loosened = changes.lines().to_vec();
+            }
         }
         if let Some(found) = found.filter(|_| checks_enabled) {
             let (status, detail) = match &task.checks_review {
@@ -11373,6 +11497,92 @@ mod tests {
             fs::read_to_string(root.join("notes.md")).unwrap(),
             "different"
         );
+    }
+
+    #[test]
+    fn review_discovery_is_once_per_page_and_reads_new_work_on_reopen() {
+        let (_home, root) = sandbox("review-discovery-");
+        let task = new_task(&root, "Edit", NewTask::default());
+        let open = || {
+            DISCOVERIES.set(0);
+            let page = crate::review::of_task(&task).unwrap();
+            assert_eq!(DISCOVERIES.get(), 1, "{page}");
+            assert!(REVIEW_ROOTS.with_borrow(Option::is_none));
+            page
+        };
+        fs::write(root.join("app.py"), "value = 42\n").unwrap();
+        assert!(open().contains("code changed and no test did"));
+        fs::write(root.join("test_app.py"), "def test_app():\n    assert 42\n").unwrap();
+        let page = open();
+        assert!(
+            page.contains("test_app.py") && !page.contains("code changed and no test did"),
+            "{page}"
+        );
+
+        let nested = root.join("nested");
+        testutil::repository(&nested);
+        fs::write(nested.join("new.py"), "value = 1\n").unwrap();
+        let page = open();
+        assert!(page.contains("nested/new.py"), "{page}");
+        fs::remove_file(root.join("test_app.py")).unwrap();
+        assert!(open().contains("code changed and no test did"));
+    }
+
+    #[test]
+    fn review_discovery_keeps_test_losses_and_excludes_detached_baselines() {
+        let (_home, root) = sandbox("review-detached-");
+        let test = root.join("test_app.py");
+        fs::write(&test, "def test_app():\n    assert 42\n").unwrap();
+        commit(&root);
+        let mut task = new_task(&root, "Review tests", NewTask::default());
+        // A legacy task may have recorded an uninitialized submodule directory.
+        fs::create_dir(root.join("absent")).unwrap();
+        task.baselines.push(Baseline {
+            path: "absent".into(),
+            ..Baseline::default()
+        });
+        fs::write(&test, "def test_app():\n    pass\n").unwrap();
+        let _roots = review_roots(&root).unwrap();
+        let (results, facts) = evaluate_review(&root, &task).unwrap();
+        assert_eq!(facts.repositories, [""]);
+        assert!(facts.tests_changed);
+        assert_eq!(facts.loosened.len(), 1);
+        assert!(facts.loosened[0].contains("test_app.py: 0 assertions, was 1"));
+        assert_eq!(verdicts(&results, "checks").status, "fail");
+        assert!(results.iter().any(|v| v.id == "untouched@absent"));
+    }
+
+    #[test]
+    fn review_discovery_does_not_escape_the_root_thread_or_error_path() {
+        let (home, root) = sandbox("review-scope-");
+        let other = repo(&home, "other", "");
+        testutil::repository(&other.join("child"));
+        std::os::unix::fs::symlink(&other, root.join("link")).unwrap();
+        let guard = review_roots(&root).unwrap();
+        assert_eq!(repo_paths(&root), [""]);
+        assert_eq!(repo_paths(&other), ["", "child"]);
+        assert!(
+            std::thread::spawn(|| REVIEW_ROOTS.with_borrow(Option::is_none))
+                .join()
+                .unwrap()
+        );
+        drop(guard);
+
+        // A looping marker forces a metadata error even under a privileged test runner.
+        let marker = root.join("broken/.git");
+        fs::create_dir_all(marker.parent().unwrap()).unwrap();
+        std::os::unix::fs::symlink(".git", &marker).unwrap();
+        assert!(review_roots(&root).is_err());
+        assert!(REVIEW_ROOTS.with_borrow(Option::is_none));
+        fs::remove_file(marker).unwrap();
+        assert!(review_roots(&root).is_ok());
+
+        let mut capped = RepoScan {
+            visits: WALK_VISITS,
+            ..RepoScan::default()
+        };
+        capped.walk(&root, &root, 0);
+        assert!(capped.incomplete.is_some());
     }
 
     #[test]

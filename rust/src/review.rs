@@ -37,7 +37,7 @@ fn git(root: &Path, args: &[&str]) -> Option<String> {
     .chain(args)
     .copied()
     .collect();
-    let (code, out, _) = util::git_timed(
+    let (code, out, _) = util::git_query_with_env(
         root,
         &words,
         util::GIT_TIMEOUT,
@@ -269,34 +269,96 @@ pub(crate) fn mended(commits: usize, fixes: usize) -> bool {
 
 /// Files changed or repaired again and again in the time before `base`: path, commits, commits that say they fix.
 fn worn(root: &Path, base: &str, files: &[File]) -> Vec<(String, usize, usize)> {
+    fn original(file: &File) -> &str {
+        if file.from.is_empty() {
+            &file.path
+        } else {
+            &file.from
+        }
+    }
+    // Only product paths enter the history map below. A rename can still
+    // refer to one, even when the new name is a document or a test.
+    if !files
+        .iter()
+        .any(|file| fundamentals::is_product_code(original(file)))
+    {
+        return Vec::new();
+    }
     let Some(began) =
         git(root, &["show", "-s", "--format=%ct", base]).and_then(|text| text.parse::<i64>().ok())
     else {
         return Vec::new();
     };
     let since = format!("--since=@{}", began - DAYS * 86_400);
-    let Some(log) = git(
-        root,
-        &[
+    let _timer = crate::review_timing::stage("history");
+    let Some(hot) = hot_paths(root, base, &since) else {
+        return Vec::new();
+    };
+    let mut out: Vec<(String, usize, usize)> = files
+        .iter()
+        .filter_map(|file| {
+            let (commits, fixes) = *hot.get(&util::digest(original(file), 64))?;
+            Some((file.path.clone(), commits, fixes))
+        })
+        .collect();
+    out.sort_by_key(|(_, commits, fixes)| std::cmp::Reverse((*fixes, *commits)));
+    out
+}
+
+type Hot = BTreeMap<String, (usize, usize)>;
+
+// Only the advisory history of repeatedly changed files is kept between pages.
+// Re-read the exact ordered commits, trees, parents and subjects: a shallow
+// checkout can gain history without changing HEAD. Never cache the current diff,
+// task data or a verdict. Bound disk use to sixteen slots, even across clones.
+fn hot_paths(root: &Path, base: &str, since: &str) -> Option<Hot> {
+    let run = |paths| {
+        let mut args = vec![
             "log",
             "-z",
             "--no-merges",
             "--no-renames",
             HISTORY,
-            &since,
-            "--format=%x01%s",
-            "--name-only",
-            base,
-            "--",
-        ],
-    ) else {
-        return Vec::new();
+            since,
+            "--format=%x01%H %T %P%x02%s",
+        ];
+        if paths {
+            args.push("--name-only");
+        }
+        args.extend([base, "--"]);
+        git(root, &args)
     };
-    let mut seen: BTreeMap<&str, (usize, usize)> = BTreeMap::new();
+    let slot = util::digest(&root.to_string_lossy(), 1);
+    let path = crate::machine::machine_home().join(format!("review-history/{slot}.json"));
+    let previous = std::fs::metadata(&path)
+        .ok()
+        .filter(|m| m.is_file() && m.len() <= 512 * 1024)
+        .and_then(|_| util::read_json(&path).ok().flatten());
+    let key = |log: &str| {
+        let headers = log
+            .split('\0')
+            .filter(|word| word.starts_with('\x01'))
+            .collect::<Vec<_>>();
+        util::digest(
+            &format!("v1:{}\0{}", env!("CARGO_PKG_VERSION"), headers.join("\0")),
+            64,
+        )
+    };
+    if let Some(previous) = previous {
+        if let Some(index) = run(false) {
+            let id = key(&index);
+            if let Some(hit) = history_hit(&previous, &id) {
+                crate::review_timing::count("history_hits", 1);
+                return Some(hit);
+            }
+        }
+    }
+    let log = run(true)?;
+    let mut seen = BTreeMap::<&str, (usize, usize)>::new();
     let mut fix = false;
     for word in log.split('\0').map(|word| word.trim_start_matches('\n')) {
-        if let Some(subject) = word.strip_prefix('\u{1}') {
-            fix = fundamentals::says_fix(subject);
+        if let Some(header) = word.strip_prefix('\x01') {
+            fix = fundamentals::says_fix(header.split_once('\x02')?.1);
         } else if fundamentals::is_product_code(word) {
             let one = seen.entry(word).or_default();
             one.0 += 1;
@@ -306,37 +368,54 @@ fn worn(root: &Path, base: &str, files: &[File]) -> Vec<(String, usize, usize)> 
     let mut every: Vec<usize> = seen.values().map(|(commits, _)| *commits).collect();
     every.sort_unstable();
     let usual = every.get(every.len() / 2).copied().unwrap_or(0);
-    let mut out: Vec<(String, usize, usize)> = files
-        .iter()
-        .filter_map(|file| {
-            let (commits, fixes) = *seen.get(if file.from.is_empty() {
-                file.path.as_str()
-            } else {
-                file.from.as_str()
-            })?;
+    let hot: Hot = seen
+        .into_iter()
+        .filter_map(|(file, (commits, fixes))| {
             (mended(commits, fixes) || (commits >= 10 && commits >= 3 * usual))
-                .then(|| (file.path.clone(), commits, fixes))
+                .then(|| (util::digest(file, 64), (commits, fixes)))
         })
         .collect();
-    out.sort_by_key(|(_, commits, fixes)| std::cmp::Reverse((*fixes, *commits)));
-    out
+    if hot.len() <= 4096 {
+        let row = history_record(&key(&log), &hot);
+        let _ = util::atomic_replace(&path, &row.to_string(), 0o600);
+    }
+    Some(hot)
 }
 
-/// The subjects of the commits, newest first, and how many merges are among them.
-fn subjects(root: &Path, base: &str, tip: &str) -> Option<(Vec<String>, usize)> {
-    let range = format!("{base}..{tip}");
+fn history_record(key: &str, hot: &Hot) -> serde_json::Value {
+    let sum = util::digest(&serde_json::json!([key, hot]).to_string(), 64);
+    serde_json::json!({"key": key, "hot":hot, "sum":sum})
+}
+
+fn history_hit(record: &serde_json::Value, key: &str) -> Option<Hot> {
+    if record["key"] != key {
+        return None;
+    }
+    let hot: Hot = serde_json::from_value(record["hot"].clone()).ok()?;
+    (*record == history_record(key, &hot)).then_some(hot)
+}
+
+/// The subjects of the commits, newest first.
+fn subjects(root: &Path, range: &str) -> Option<Vec<String>> {
     let log = git(
         root,
-        &["log", "-z", "--no-merges", "--format=%s", &range, "--"],
+        &["log", "-z", "--no-merges", "--format=%s", range, "--"],
     )?;
-    let merges = git(root, &["rev-list", "--count", "--merges", &range, "--"])?
-        .parse()
-        .unwrap_or(0);
     let said = log
         .split('\0')
         .map(|subject| subject.trim_start_matches('\n'))
         .filter(|subject| !subject.is_empty());
-    Some((said.map(|subject| plain(subject, 120)).collect(), merges))
+    Some(said.map(|subject| plain(subject, 120)).collect())
+}
+
+/// Only the range page displays a merge count.
+fn range_summary(root: &Path, base: &str, tip: &str) -> Option<(Vec<String>, usize)> {
+    let range = format!("{base}..{tip}");
+    let said = subjects(root, &range)?;
+    let merges = git(root, &["rev-list", "--count", "--merges", &range, "--"])?
+        .parse()
+        .unwrap_or(0);
+    Some((said, merges))
 }
 
 // --- the page ----------------------------------------------------------------------------------------------
@@ -750,7 +829,7 @@ pub fn of_range(cwd: &Path, asked: &str) -> Result<String> {
     let counted: Vec<String> = texts.keys().cloned().collect();
     page.loosened = loosened::between(&root, &counted, &held(0), &held(1), &gate)?;
     page.worn = worn(&root, &base, &page.files);
-    let (said, merges) = subjects(&root, &base, &tip.commit).unwrap_or_default();
+    let (said, merges) = range_summary(&root, &base, &tip.commit).unwrap_or_default();
     let commits = count(said.len(), "commit");
     page.said = said;
 
@@ -899,20 +978,25 @@ pub fn of_task(task: &Task) -> Result<String> {
     }
     let project = Project::lenient(&root);
     let config = project.config()?;
+    let _reading = util::Reading::begin();
+    let _roots = tasks::review_roots(&root)?;
     if let Some(reason) = own_change::empty_review(task) {
         return Ok(reason);
     }
-    let _reading = util::Reading::begin();
-    let (results, facts) = tasks::evaluate_review(&root, task)?;
+    let (results, facts) = {
+        let _timer = crate::review_timing::stage("evaluation");
+        tasks::evaluate_review(&root, task)?
+    };
+    let diff_timer = crate::review_timing::stage("diff_history");
     let changed = facts.changed;
-    let tests_changed = loosened::tests_changed(&root, task);
+    let tests_changed = facts.tests_changed;
     let mut root_pieces = Vec::new();
     let (mut found, mut hot, mut said, mut unseen) =
         (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     if changed.is_none() {
         unseen.push("which files changed: git could not tell where the change began".to_string());
     }
-    for within in tasks::repo_paths(&root) {
+    for within in facts.repositories {
         let repo = root.join(&within);
         let mut held = Vec::new();
         let pieces: Vec<Piece> =
@@ -925,13 +1009,22 @@ pub fn of_task(task: &Task) -> Result<String> {
         }
         for piece in &pieces {
             let Piece { from, to, .. } = piece;
-            let Some(more) = files(&repo, from, to.as_deref(), &piece.paths()) else {
+            let clean = to
+                .is_none()
+                .then(|| crate::task_snapshot::clean_review_head(&repo))
+                .flatten();
+            let Some(more) = files(
+                &repo,
+                from,
+                to.as_deref().or(clean.as_deref()),
+                &piece.paths(),
+            ) else {
+                unseen.push("Git could not read the full diff".into());
                 continue;
             };
             join(&mut held, more);
-            let commits = subjects(&repo, from, to.as_deref().unwrap_or("HEAD"))
-                .unwrap_or_default()
-                .0;
+            let range = format!("{from}..{}", to.as_deref().unwrap_or("HEAD"));
+            let commits = subjects(&repo, &range).unwrap_or_default();
             said.extend(
                 commits
                     .into_iter()
@@ -953,6 +1046,8 @@ pub fn of_task(task: &Task) -> Result<String> {
         }
         found.extend(held);
     }
+    drop(diff_timer);
+    let _timer = crate::review_timing::stage("render");
     // What the review is signed for: files git does not hold yet are among them.
     let known: BTreeSet<String> = touched(&found).into_iter().collect();
     let new = changed
@@ -965,6 +1060,9 @@ pub fn of_task(task: &Task) -> Result<String> {
         ..File::default()
     }));
     if found.is_empty() {
+        if !unseen.is_empty() {
+            bail!("incomplete review: {}", unseen.join(", "));
+        }
         return Ok(format!(
             "{} has changed no file yet: there is nothing to review.",
             task.id
@@ -1043,6 +1141,17 @@ pub fn of_task(task: &Task) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn changed_or_damaged_history_never_supplies_a_hint() {
+        let hot = Hot::from([(util::digest("src/private.rs", 64), (6, 4))]);
+        let mut record = history_record("first", &hot);
+        assert!(!record.to_string().contains("private"));
+        assert_eq!(history_hit(&record, "first"), Some(hot));
+        assert!(history_hit(&record, "new history").is_none());
+        record["hot"] = serde_json::json!({});
+        assert!(history_hit(&record, "first").is_none());
+    }
 
     #[test]
     fn a_name_somebody_chose_stays_on_its_line_and_acts_on_nothing() {

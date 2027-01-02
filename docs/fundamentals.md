@@ -580,6 +580,18 @@ harness review -t T-20260301-refund           # a task here: its record, and how
 harness playbook review                       # how to read it, and how to write a finding
 ```
 
+A task review checks current Git and LayerFS changes automatically. It discovers nested repositories once per page.
+A new review reads the workspace again. A dirty index, an untracked file or an uncertain baseline requires the full
+snapshot. Complete LayerFS change lists save a query. Truncated lists are paged, and unreadable inputs cannot
+validate an earlier check. Verification and signing still make their own observations.
+
+The local `review-history` directory holds bounded counts keyed by file digests for the frequent-change hints.
+Only a matching commit history can reuse them. A review taking at least one second also replaces
+`review-last-slow.json` in the machine home. For individual measurements, `HARNESS_REVIEW_TIMING=1` prints
+the same counters on standard error. Times are inclusive microseconds. Git includes child launch and wait,
+so these numbers overlap. The record contains no command arguments or filenames. Existing consent settings
+apply to the aggregate command latency buckets. The breakdown stays local.
+
 One page with the facts a reader starts from. harness reads them from git and the record. It runs nothing of the change
 and checks nothing out. This works in a repository that never saw `harness init`.
 

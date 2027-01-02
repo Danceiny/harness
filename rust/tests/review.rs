@@ -430,3 +430,63 @@ fn normal_branch_review_includes_receipts_without_arguments_or_manual_tracking()
     assert_eq!(counts["local"]["delivery/reviews"], 1, "{counters}");
     assert!(!counters.contains(id) && !counters.contains("private-argument"));
 }
+
+#[test]
+fn ordinary_task_review_reuses_only_history_and_reopens_on_a_new_file() {
+    let world = World::new("review-incremental");
+    for n in 1..=4 {
+        world.write("src/price.py", format!("price = {n}\n"));
+        world.commit("fix: price");
+    }
+    world.run("", &["setup", "--name", "ada"]);
+    world.run(
+        "worker",
+        &["init", "--verify", "true", "--id", "incremental"],
+    );
+    world.commit("Adopt harness");
+    let said = world.run("worker", &["task", "new", "Calculate price"]);
+    let task = said
+        .split(|c: char| !c.is_ascii_alphanumeric() && c != '-')
+        .find(|word| word.starts_with("T-"))
+        .unwrap();
+    world.git(&["checkout", "-q", "-b", "change-price"]);
+    world.write("src/price.py", "price = 5\n");
+    world.commit("Adjust price");
+    let args = ["review", "-t", task];
+    let first = world.run("reviewer", &args);
+    assert!(
+        first.contains("src/price.py") && !first.contains("review-timing"),
+        "{first}"
+    );
+    let query = || {
+        let out = world
+            .command(env!("CARGO_BIN_EXE_harness"), &args)
+            .env("HARNESS_SESSION", "reviewer")
+            .env("CLAUDECODE", "1")
+            .env("HARNESS_REVIEW_TIMING", "1")
+            .output()
+            .unwrap();
+        let errors = String::from_utf8(out.stderr).unwrap();
+        assert!(out.status.success(), "{errors}");
+        let data = errors
+            .lines()
+            .find_map(|l| l.strip_prefix("review-timing "))
+            .unwrap();
+        assert!(!data.contains("price") && !data.contains(task) && !data.contains('/'));
+        let metrics: serde_json::Value = serde_json::from_str(data).unwrap();
+        assert_eq!(metrics["discovery"]["calls"], 1);
+        assert_eq!(metrics["history_hits"]["calls"], 1, "{data}");
+        (String::from_utf8(out.stdout).unwrap(), metrics)
+    };
+    let (second, clean) = query();
+    assert_eq!(first, second);
+    assert_eq!(clean["committed_tree"]["calls"], 1);
+    world.write(
+        "test_special_price.py",
+        "def test_price():\n    assert price == 5\n",
+    );
+    let (third, dirty) = query();
+    assert!(third.contains("test_special_price.py"), "{third}");
+    assert_eq!(dirty["index_fallback"]["calls"], 1);
+    assert_eq!(world.git(&["diff", "--name-only", "--cached"]), "");
+}

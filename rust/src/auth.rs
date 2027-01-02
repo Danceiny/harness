@@ -3043,6 +3043,26 @@ pub fn declare_incident(
     .map(|(request, _)| request)
 }
 
+/// The standing grant that covers a merge however it is commanded: the human said always to
+/// this repository, pull request, head and method. Only a grant made for a merge carries one.
+fn find_operation_grant(state: &Value, operation: &MergeOperation, key: &str) -> Option<Value> {
+    if std::env::var_os("HARNESS_TEAM_ASSIST").is_some() {
+        return None;
+    }
+    let name = operation.name();
+    state
+        .get("grants")
+        .and_then(Value::as_array)?
+        .iter()
+        .find(|grant| {
+            grant["operation"] == name
+                && grant.get("project").and_then(Value::as_str) == Some(key)
+                && !for_incident(grant)
+                && grant.get("source").and_then(Value::as_str) != Some("manual")
+        })
+        .cloned()
+}
+
 /// The standing grant that covers a question. A red line has none, whatever the record holds.
 fn find_grant(
     state: &Value,
@@ -4134,6 +4154,121 @@ fn literal_merge(command: &str, pinned: bool) -> bool {
     method && head == pinned && (pinned || repo)
 }
 
+/// What a pull request merge does, as far as its command says: the repository, the pull
+/// request, the head it pins — none when it leaves that to the moment — and the method, none
+/// when it leaves that to the repository. Two
+/// filings that read the same do the same thing, however their words, their checkout or their
+/// path (the tool gate or a declaration) differ.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct MergeOperation {
+    repository: String,
+    number: u64,
+    head: Option<String>,
+    method: Option<&'static str>,
+}
+
+impl MergeOperation {
+    /// The name a standing grant remembers it by.
+    pub(crate) fn name(&self) -> String {
+        format!(
+            "pull-request-merge:{}#{}@{}:{}",
+            self.repository,
+            self.number,
+            self.head.as_deref().unwrap_or("any"),
+            self.method.unwrap_or("default")
+        )
+    }
+}
+
+/// The repository a scope names for a pull request merge, when it names one.
+fn merge_scope_repository(scope: &str) -> &str {
+    scope
+        .strip_prefix("pull-request-merge:")
+        .and_then(|rest| rest.split('#').next())
+        .unwrap_or("")
+}
+
+/// The one `gh pr merge` a command holds, however it is wrapped. The repository is the one
+/// the command names, else `named`. A flag the reader does not know, a second repository,
+/// head or method, a number that is not a literal, a repository nobody names, or two merges
+/// in one command: none of them is one operation, and each is asked for itself. A merge that
+/// names no method joins only one that names none: which method the repository then uses is
+/// not ours to assume.
+pub(crate) fn merge_operation(command: &str, named: &str) -> Option<MergeOperation> {
+    let mut found: Vec<MergeOperation> = Vec::new();
+    for segment in read(command, "") {
+        if segment.name() != "gh" {
+            continue;
+        }
+        let args = segment.args();
+        if args.len() < 3 || args[0] != "pr" || args[1] != "merge" {
+            continue;
+        }
+        let part = |s: &str| {
+            !s.is_empty()
+                && s.bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"_.-".contains(&b))
+        };
+        let mut words = args[2..].iter().map(String::as_str);
+        let number = words.next()?.parse::<u64>().ok().filter(|n| *n > 0)?;
+        let (mut repository, mut method, mut head) = (None, None, None);
+        while let Some(flag) = words.next() {
+            match flag {
+                "-R" | "--repo" if repository.is_none() => {
+                    let Some((owner, name)) = words.next().and_then(|s| s.split_once('/')) else {
+                        return None;
+                    };
+                    if !part(owner) || !part(name) {
+                        return None;
+                    }
+                    repository = Some(format!("{owner}/{name}").to_ascii_lowercase());
+                }
+                "--merge" if method.is_none() => method = Some("merge"),
+                "--squash" if method.is_none() => method = Some("squash"),
+                "--rebase" if method.is_none() => method = Some("rebase"),
+                "--match-head-commit" if head.is_none() => {
+                    let pinned = words.next()?;
+                    if pinned.len() != 40 || !pinned.bytes().all(|b| b.is_ascii_hexdigit()) {
+                        return None;
+                    }
+                    head = Some(pinned.to_ascii_lowercase());
+                }
+                _ => return None,
+            }
+        }
+        let repository = repository.or_else(|| {
+            let (owner, name) = named.trim().trim_end_matches('/').split_once('/')?;
+            (part(owner) && part(name)).then(|| format!("{owner}/{name}").to_ascii_lowercase())
+        })?;
+        found.push(MergeOperation {
+            repository,
+            number,
+            head,
+            method,
+        });
+    }
+    (found.len() == 1).then(|| found.swap_remove(0))
+}
+
+/// The merge a filed request asked about, when its record says the whole of it: a question the
+/// tool gate or a declaration put under `shared-change`, at the ordinary level, outside a
+/// freeze and a change on other machines, that names its repository.
+pub(crate) fn merge_operation_of(request: &Value) -> Option<MergeOperation> {
+    if request["scenario"] != SHARED_CHANGE
+        || red(request)
+        || request.get("freeze").is_some()
+        || !text_field(request, "assistance").is_empty()
+        || !text_field(request, "remote").is_empty()
+        || !matches!(text_field(request, "origin"), "tripwire" | "declared")
+    {
+        return None;
+    }
+    merge_operation(
+        text_field(request, "command"),
+        merge_scope_repository(text_field(request, "scope")),
+    )
+}
+
 /// An agent can name the precise tripwire before the tool runs. Prepare that
 /// question in the original checkout instead of filing an independent
 /// declaration. No existing declaration is converted. Only the normal tool
@@ -4663,11 +4798,41 @@ fn file_with(
     }
     let level = policy.level_of(scenario, rule, &scope);
     let freeze = crate::freeze::active(&policy.freezes, util::now(), scenario, &scope).cloned();
+    // The merge this filing asks about, when it asks about one and nothing makes the question
+    // its own: a red line, a freeze or a change on other machines is asked every time.
+    let operation = if scenario == SHARED_CHANGE
+        && matches!(kind.as_str(), "tripwire" | "declared")
+        && level != RED
+        && freeze.is_none()
+        && assistance.is_empty()
+        && remote.is_empty()
+        && !command.is_empty()
+        && origin != "native"
+    {
+        let mut named = merge_scope_repository(&scope).to_string();
+        if named.is_empty() && kind == "declared" {
+            // A declaration that names no repository reads it the way the tool gate would.
+            let cwd = std::env::current_dir()
+                .map(|dir| dir.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            let read = inspect(project, "Bash", command, "", None, &cwd, None);
+            if read.scenario == SHARED_CHANGE && read.level != RED {
+                named = merge_scope_repository(&read.scope).to_string();
+            }
+        }
+        merge_operation(command, &named)
+    } else {
+        None
+    };
     let mut grant_id: Option<String> = None;
     let mut refused = None;
     let mut spent: Option<Value> = None;
     let mut fresh: Option<Value> = None;
     let mut newly_asked = false;
+    // A declaration answered by a yes given to the same merge: the command will spend it.
+    let mut answered_unspent = false;
+    // A refusal the human gave to the same merge in another shape.
+    let mut refused_as_merge = false;
     {
         let scenario = scenario.to_string();
         let command = command.to_string();
@@ -4730,7 +4895,11 @@ fn file_with(
                 let grant = if freeze.is_some() {
                     None
                 } else {
-                    find_grant(state, level, &scenario, &scope, &key, &kind)
+                    find_grant(state, level, &scenario, &scope, &key, &kind).or_else(|| {
+                        operation
+                            .as_ref()
+                            .and_then(|operation| find_operation_grant(state, operation, &key))
+                    })
                 };
                 if let Some(grant) = grant {
                     if spend {
@@ -4738,21 +4907,43 @@ fn file_with(
                     }
                     grant_id = grant.get("id").and_then(Value::as_str).map(str::to_string);
                 } else {
-                    let idents: Vec<String> = state
+                    let mut idents: Vec<String> = state
                         .get("requests")
                         .and_then(Value::as_object)
                         .map(|requests| requests.keys().cloned().collect())
                         .unwrap_or_default();
+                    // A yes already given is spent before a waiting question is reused.
+                    idents.sort_by_key(|ident| {
+                        state["requests"][ident.as_str()]["state"] != "approved"
+                    });
+                    // The same merge, filed in another shape, checkout or path — the same scope
+                    // included, where a yes is bound to the words it was asked in: one question.
+                    // A prepared one says "once in this checkout", and is answered only there.
+                    let linked = |r: &Value| {
+                        operation.as_ref().is_some_and(|operation| {
+                            r["project"] == key
+                                && r["scenario"] == scenario
+                                && text_field(r, "assistance") == assistance
+                                && !(r["prepared"] == true
+                                    && (checkout.is_none()
+                                        || text_field(r, "checkout")
+                                            != checkout.as_deref().unwrap_or("")))
+                                && merge_operation_of(r).as_ref() == Some(operation)
+                        })
+                    };
                     for ident in idents {
                         let request = state["requests"][ident.as_str()].clone();
-                        if !same_filing(&request) {
+                        let same = same_filing(&request);
+                        let linked = linked(&request);
+                        if !same && !linked {
                             continue;
                         }
                         let request_mark = request
                             .get("fingerprint")
                             .and_then(Value::as_str)
                             .unwrap_or("");
-                        if request_mark != mark
+                        if !linked
+                            && request_mark != mark
                             && !command.is_empty()
                             && scope.contains('#')
                             && request.get("command").and_then(Value::as_str)
@@ -4767,11 +4958,13 @@ fn file_with(
                                 Value::String("what the command would do has changed since".into());
                             continue;
                         }
-                        if request_mark != mark
-                            || ((filing == Filing::Prepare || request["prepared"] == true)
-                                && text_field(&request, "command") != command)
-                            || kind_of(request.get("origin").and_then(Value::as_str).unwrap_or(""))
-                                != kind
+                        if !linked
+                            && (request_mark != mark
+                                || ((filing == Filing::Prepare || request["prepared"] == true)
+                                    && text_field(&request, "command") != command)
+                                || kind_of(
+                                    request.get("origin").and_then(Value::as_str).unwrap_or(""),
+                                ) != kind)
                         {
                             continue;
                         }
@@ -4781,14 +4974,18 @@ fn file_with(
                                 || (kind == "tripwire"
                                     && rule == "shared-change.pull-request-merge"
                                     && text_field(&request, "command") == command
-                                    && pinned_merge(&command)))
+                                    && pinned_merge(&command))
+                                // A refusal the human chose elsewhere in the place stands here too.
+                                || (linked && explicit_denial(&request)))
                         {
                             if fresh_refusal(&request) {
+                                refused_as_merge = linked;
                                 refused = Some(request);
                             }
                             continue;
                         }
-                        if request["prepared"] == true
+                        if !linked
+                            && request["prepared"] == true
                             && (request["rule"] != rule
                                 || request["level"] != level
                                 || !remote.is_empty()
@@ -4808,11 +5005,15 @@ fn file_with(
                             continue;
                         }
                         if state_name == "approved" {
+                            // Only the tool gate spends a yes given to the same merge in another
+                            // shape: a declaration is answered by it and leaves it for the command.
+                            let spends = spend && (same || filing == Filing::Spend);
+                            answered_unspent = linked && !spends;
                             if let Some(stored) = state
                                 .get_mut("requests")
                                 .and_then(Value::as_object_mut)
                                 .and_then(|requests| requests.get_mut(&ident))
-                                .filter(|_| spend)
+                                .filter(|_| spends)
                             {
                                 stored["state"] = Value::String("used".into());
                                 stored["used"] = Value::String(util::iso(util::now()));
@@ -4976,7 +5177,7 @@ fn file_with(
         ));
     }
     if let Some(spent) = spent {
-        if spend {
+        if spend && !answered_unspent {
             journal::log(
                 "auth.use",
                 project,
@@ -4999,6 +5200,8 @@ fn file_with(
         if let Some(mut previous) = refused {
             let reason = if explicit_denial(&previous) && command.is_empty() {
                 "The human refused this exact request"
+            } else if explicit_denial(&previous) && refused_as_merge {
+                "The human refused this merge"
             } else if explicit_denial(&previous) {
                 "The human refused this exact command"
             } else {
@@ -5915,7 +6118,7 @@ fn record_decision(
                             .get("what")
                             .cloned()
                             .unwrap_or(Value::String(String::new()));
-                        let grant = util::object(vec![
+                        let mut fields = vec![
                             ("id", Value::String(util::new_id("G")?)),
                             ("scenario", Value::String(scenario.clone())),
                             ("scope", Value::String(scope.clone())),
@@ -5940,7 +6143,14 @@ fn record_decision(
                             ("uses", Value::from(0)),
                             ("last_used", Value::String(String::new())),
                             ("by", Value::String(vouched_for(&via))),
-                        ]);
+                        ];
+                        // A merge is granted as what it does, so that another shape of it is covered.
+                        if let Some(operation) =
+                            merge_operation_of(&state["requests"][request_id.as_str()])
+                        {
+                            fields.push(("operation", Value::String(operation.name())));
+                        }
+                        let grant = util::object(fields);
                         if let Some(grants) = state.get_mut("grants").and_then(Value::as_array_mut)
                         {
                             grants.push(grant.clone());
@@ -14198,6 +14408,368 @@ mod tests {
                 Some("owner-decision")
             );
         }
+    }
+
+    // --- one merge, one question -----------------------------------------------------------------
+
+    #[test]
+    fn a_merge_is_read_as_its_repository_pull_request_head_and_method() {
+        let head = format!("--match-head-commit {}", "aB".repeat(20));
+        let pinned = MergeOperation {
+            repository: "acme/shop".into(),
+            number: 12,
+            head: Some("ab".repeat(20)),
+            method: Some("squash"),
+        };
+        for command in [
+            format!("gh pr merge 12 --repo Acme/Shop --squash {head}"),
+            format!("gh pr merge 12 {head} --squash -R acme/shop"),
+            format!("cd /work/tree && gh pr merge 12 --squash {head} --repo acme/shop | tail -3"),
+            format!("gh pr view 12 --json state; gh pr merge 12 -R acme/shop --squash {head}"),
+        ] {
+            assert_eq!(
+                merge_operation(&command, ""),
+                Some(pinned.clone()),
+                "{command}"
+            );
+        }
+        // The repository comes from elsewhere when the command names none — and only a
+        // repository is accepted from there.
+        assert_eq!(
+            merge_operation(&format!("gh pr merge 12 --squash {head}"), "Acme/Shop/"),
+            Some(pinned.clone())
+        );
+        assert_eq!(
+            merge_operation(
+                &format!("gh pr merge 12 --squash {head}"),
+                "pull-request-merge:acme/shop#abcdef0123"
+            ),
+            None
+        );
+        let open = |command: &str| merge_operation(command, "");
+        // Two that pin no head are the same question: the pull request as it stands.
+        assert_eq!(
+            open("gh pr merge 12 -R acme/shop --merge"),
+            open("cd /x && gh pr merge 12 --repo acme/shop --merge")
+        );
+        assert_ne!(
+            open("gh pr merge 12 -R acme/shop --merge"),
+            open("gh pr merge 12 -R acme/shop --squash")
+        );
+        assert_ne!(
+            open("gh pr merge 12 -R acme/shop --merge"),
+            open(&format!("gh pr merge 12 -R acme/shop --merge {head}")),
+            "one pins the head it merges, the other does not"
+        );
+        assert_ne!(
+            open("gh pr merge 12 -R acme/shop --merge"),
+            open("gh pr merge 13 -R acme/shop --merge")
+        );
+        assert_ne!(
+            open("gh pr merge 12 -R acme/shop --merge"),
+            open("gh pr merge 12 -R acme/other --merge")
+        );
+        // Not one operation: each is asked for itself.
+        let not_one = [
+            "gh pr merge 12 -R acme/shop --merge --admin",
+            "gh pr merge 12 -R acme/shop --merge --squash",
+            "gh pr merge $n -R acme/shop --merge",
+            "gh pr merge 12 -R acme/shop --merge -R acme/other",
+            "for n in 1 2; do gh pr merge $n --merge; done",
+            "gh pr merge 12 -R acme/shop --merge && gh pr merge 13 -R acme/shop --merge",
+            "gh pr merge 12 --merge",
+            "gh pr merge 0 -R acme/shop --merge",
+            "gh pr merge 12 -R acme/shop --merge --match-head-commit abc",
+            "gh pr view 12",
+            "gh api -X PUT repos/acme/shop/pulls/12/merge",
+            &format!("gh pr merge 12 -R acme/shop --merge {head} {head}"),
+        ];
+        for command in not_one {
+            assert_eq!(merge_operation(command, ""), None, "{command}");
+        }
+        assert_eq!(
+            merge_operation(
+                "gh pr merge 12 --merge",
+                "pull-request-merge:this-repository#abc"
+            ),
+            None,
+            "a repository nobody names joins nothing"
+        );
+    }
+
+    #[test]
+    fn one_yes_covers_the_same_merge_in_another_shape_and_checkout() {
+        let _home = Home::new("auth-merge-operation-");
+        let (_dir, repo) = repo_dir("auth-merge-operation-");
+        shop(&repo);
+        let main = project_with(&repo, "");
+        let sibling_path = linked_worktree(&repo, "sibling");
+        let sibling = project_with(&sibling_path, "");
+        let head = "ab".repeat(20);
+        let first = gate_in(
+            &main,
+            &repo,
+            &format!("gh pr merge 12 --repo acme/shop --squash --match-head-commit {head}"),
+            "t1",
+        );
+        assert_eq!(first.action, ASK, "{}", first.reason);
+        let ident = first.request["id"].as_str().unwrap().to_string();
+        let wrapped = format!("gh pr merge 12 --match-head-commit {head} --squash | tail -3");
+
+        // While it waits, the same merge in another shape, from another checkout, is that question.
+        let again = gate_in(&sibling, &sibling_path, &wrapped, "t2");
+        assert_eq!(again.action, ASK, "{}", again.reason);
+        assert_eq!(
+            again.request["id"].as_str(),
+            Some(ident.as_str()),
+            "the same waiting request; nobody is asked twice"
+        );
+        assert_eq!(requests(None, &[]).unwrap().len(), 1);
+
+        // The human says yes once. The later command, from the other checkout, spends that yes.
+        decide(&ident, true, "tty", false, "", false, "").unwrap();
+        let spent = gate_in(&sibling, &sibling_path, &wrapped, "t3");
+        assert_eq!(spent.action, ALLOW, "{}", spent.reason);
+        assert_eq!(get_request(&ident).unwrap()["state"], "used");
+        let once = gate_in(
+            &main,
+            &repo,
+            &format!("gh pr merge 12 -R acme/shop --squash --match-head-commit {head}"),
+            "t4",
+        );
+        assert_eq!(once.action, ASK, "one yes answers one merge: it is spent");
+        assert_ne!(once.request["id"].as_str(), Some(ident.as_str()));
+    }
+
+    #[test]
+    fn a_changed_head_or_method_is_a_new_question() {
+        let _home = Home::new("auth-merge-changed-");
+        let (_dir, repo) = repo_dir("auth-merge-changed-");
+        shop(&repo);
+        let main = project_with(&repo, "");
+        let head = "ab".repeat(20);
+        let ask = |command: &str| gate_in(&main, &repo, command, "t");
+        let first = ask(&format!(
+            "gh pr merge 12 --repo acme/shop --squash --match-head-commit {head}"
+        ));
+        let ident = first.request["id"].as_str().unwrap().to_string();
+        decide(&ident, true, "tty", false, "", false, "").unwrap();
+        let others = [
+            format!(
+                "gh pr merge 12 --repo acme/shop --squash --match-head-commit {}",
+                "cd".repeat(20)
+            ),
+            format!("gh pr merge 12 --repo acme/shop --merge --match-head-commit {head}"),
+            format!("gh pr merge 12 --repo acme/shop --match-head-commit {head}"),
+        ];
+        for other in others {
+            let asked = ask(other.as_str());
+            assert_eq!(asked.action, ASK, "{other}");
+            assert_ne!(
+                asked.request["id"].as_str(),
+                Some(ident.as_str()),
+                "{other}"
+            );
+            assert_eq!(
+                get_request(&ident).unwrap()["state"],
+                "approved",
+                "{other}: unspent"
+            );
+        }
+    }
+
+    #[test]
+    fn a_declaration_and_the_tool_gate_ask_one_question_about_one_merge() {
+        let _home = Home::new("auth-merge-declared-");
+        let (_dir, repo) = repo_dir("auth-merge-declared-");
+        shop(&repo);
+        let main = project_with(&repo, "");
+        let sibling_path = linked_worktree(&repo, "sibling");
+        let sibling = project_with(&sibling_path, "");
+        let declare = |project: &Project| {
+            agent_declaration(
+                Some(project),
+                SHARED_CHANGE,
+                "",
+                "merge pull request 12",
+                "gh pr merge 12 --repo acme/shop --squash",
+                "T-1",
+                "S",
+            )
+            .unwrap()
+        };
+        // The gate asked first; the declaration names the same merge from another checkout.
+        let first = gate_in(&main, &repo, "gh pr merge 12 --squash", "t1");
+        let ident = first.request["id"].as_str().unwrap().to_string();
+        let (declared, status) = declare(&sibling);
+        assert_eq!(status, "pending");
+        assert_eq!(declared["id"].as_str(), Some(ident.as_str()));
+        assert_eq!(
+            requests(None, &[]).unwrap().len(),
+            1,
+            "nothing new was filed"
+        );
+
+        // Approved once. The declaration is answered by that yes and leaves it for the command.
+        decide(&ident, true, "tty", false, "", false, "").unwrap();
+        let (declared, status) = declare(&sibling);
+        assert_eq!(status, "approved");
+        assert_eq!(declared["id"].as_str(), Some(ident.as_str()));
+        assert_eq!(
+            get_request(&ident).unwrap()["state"],
+            "approved",
+            "not spent by a declaration"
+        );
+        let run = gate_in(&main, &repo, "gh pr merge 12 -R acme/shop --squash", "t2");
+        assert_eq!(run.action, ALLOW, "{}", run.reason);
+        assert_eq!(get_request(&ident).unwrap()["state"], "used");
+        assert_eq!(
+            journal::tail(20, &["auth.use"], "").len(),
+            1,
+            "spent once, by the command"
+        );
+
+        // The other way round: a declaration waits, and the command is that waiting question.
+        let (declared, status) = declare(&main);
+        assert_eq!(status, "pending");
+        let second = declared["id"].as_str().unwrap().to_string();
+        let run = gate_in(&sibling, &sibling_path, "gh pr merge 12 --squash", "t3");
+        assert_eq!(run.action, ASK);
+        assert_eq!(run.request["id"].as_str(), Some(second.as_str()));
+        decide(&second, true, "tty", false, "", false, "").unwrap();
+        let run = gate_in(&sibling, &sibling_path, "gh pr merge 12 --squash", "t4");
+        assert_eq!(
+            run.action, ALLOW,
+            "the declaration's yes is spent by the command"
+        );
+        assert_eq!(get_request(&second).unwrap()["state"], "used");
+    }
+
+    #[test]
+    fn a_refusal_of_a_merge_stands_for_it_in_another_shape_and_a_keyboard_default_does_not() {
+        let _home = Home::new("auth-merge-refused-");
+        let (_dir, repo) = repo_dir("auth-merge-refused-");
+        shop(&repo);
+        let main = project_with(&repo, "");
+        let sibling_path = linked_worktree(&repo, "sibling");
+        let sibling = project_with(&sibling_path, "");
+        let other = "gh pr merge 12 -R acme/shop --squash";
+        let first = gate_in(&main, &repo, "gh pr merge 12 --squash", "t1");
+        let ident = first.request["id"].as_str().unwrap().to_string();
+        // Nobody at the keyboard: that stops this checkout and says nothing for another.
+        decline_at_keyboard(&ident, "").unwrap();
+        let asked = gate_in(&sibling, &sibling_path, other, "t2");
+        assert_eq!(asked.action, ASK, "{}", asked.reason);
+        assert_ne!(asked.request["id"].as_str(), Some(ident.as_str()));
+
+        // A refusal the human chose is the merge's, wherever it is asked again.
+        let ident = asked.request["id"].as_str().unwrap().to_string();
+        decide(&ident, false, "tty", false, "", false, "").unwrap();
+        let refused = gate_in(&main, &repo, other, "t3");
+        assert_eq!(refused.action, DENY);
+        assert!(
+            refused.reason.contains("The human refused this merge"),
+            "{}",
+            refused.reason
+        );
+        assert!(refused.reason.contains(&ident), "{}", refused.reason);
+        let (declared, status) = agent_declaration(
+            Some(&main),
+            SHARED_CHANGE,
+            "",
+            "merge pull request 12",
+            "gh pr merge 12 --repo acme/shop --squash",
+            "T-1",
+            "S",
+        )
+        .unwrap();
+        assert_eq!(status, DENY);
+        assert!(declared["reason"].as_str().unwrap().contains("this merge"));
+        assert_eq!(
+            requests(None, &[]).unwrap().len(),
+            2,
+            "nothing was filed for either"
+        );
+    }
+
+    #[test]
+    fn always_on_a_declaration_covers_the_merge_however_it_is_commanded() {
+        let _home = Home::new("auth-merge-always-");
+        let (_dir, repo) = repo_dir("auth-merge-always-");
+        shop(&repo);
+        let main = project_with(&repo, "");
+        let sibling_path = linked_worktree(&repo, "sibling");
+        let sibling = project_with(&sibling_path, "");
+        let (declared, status) = agent_declaration(
+            Some(&main),
+            SHARED_CHANGE,
+            "",
+            "merge pull request 12",
+            "gh pr merge 12 --repo acme/shop --squash",
+            "T-1",
+            "S",
+        )
+        .unwrap();
+        assert_eq!(status, "pending");
+        let ident = declared["id"].as_str().unwrap().to_string();
+        decide(&ident, true, "tty", false, "", true, "").unwrap();
+        let grants = grants(Some(&main)).unwrap();
+        assert_eq!(grants.len(), 1);
+        assert_eq!(
+            grants[0]["operation"].as_str(),
+            Some("pull-request-merge:acme/shop#12@any:squash")
+        );
+        // The command at the gate, in another shape and another checkout, is covered by it.
+        let run = gate_in(&sibling, &sibling_path, "gh pr merge 12 --squash", "t2");
+        assert_eq!(run.action, ALLOW, "{}", run.reason);
+        assert_eq!(run.request["grant"], grants[0]["id"], "by that always");
+        assert_eq!(
+            requests(None, &[]).unwrap().len(),
+            1,
+            "nothing was filed for the command"
+        );
+        // Another pull request, or another method, is another question.
+        for other in ["gh pr merge 13 --squash", "gh pr merge 12 --merge"] {
+            let asked = gate_in(&main, &repo, other, "t3");
+            assert_eq!(asked.action, ASK, "{other}");
+            assert!(
+                asked.request["grant"].is_null(),
+                "{other}: no grant covers it"
+            );
+        }
+    }
+
+    #[test]
+    fn a_merge_made_a_red_line_is_asked_for_every_shape() {
+        let _home = Home::new("auth-merge-red-");
+        let (_dir, repo) = repo_dir("auth-merge-red-");
+        shop(&repo);
+        let main = project_with(
+            &repo,
+            "\n[[auth.rule]]\nid = \"merge\"\nscenario = \"shared-change\"\nlevel = \"red\"\n\
+             command = '^gh pr merge'\n",
+        );
+        let sibling_path = linked_worktree(&repo, "sibling");
+        let sibling = project_with(&sibling_path, "");
+        let first = gate_in(
+            &main,
+            &repo,
+            "gh pr merge 12 --repo acme/shop --squash",
+            "t1",
+        );
+        assert_eq!(first.level, RED);
+        let asked = gate_in(
+            &sibling,
+            &sibling_path,
+            "gh pr merge 12 -R acme/shop --squash",
+            "t2",
+        );
+        assert_eq!(asked.action, ASK);
+        assert_ne!(
+            asked.request["id"].as_str(),
+            first.request["id"].as_str(),
+            "a red line is asked every time"
+        );
     }
 
     // --- change freezes -------------------------------------------------------------------------

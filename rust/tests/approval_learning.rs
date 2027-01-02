@@ -1252,6 +1252,10 @@ fn one_yes_covers_the_same_merge_through_the_gate_and_a_declaration() {
     assert_eq!(code, 0, "{said}");
     let (code, said) = declare(&sibling, "2027-01-02T00:21:00Z");
     assert_eq!(code, 0, "{said}");
+    assert!(
+        said.contains("already approved this merge") && !said.contains("now used"),
+        "the agent is told the yes is still there for the command: {said}"
+    );
     assert_eq!(requests(), [(id.clone(), "approved".to_string())]);
     let (code, said) = gate(&sibling, "2027-01-02T00:22:00Z", other);
     assert_eq!(code, 0, "{said}");
@@ -1379,12 +1383,11 @@ fn the_prompt_counts_the_targets_approvals_and_offers_always() {
     let merge = "gh pr merge 12 --squash";
 
     // First ask: nothing approved before, and the way to say always is right there.
-    let merge = "gh pr merge 12 --squash";
     assert_eq!(gate("2027-01-02T00:10:00Z", merge).0, 2);
     let first = bodies();
     assert_eq!(first.len(), 1, "{first:?}");
     assert!(
-        first[0].contains(&format!("Always:  harness auth approve R-")),
+        first[0].contains("Always:  harness auth approve R-"),
         "{}",
         first[0]
     );

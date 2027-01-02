@@ -1163,10 +1163,18 @@ pub fn cmd_auth_request(args: &Args) -> Result<i32> {
         return Ok(auth::EXIT_ALLOW);
     }
     if status == "approved" {
-        say(&format!(
-            "Go: the human approved this ({}). The approval is now used.",
-            text_of(&request, "id")
-        ));
+        if request["left_for_command"] == true {
+            say(&format!(
+                "Go: the human already approved this merge ({}). Run the command: the tool gate \
+                 spends that approval.",
+                text_of(&request, "id")
+            ));
+        } else {
+            say(&format!(
+                "Go: the human approved this ({}). The approval is now used.",
+                text_of(&request, "id")
+            ));
+        }
         return Ok(auth::EXIT_ALLOW);
     }
     if !args.opt("wait").is_empty() {
@@ -6769,7 +6777,7 @@ mod command_tests {
     }
 
     #[test]
-    fn approval_preflight_binds_reordered_options_to_the_original_literal_only() {
+    fn a_prepared_answer_is_bound_to_the_merge_however_it_is_spelled() {
         check_pinned_approval(
             &PINNED_MERGE.replace("--repo acme/shop --squash", "--squash --repo acme/shop"),
             3,
@@ -6808,7 +6816,7 @@ mod command_tests {
         assert_eq!(waiting.request["id"], id);
         assert_eq!(
             auth::request_reach(&waiting.request),
-            "only this exact command once in the original checkout"
+            "the same pull request merge once in the original checkout, however it is spelled"
         );
         assert_eq!(auth::pending(Some(&project)).unwrap().len(), 1);
         assert_ne!(
@@ -6819,22 +6827,24 @@ mod command_tests {
             .human("auth approve", &[&id])
             .ends_with("yes", EXIT_OK);
         assert_eq!(auth::get_request(&id).unwrap()["once"], true);
+        // Only the tool gate spends it: a declaration of the same merge is still waiting for that.
         agent_merge(&mut sandbox, command)
             .ends_with("still reserved", auth::EXIT_ASK)
             .says("reserved for the tool gate");
-        assert_eq!(
-            gate(&command.replace("pr merge", "pr  merge")).action,
-            auth::ASK
-        );
+        assert_eq!(auth::get_request(&id).unwrap()["state"], "approved");
+        // One yes covers one merge however it is spelled: the gate spends it on the respelling …
+        let respelled = if command == PINNED_MERGE {
+            command.replace("pr merge", "pr  merge")
+        } else {
+            PINNED_MERGE.to_string()
+        };
+        assert_eq!(gate(&respelled).action, auth::ALLOW);
+        assert_eq!(auth::get_request(&id).unwrap()["state"], "used");
+        // … once: the literal itself, the respelling again and a changed head are new questions.
+        assert_eq!(gate(command).action, auth::ASK);
         let changed = command.replace("11111", "22222");
         assert_eq!(gate(&changed).action, auth::ASK);
-        if command != PINNED_MERGE {
-            assert_eq!(gate(PINNED_MERGE).action, auth::ASK);
-        }
-        assert_eq!(auth::get_request(&id).unwrap()["state"], "approved");
-        assert_eq!(gate(command).action, auth::ALLOW);
-        assert_eq!(auth::get_request(&id).unwrap()["state"], "used");
-        assert_ne!(gate(command).action, auth::ALLOW);
+        assert_ne!(gate(&respelled).action, auth::ALLOW);
     }
 
     #[test]

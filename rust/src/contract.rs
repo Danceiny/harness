@@ -1558,9 +1558,10 @@ pub fn review(project: &Project, task: &str, session: &str) -> Result<Terms> {
         );
         return Ok(Value::Object(verdict));
     }
-    let red_line = crate::auth::load_policy(Some(project), false)
-        .level_of(SCENARIO, "contract", &scope)
-        == crate::auth::RED;
+    let policy = crate::auth::load_policy(Some(project), false);
+    let red_line = policy.level_of(SCENARIO, "contract", &scope) == crate::auth::RED;
+    // A change freeze is a question of its own: an answer given outside it settles nothing in it.
+    let frozen = crate::freeze::active(&policy.freezes, util::now(), SCENARIO, &scope).is_some();
     // A yes is remembered for a while, so that a person can still be asked again later;
     // a no stands as it always did.
     let fresh = earlier.as_ref().is_some_and(|answer| {
@@ -1570,7 +1571,7 @@ pub fn review(project: &Project, task: &str, session: &str) -> Result<Terms> {
             .and_then(|at| util::parse_iso(at).ok())
             .is_some_and(|at| util::now() - at <= chrono::TimeDelta::days(SAME_QUESTION_DAYS))
     });
-    if let (Some(approved), false, true) = (earlier, red_line, fresh) {
+    if let (Some(approved), false, false, true) = (earlier, red_line, frozen, fresh) {
         let ident = approved
             .get("id")
             .and_then(Value::as_str)
@@ -3611,6 +3612,51 @@ mod tests {
             state_of(&wants(&roots[2], "true")),
             "refused",
             "and only there"
+        );
+    }
+
+    #[test]
+    fn a_change_freeze_is_a_question_of_its_own_for_the_contract_too() {
+        let mut home = Home::new("contract-freeze-later-");
+        let (_dir, roots) = place_with(&mut home, "contract-freeze-later-", &["second"]);
+        home.set_more("HARNESS_NOW", "2026-03-01T09:00:00Z");
+        let first = request_of(&wants(&roots[0], "true"));
+        auth::decide(&first, true, "tty", false, "", false, "").unwrap();
+        // The second checkout comes to the same words inside a freeze that covers the question:
+        // an answer given outside the freeze settles nothing in it.
+        home.set_more("HARNESS_NOW", "2026-03-01T10:00:00Z");
+        set_verify(&roots[1], "true");
+        let file = roots[1].join(".harness/project.toml");
+        fs::write(
+            &file,
+            fs::read_to_string(&file).unwrap()
+                + "\n[[freeze]]\nfrom = \"2026-03-01T09:30:00Z\"\nuntil = \"2026-03-02T09:30:00Z\"\n\
+                   reason = \"Year-end release freeze\"\nscenarios = [\"owner-decision\"]\n",
+        )
+        .unwrap();
+        let later = review(&Project::new(&roots[1]), "", "").unwrap();
+        assert_eq!(state_of(&later), "pending", "{later}");
+        assert_ne!(request_of(&later), first);
+        // Once the freeze is over, that checkout still waits for the question it asked; a third
+        // checkout that comes to the same words then is settled by the first yes.
+        home.set_more("HARNESS_NOW", "2026-03-02T10:00:00Z");
+        let own = review(&Project::new(&roots[1]), "", "").unwrap();
+        assert_eq!(
+            (state_of(&own).as_str(), request_of(&own).as_str()),
+            ("pending", request_of(&later).as_str())
+        );
+        let third = linked_worktree(&roots[0], "third");
+        project_with(&third, "test -f app.txt");
+        assert_eq!(
+            state_of(&review(&Project::new(&third), "", "").unwrap()),
+            "ok"
+        );
+        set_verify(&third, "true");
+        let settled = review(&Project::new(&third), "", "").unwrap();
+        assert_eq!(state_of(&settled), "ok", "{settled}");
+        assert_eq!(
+            settled["settled_by"],
+            "an earlier answer in this repository"
         );
     }
 

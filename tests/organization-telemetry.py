@@ -47,7 +47,7 @@ esac
                 finally:
                     if proc.poll() is None:
                         proc.terminate()
-            assert (proc.returncode==0)==success and b"a"*64 not in output, output[:80]
+            assert (proc.returncode==0)==success and b"a"*64 not in output, (proc.returncode,output[-320:].replace(b"a"*64,b"<fixture>"))
             return output
         finally:
             os.close(master)
@@ -87,7 +87,7 @@ esac
         if extended:
             body["day"]=day-1
         queued=[dict(day=day-1,body=body)] if mode=="send" else []
-        old=dict(mode=mode,generation="c"*32,day=day,
+        old=dict(mode=mode,generation=os.urandom(16).hex(),day=day,
                  totals={"version/attempts":20},pending=queued,
                  retry=9999999999,scheduled_until=9999999999,
                  extended_consent=extended, surface_consent=surfaces,
@@ -162,6 +162,14 @@ esac
     assert not json.loads(run("status",cwd=personal))["sending"]
     interactive("telemetry","enable",answer=b"team\nsend basic,typo\n",success=False)
     scope({"basic"},True)
+
+    # A still installed old desktop may read and rewrite only fields it knows.
+    old_writer=json.loads(state_path.read_text())
+    for field in ("consent_categories","org_categories","category_reviewed"):
+        old_writer.pop(field,None)
+    state_path.write_text(json.dumps(old_writer))
+    scope({"basic"},True)
+    assert b"send" not in interactive("version").lower()
 
     # An organization can cap the choices. A disallowed category must
     # reject the entire answer, not fall back to a broad default.

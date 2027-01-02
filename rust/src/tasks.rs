@@ -1449,6 +1449,9 @@ fn save_touch(task: &mut Task, touch: bool) -> Result<()> {
                 bail!("{reason}");
             }
         }
+        if let (Some(old), Some(disk)) = (&baseline, &disk_record) {
+            crate::cycle::guard(old, &ours, disk)?;
+        }
         let merged = match disk_record {
             disk if disk != baseline
                 && (task.state == "integrated"
@@ -4705,6 +4708,18 @@ pub fn attest_review(
     evidence_text: &str,
     digest: &str,
 ) -> Result<Item> {
+    let item = attest_in_memory(task, item_id, evidence_text, digest)?;
+    save(task)?;
+    Ok(item)
+}
+
+/// Use the same attestation rules when a responsibility and its DoD are saved together.
+pub(crate) fn attest_in_memory(
+    task: &mut Task,
+    item_id: &str,
+    evidence_text: &str,
+    digest: &str,
+) -> Result<Item> {
     if evidence_text.trim().is_empty() {
         bail!("an attestation needs --evidence: what was checked, and the run (E-…) or human message (M-…) that shows it");
     }
@@ -4787,7 +4802,6 @@ pub fn attest_review(
             }
         ),
     );
-    save(task)?;
     Ok(item)
 }
 
@@ -5087,7 +5101,9 @@ pub fn set_state(
     }
     if state == "done" || state == "cancelled" || state == "paused" {
         task.session.clear();
-        clear_focus_for(task)?;
+        if state != "done" {
+            clear_focus_for(task)?;
+        }
     }
     note(
         task,
@@ -5106,7 +5122,8 @@ pub fn set_state(
         task.session.clear();
     }
     save(task)?;
-    if state == "integrated" {
+    // A close rejected by the revision guard must leave the original focus intact.
+    if state == "integrated" || state == "done" {
         clear_focus_for(task)?;
     }
     crate::mission::transition(task, &previous);
@@ -9009,6 +9026,28 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
         }
     }
 
+    for (id, reason) in crate::obligations::gaps(task) {
+        results.push(result(
+            &id,
+            "Accepted responsibility",
+            "task",
+            "fail",
+            &reason,
+            "",
+        ));
+    }
+    let waiting = waiting_for(task, &others);
+    if !waiting.is_empty() {
+        results.push(result(
+            "needs",
+            "Dependencies are done",
+            "task",
+            "fail",
+            &waiting.join(", "),
+            "",
+        ));
+    }
+
     // A parent with forks waits for all of them: each is settled by done, or by cancelled with a
     // written reason. A task nobody split emits no item, so its verdicts stay exactly as before.
     if let Some((pass, detail)) = fork_gate(task, &others) {
@@ -10140,6 +10179,18 @@ pub fn close(root: &Path, task: &mut Task, summary: &str, results: &[ItemResult]
         }
         if let Some(reason) = crate::plan::problem(&current) {
             bail!("{reason}");
+        }
+    }
+    crate::cycle::notify(task)?;
+    if let Some((id, reason)) = crate::obligations::gaps(task).first() {
+        bail!("unresolved responsibility {id}: {reason}");
+    }
+    if !task.needs.is_empty() || !task.forks.is_empty() {
+        let others = all_tasks()?;
+        if !waiting_for(task, &others).is_empty()
+            || matches!(fork_gate(task, &others), Some((false, _)))
+        {
+            bail!("a dependency is still open; check acceptance again");
         }
     }
     let mut current = Evaluation::new(root, task, false)?;
@@ -15594,6 +15645,86 @@ verify = "test -s a && test -s b"
     }
 
     // --- closing ------------------------------------------------------------------------------------
+
+    #[test]
+    fn reopened_cycle_keeps_history_and_invalidates_attestations() {
+        let (_home, root) = sandbox("tasks-cycle-");
+        let mut task = new_task(
+            &root,
+            "Explain discrepancy",
+            NewTask {
+                due: "3h",
+                dod: lines(&["Amount explained"]),
+                ..NewTask::default()
+            },
+        );
+        dod_attest(&mut task, "D1", "UTC report June 1").unwrap();
+        close(&root, &mut task, "Cutoff verified", &[]).unwrap();
+        let mut reopened =
+            crate::cycle::reopen(&task.id, 1, "M-42/p1", "June 1 still differs").unwrap();
+        assert_eq!(reopened.state, "queued");
+        assert_eq!(reopened.rest["closures"][0]["summary"], "Cutoff verified");
+        assert_eq!(reopened.rest["closures"][0]["dod"][0]["status"], "attested");
+        assert_eq!(reopened.dod[0].status, "open");
+        assert!(reopened.result.is_none() && reopened.closed.is_none());
+        assert_eq!(
+            crate::cycle::number(
+                &crate::cycle::reopen(&task.id, 1, "M-42/p1", "June 1 still differs").unwrap()
+            ),
+            2
+        );
+        assert!(crate::cycle::reopen(&task.id, 1, "M-43/p1", "stale request").is_err());
+        assert!(close(&root, &mut reopened, "Replay old verdicts", &[]).is_err());
+        assert!(save(&mut task).is_err());
+    }
+
+    #[test]
+    fn reopened_cycle_notifies_consumers_without_reopening_them() {
+        let (_home, root) = sandbox("tasks-cycle-dependents-");
+        let mut origin = new_task(&root, "Investigate totals", NewTask::default());
+        close(&root, &mut origin, "Amounts matched", &[]).unwrap();
+        let mut closed = new_task(&root, "Prepare report", NewTask::default());
+        closed.needs.push(origin.id.clone());
+        save(&mut closed).unwrap();
+        close(&root, &mut closed, "Report prepared", &[]).unwrap();
+        let mut open = new_task(&root, "Prepare invoice", NewTask::default());
+        open.needs.push(origin.id.clone());
+        save(&mut open).unwrap();
+        for _ in 0..2 {
+            crate::cycle::reopen(
+                &origin.id,
+                1,
+                "M-55/p1",
+                "Amounts differ after reconciliation",
+            )
+            .unwrap();
+        }
+        let prior = load(&closed.id).unwrap();
+        assert_eq!(prior.state, "done");
+        assert_eq!(prior.summary, "Report prepared");
+        assert_eq!(prior.rest["cycle_reviews"].as_object().unwrap().len(), 1);
+        let mut open = load(&open.id).unwrap();
+        assert_eq!(open.rest["cycle_reviews"].as_object().unwrap().len(), 1);
+        assert!(close(&root, &mut open, "Cannot deliver invoice", &[]).is_err());
+    }
+
+    #[test]
+    fn stale_close_cannot_drop_new_responsibilities() {
+        let (_home, root) = sandbox("tasks-cycle-race-");
+        let mut task = new_task(
+            &root,
+            "Check totals",
+            NewTask {
+                due: "3h",
+                ..NewTask::default()
+            },
+        );
+        let mut other = load(&task.id).unwrap();
+        other.rest.insert("responsibility_rev".into(), json!(1));
+        save(&mut other).unwrap();
+        assert!(close(&root, &mut task, "Premature closure", &[]).is_err());
+        assert_ne!(load(&task.id).unwrap().state, "done");
+    }
 
     #[test]
     fn done_records_the_commit_and_the_verdicts() {

@@ -5,7 +5,7 @@ For complex decisions or handoffs, use `harness playbook planning`. Check the cu
 Own tasks to the end. Start with `harness brief`. See `harness <command> --help`.
 This applies after `harness init` creates `.harness/project.toml`.
 
-1. **One task in hand, with a Definition of Done.** New work becomes a task:
+1. **One task per responsibility.** Reuse it for follow-ups. Steps need no task. For a new outcome:
    `harness task new "<title>" --goal "<why>" --due <when> --dod "<what must be true>"`. State done up front;
    update it when scope changes (`harness dod add|rm`). Done is `harness done --summary "…"`, never a claim.
 2. **Finish; escalate candidly.** Never end a turn announcing the next step: take it. Stop only when done,

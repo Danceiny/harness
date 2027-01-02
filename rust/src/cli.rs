@@ -1507,6 +1507,12 @@ fn specs() -> &'static Vec<CmdSpec> {
             vec![words_required("ids", "")],
         );
 
+        entry(&mut all, "inbox route", "Assign each intent to a task or a step.", false,
+            vec![required("input", "JSON file or - for stdin"),flag("dry_run","preview without writing").with_long("dry-run"),flag("json","structured result")],vec![text("id","message id")]);
+        entry(&mut all, "task obligations", "Inspect or update responsibilities in this cycle.", false,
+            vec![opt("input","JSON file or - for stdin"),flag("json","structured result")],vec![text("task","task id")]);
+        entry(&mut all, "task reopen", "Start another cycle when evidence contradicts a closed result.", false,
+            vec![required("cycle","closed cycle number"),required("from","source message or part"),required("why","contradictory evidence"),flag("json","structured result")],vec![text("task","task id")]);
         // --- authorization ---
         entry(
             &mut all,
@@ -4394,7 +4400,7 @@ Work
   distill      archive approved originals and validate advisory skills · --tick retries delivery
   followup     expand a previous answer or verify a new observation: request · stream · tick · serve
   telemetry    optional statistics: status · preview · local · enable · disable · off · purge · flush · send-now · organizations · disconnect · check
-  task         new · fork · inquire · relate · watch · suggest-context · writeback · move · transfer · export · import · list · show · focus · pause · block · unblock · cancel · due · edit
+  task         new · obligations · reopen · fork · inquire · relate · watch · suggest-context · writeback · move · transfer · export · import · list · show · focus · pause · block · unblock · cancel · due · edit
   task-recall  semantic task recall: bridge (called by harness for [task_recall], not by hand)
   plan         one reviewed Markdown plan per task: show · save · review · check
   dod          the Definition of Done: list · add · rm · waive · attest · check
@@ -4406,7 +4412,7 @@ Work
   board        every open task, by priority
   summary      team progress summaries: export · merge
   clock        how much time is left, and what that changes
-  inbox        the human's messages: list · show · triage
+  inbox        the human's messages: list · show · triage · route
   ask          what the task needs from someone else: add · send · followup · reschedule · answer · list · board
   judge        what to ask yourself at a fork, seen from your layer, and what was answered: take
   bet          what was chosen and expected, and what came of it: add · settle · list

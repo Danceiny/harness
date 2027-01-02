@@ -573,3 +573,76 @@ fn a_parent_export_with_forks_round_trips_to_another_home() {
     let plain: serde_json::Value = serde_json::from_slice(&plain_out.stdout).unwrap();
     assert!(plain.get("forks").is_none(), "{plain:?}");
 }
+
+#[test]
+fn mixed_intents_preserve_focus_and_replay_through_cli() {
+    use serde_json::{json, Value};
+    let world = World::new("route");
+    let parent = parent_task(&world);
+    let msg = world.run(&[
+        "inbox",
+        "add",
+        "--summary",
+        "Check the version, investigate batch totals and report rollout progress",
+    ]);
+    let id = msg
+        .split_whitespace()
+        .find(|x| x.starts_with("M-"))
+        .unwrap();
+    let input = world.0.join("batch.json");
+    let file = input.to_str().unwrap();
+    std::fs::write(&input,json!({"revision":0,"request_id":"case1","parts":[
+        {"part_id":"version","intent":"request","route":"step"},
+        {"part_id":"batch","intent":"question","route":"new","goal":"Explain batch discrepancy"},
+        {"part_id":"progress","intent":"question","route":"continue","target":parent,"goal":"Report rollout progress"}
+    ]}).to_string()).unwrap();
+    let parse = |args: &[&str]| -> Value {
+        let result = world.run(args);
+        serde_json::from_str(result.trim()).unwrap_or_else(|_| panic!("{result}"))
+    };
+    let mut args = vec!["inbox", "route", id, "--input", file, "--json", "--dry-run"];
+    let preview = parse(&args);
+    assert_eq!(preview["dry_run"], true);
+    assert!(world.run(&["inbox", "list"]).contains(id));
+    args.pop();
+    assert!(world.fail(&args).contains("preview only"));
+    let config = world.repo().join(".harness/project.toml");
+    let settings = std::fs::read_to_string(&config).unwrap();
+    world.write(
+        ".harness/project.toml",
+        &settings.replacen("[project]", "[project]\ntask_lifecycle = true", 1),
+    );
+    world.commit();
+    let applied = parse(&args);
+    let target = applied["parts"][1]["target"].as_str().unwrap();
+    assert_ne!(target, parent);
+    assert_eq!(parse(&args)["replayed"], true);
+    assert_eq!(
+        world.focus_id(&world.repo()).as_deref(),
+        Some(parent.as_str())
+    );
+    let read = ["task", "obligations", target, "--json"];
+    let record = parse(&read);
+    assert_eq!(record["gaps"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        parse(&["task", "obligations", &parent, "--json"])["obligations"][0]["goal"],
+        "Report rollout progress"
+    );
+    world.fail(&["done", "--task", target, "--summary", "No evidence"]);
+    std::fs::write(&input,json!({"request_id":"answer","cycle":1,"responsibility_rev":record["responsibility_rev"],"changes":[
+        {"op":"satisfy","id":"O-1","conclusion":"UTC cutoff explains the discrepancy",
+        "evidence":{"source":"finance report v3","scope":"batch 42 UTC","method":"compare adjacent dates","observation":"totals agree after alignment"}}
+    ]}).to_string()).unwrap();
+    let result = parse(&["task", "obligations", target, "--json", "--input", file]);
+    assert_eq!(result["gaps"], json!([]));
+    assert_eq!(parse(&read)["obligations"][0]["state"], "satisfied");
+    world.fail(&[
+        "task",
+        "new",
+        "duplicate",
+        "--from",
+        id,
+        "--dod",
+        "do not create",
+    ]);
+}

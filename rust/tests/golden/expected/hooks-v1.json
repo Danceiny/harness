@@ -721,7 +721,7 @@
           "step": 3,
           "exit": 2,
           "out": "",
-          "err": "[harness] Do not stop here.\nThe human's message is not triaged: M-1 \"Can you look at the flaky login test?\".\nSay what each is: `harness inbox triage M-1 --kind task|change|question|decision|feedback|stop|other [--scope project|task|personal] [--task <id>] [--note \"<their intent in one line>\"]`. New work becomes a task: `harness task new \"<title>\" --from M-1 --due <when> --dod \"<acceptance>\"`.\n"
+          "err": "[harness] Do not stop here.\nThe human's message is not triaged: M-1 \"Can you look at the flaky login test?\".\nSay what each is: `harness inbox triage M-1 --kind task|change|question|decision|feedback|stop|other [--scope project|task|personal] [--task <id>] [--note \"<their intent in one line>\"]`. Route distinct outcomes and steps with inbox route. New responsibility: `harness task new \"<title>\" --from M-1 --due <when> --dod \"<acceptance>\"`.\n"
         },
         {
           "step": 4,
@@ -1170,7 +1170,7 @@
           "step": 3,
           "exit": 2,
           "out": "",
-          "err": "[harness] Do not stop here.\nThe human's message is not triaged: M-1 \"Can you look at the flaky login test?\".\nSay what each is: `harness inbox triage M-1 --kind task|change|question|decision|feedback|stop|other [--scope project|task|personal] [--task <id>] [--note \"<their intent in one line>\"]`. New work becomes a task: `harness task new \"<title>\" --from M-1 --due <when> --dod \"<acceptance>\"`.\n"
+          "err": "[harness] Do not stop here.\nThe human's message is not triaged: M-1 \"Can you look at the flaky login test?\".\nSay what each is: `harness inbox triage M-1 --kind task|change|question|decision|feedback|stop|other [--scope project|task|personal] [--task <id>] [--note \"<their intent in one line>\"]`. Route distinct outcomes and steps with inbox route. New responsibility: `harness task new \"<title>\" --from M-1 --due <when> --dod \"<acceptance>\"`.\n"
         },
         {
           "step": 4,

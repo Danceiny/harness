@@ -153,7 +153,12 @@ fn merged(repo: &Path, task: &Task) -> Option<Vec<Piece>> {
         out.push(Piece::whole(began, None));
     }
     let checkout = out.iter().any(|piece| piece.to.is_none());
-    if !checkout && !util::git_changed_files(repo, &head)?.is_empty() {
+    // A merged change may still have local edits. A clean observation of
+    // exactly this commit answers that question for this page alone.
+    if !checkout
+        && crate::task_snapshot::clean_review_head(repo).as_deref() != Some(head.as_str())
+        && !util::git_changed_files(repo, &head)?.is_empty()
+    {
         out.push(Piece::whole(head, None));
     }
     Some(out)
@@ -277,7 +282,7 @@ pub(crate) fn only_pulled(task: &Task) -> Option<String> {
     let reference = ask(repo, &["rev-parse", "--symbolic-full-name", &main])?;
     if parted != head
         || !reference.starts_with("refs/remotes/")
-        || !util::git_status(repo)?.is_empty()
+        || !crate::task_snapshot::current_status(repo)?.is_empty()
     {
         return None;
     }
@@ -670,6 +675,24 @@ when = ["mine*"]
             let from = self.task.base.clone();
             pieces(&self.here, &self.task) == [Piece::whole(from, None)]
         }
+    }
+
+    #[test]
+    fn merged_review_reads_status_once_and_still_finds_later_edits() {
+        let world = World::new("review-merged-status-");
+        commit(&world.here, "mine");
+        world.merge("feat");
+        commit(&world.main, "theirs");
+        let asked = testutil::asked_of_git(world.home.env(), &world.here, || {
+            let page = crate::review::of_task(&world.task).unwrap();
+            assert!(page.contains("What changed: 1 file"), "{page}");
+        });
+        let checks: Vec<_> = asked.iter().filter(|s| s.starts_with("status ")).collect();
+        assert_eq!(checks.len(), 1, "{asked:?}");
+        assert!(checks[0].contains("--ignore-submodules=none"));
+        std::fs::write(world.here.join("test_after_merge.py"), "x = 1\n").unwrap();
+        let page = crate::review::of_task(&world.task).unwrap();
+        assert!(page.contains("test_after_merge.py"), "{page}");
     }
 
     /// Pull request 643 was merged two minutes after it was opened. From then on its task answered for 291

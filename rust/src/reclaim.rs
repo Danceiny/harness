@@ -986,6 +986,7 @@ fn lived_in(path: &Path) -> Result<Option<String>> {
 
 /// Called at the end of a hook: start the background part when there is something for it.
 pub fn kick(root: Option<&Path>) -> Result<()> {
+    crate::commands::resource::recovery::kick();
     if std::env::var(SWITCH).is_ok_and(|value| value == "off") {
         return Ok(());
     }

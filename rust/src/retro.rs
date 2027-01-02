@@ -332,11 +332,17 @@ pub fn summarize(days: i64, project: Option<&Project>) -> Result<Vec<String>> {
             refused.len(),
             grants.len()
         ));
-        if denied.len() >= 2 {
+        // Execution stops include unattended terminals and mistyped targets.
+        // Older tty receipts cannot tell these apart from an explicit no.
+        let explicit = denied
+            .iter()
+            .filter(|event| crate::auth::explicit_denial(event))
+            .count();
+        if explicit >= 2 {
             suggestions.push(format!(
                 "Requests were denied {} times: the agent is reaching for things the human does not \
                  want; say so in memory (`harness memory add --type feedback`).",
-                denied.len()
+                explicit
             ));
         }
     }
@@ -493,6 +499,12 @@ fn idle_approvals(project: Option<&Project>, since: &str, days: i64) -> Option<S
         .collect();
     // Whoever takes an answered request back leaves who had answered it.
     let by_human = |request: &&Value| {
+        if request["state"] == "denied"
+            && request["via"] == "tty"
+            && request["implicit_denial"] != false
+        {
+            return false;
+        }
         !field(request, "by").unwrap_or("").is_empty()
             || !matches!(field(request, "via").unwrap_or(""), "" | "asker")
     };
@@ -520,9 +532,15 @@ fn idle_approvals(project: Option<&Project>, since: &str, days: i64) -> Option<S
     let contract = asked
         .iter()
         .any(|one| !by_human(&one) && field(one, "origin") == Some("contract"));
+    let unconfirmed = ended("denied");
+    let stops = if unconfirmed > 0 {
+        format!(", {unconfirmed} stopped without a confirmed answer")
+    } else {
+        String::new()
+    };
     Some(format!(
         "[context-not-control] {} approval(s) asked for in {} day(s), {} answered by the human: {} lapsed, {} taken \
-         back, {} waiting.{} A question nobody answers protects nothing and holds work up. The human can allow what \
+         back, {} waiting{stops}.{} A question nobody answers protects nothing and holds work up. The human can allow what \
          can be undone (`harness auth grant`) and take out a rule that stops nothing (`harness auth policy --edit`).{}",
         asked.len(),
         days,
@@ -813,6 +831,43 @@ mod tests {
     }
 
     #[test]
+    fn terminal_defaults_count_as_stops_but_not_preferences_or_replies() {
+        let (dir, _env) = sandbox("retro-defaults-");
+        let project = project_in(&dir, "defaults-repo", "defaults");
+        for i in 0..5 {
+            let (r, _) = crate::auth::file_request(
+                Some(&project),
+                "shared-change",
+                &format!("docs-{i}"),
+                "update",
+                "",
+                "",
+                "declared",
+                "",
+                "",
+                "",
+                "",
+                "",
+            )
+            .unwrap();
+            if i < 2 {
+                crate::auth::decline_at_keyboard(r["id"].as_str().unwrap(), "").unwrap();
+            }
+        }
+        let message = idle_approvals(Some(&project), "2000-01-01", 7).unwrap();
+        assert!(message.contains("0 answered by the human"), "{message}");
+        assert!(
+            message.contains("2 stopped without a confirmed answer"),
+            "{message}"
+        );
+        journal::log("auth.denied", None, vec![("via", json!("tty"))]);
+        journal::log("auth.denied", None, vec![("via", json!("chat"))]);
+        let said = summarize(7, None).unwrap().join("\n");
+        assert!(said.contains("4 denied"), "{said}");
+        assert!(!said.contains("Requests were denied"), "{said}");
+    }
+
+    #[test]
     fn the_other_sections_read_the_journal_kinds() {
         let (_dir, _env) = sandbox("retro-lines-");
         journal::log(
@@ -842,8 +897,12 @@ mod tests {
             vec![("scenario", json!("push-force"))],
         );
         journal::log("auth.approve", None, vec![]);
-        journal::log("auth.denied", None, vec![]);
-        journal::log("auth.denied", None, vec![]);
+        journal::log("auth.denied", None, vec![("via", json!("chat"))]);
+        journal::log(
+            "auth.denied",
+            None,
+            vec![("via", json!("tty")), ("implicit_denial", json!(false))],
+        );
         journal::log("auth.auto", None, vec![]);
         journal::log("auth.deny", None, vec![]);
         journal::log("auth.promote", None, vec![]);

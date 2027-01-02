@@ -334,6 +334,8 @@ impl Default for Lanes {
 pub struct Resources {
     /// Give back processes, containers and worktrees by itself once their session or time is over.
     pub auto_reclaim: bool,
+    /// Trusted workspace for pressured cache recovery. Empty selects ~/work for the default home.
+    pub cache_workspace: String,
     /// Say so once when a file system harness works on is this full; 0 never does.
     pub disk_percent: f64,
     /// Say so once when the five-minute load per core is this high; 0 never does.
@@ -346,6 +348,7 @@ impl Default for Resources {
     fn default() -> Self {
         Self {
             auto_reclaim: true,
+            cache_workspace: String::new(),
             disk_percent: 90.0,
             load_per_core: 2.0,
             memory_percent: 90.0,

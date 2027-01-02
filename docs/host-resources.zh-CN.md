@@ -316,6 +316,22 @@ target 或 rust/target。仅回收 debug 或 release 下已完成的 rustc 增�
 
 ## 默认回收冷缓存
 
+**默认按磁盘压力自动回收。** 会话开始、提交提示、停止、会话结束、`harness brief` 和
+`harness resource run` 前台任务退出时，检查 ~/work 所在卷的可用空间。可用空间降至容量的
+3% 或更低时，低优先级后台进程跨仓库发现六类缓存及符合条件的 Cargo 冷构建产物。
+每批执行前复测，恢复到 4% 就停止。水位随卷容量变化，无常驻进程。压力持续时，
+未完成的扫描在 30 秒后的下次事件重试，完成的扫描间隔 15 分钟。每台机器只允许一个回收进程
+执行扫描。`harness resource status` 的 cache_recovery 显示实时水位和最近一次结果。
+
+跳过链接、跨卷目录、证据目录，以及其他用户所有、组可写或全局可写的目录。受管构建的子进程
+持有槽位，发现阶段遇到占用会让路，删除前在准入锁内复核。另用 lsof 检查独立占用，检测 Go
+编译进程，遵守 Cargo 和 Gradle 锁。进程检查只能观察当时状态。要防止删除中途启动新构建，
+各构建应共用同一机器目录并通过资源命令启动。
+
+可在工程师配置 [resources] 下用 cache_workspace 指定其他受信任的绝对目录。使用非默认
+HARNESS_HOME 时须显式指定。设置 auto_reclaim = false 或 HARNESS_HOUSEKEEPING=off
+可停用后台回收。HARNESS_RESOURCE_AUTOCLEAN 的工具列表和 off 同样适用。
+
 **盘点整个工作目录。** 在受信任的工作区外运行下面的命令。第一条只预览，第二条重新校验后执行。
 结果按缓存目录列出条目数、逻辑字节、分配字节和跳过原因。分配字节按文件系统报告的块数计算，
 快照、共享块或同期写入都会影响整盘可用空间。
@@ -330,9 +346,9 @@ harness resource prune --under ~/work --cold-builds --apply
 Git 仓库识别。不会回退到工作区外的全局缓存。Go 按分片遍历，每批执行前检查占用、缓存标记及准入锁。
 --cold-builds 还对 Harness 项目尝试下文的三种 Cargo 冷回收，遵守各自的 24 小时、锁和工作树条件。
 检查独立占用需 lsof。结果中 incomplete 为真时查看各行和 scan_errors。非 Go 预览遇到批次上限时
-标记 partial，执行会继续分批处理。不要在仍有独立写入者的目录上执行。正常构建不会递归扫描工作目录。
+标记 partial，执行会继续分批处理。不要在仍有独立写入者的目录上执行。前台构建无需等待工作区扫描。
 
-`harness resource run` 默认只为直接运行的工具回收已有缓存。Go 对应 go，TypeScript 对应
+`harness resource run` 还会为直接运行的工具回收已有缓存。Go 对应 go，TypeScript 对应
 tsc、npm、pnpm、yarn、bun、npx，Rust 对应 cargo、rustc，Java 对应 gradle、gradlew，
 PHP 对应 php、phpunit、composer，Python 对应 python、python3、pytest、py.test。
 普通 shell 和 make 不推断内部命令。用 HARNESS_RESOURCE_AUTOCLEAN=off 关闭，
@@ -346,7 +362,7 @@ HARNESS_RESOURCE_AUTOCLEAN=off harness resource run -- cargo test
 HARNESS_RESOURCE_AUTOCLEAN=go,ts harness resource run -- make test
 ```
 
-仅前台任务成功退出后尝试自动扫描。按选择项与实际根目录组合，每 24 小时完成一轮。
+单工具扫描仅在前台任务成功退出后触发。按选择项与实际根目录组合，每 24 小时完成一轮。
 每批最多 512 项，或在候选逻辑大小达到 256 MiB 后停止。满批可于下一次任务成功后继续。
 自动回收失败不改变构建退出码。删除期间持有准入锁，阻止新的协作构建启动。任何槽仍被占用
 （包括子进程继承）都会推迟回收。所有写入者应共享同一本地 HARNESS_HOME 并使用该包装命令。

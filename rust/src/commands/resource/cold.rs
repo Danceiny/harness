@@ -101,6 +101,7 @@ pub(super) fn inspect(
     apply: bool,
     mode: &str,
     runtime: Option<&Path>,
+    policy: Option<&super::recovery::Recovery>,
 ) -> Result<Value> {
     let guarded = mode != "cold-deps";
     let project = mode == "cold-project";
@@ -119,7 +120,7 @@ pub(super) fn inspect(
     }
     let ignored = Command::new(crate::util::git_program())
         .current_dir(root)
-        .args(["check-ignore", "-q", "--"])
+        .args(["-c", "core.fsmonitor=false", "check-ignore", "-q", "--"])
         .arg(&deps)
         .status()?;
     if !ignored.success() || !unused(root) {
@@ -195,7 +196,7 @@ pub(super) fn inspect(
     // Workspace sweeps share the same admission boundary as resource run.
     let _admission = if let Some(runtime) = runtime.filter(|_| apply) {
         let lock = crate::util::locked(&super::queue_path(runtime), Duration::from_secs(1))?;
-        if !super::stock::idle(runtime)? {
+        if !super::stock::idle(runtime)? || policy.is_some_and(|p| !p.proceed(runtime)) {
             return Ok(skip("busy"));
         }
         Some(lock)

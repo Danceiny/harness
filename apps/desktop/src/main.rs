@@ -9,10 +9,13 @@ mod install_update;
 mod merge;
 mod orca;
 mod phone;
+mod reader;
+mod snapshot;
+mod startup;
 #[cfg(target_os = "macos")]
 mod update;
 
-use std::sync::{mpsc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
@@ -23,32 +26,13 @@ use tauri::{AppHandle, Emitter, Manager, State, Wry};
 
 use harness::{Kind, Problem};
 use phone::Phones;
+use reader::Desk;
 
 /// One reading of the board, as the window gets it.
 #[derive(Clone, PartialEq, Serialize)]
 struct Reading {
     board: Option<Value>,
     problem: Option<Problem>,
-}
-
-/// One at a time: what the menu bar and the window show is always the newest reading.
-#[derive(Default)]
-struct Desk(Mutex<Shown>);
-
-#[derive(Default)]
-struct Shown {
-    recent: Option<(Instant, Reading)>,
-    waiting: Option<Vec<(String, String)>>,
-    /// The last board that could be read.
-    board: Value,
-}
-
-impl Desk {
-    fn lock(&self) -> MutexGuard<'_, Shown> {
-        self.0
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-    }
 }
 
 fn binary() -> Result<std::path::PathBuf, Problem> {
@@ -58,45 +42,10 @@ fn binary() -> Result<std::path::PathBuf, Problem> {
     })
 }
 
-fn read(app: &AppHandle) -> Reading {
-    let desk = app.state::<Desk>();
-    let mut shown = desk.lock();
-    // Startup, focus and the webview can all request the same slow read. Join it,
-    // including a failed read, instead of running a queue of identical CLI calls.
-    if let Some((at, reading)) = &shown.recent {
-        if at.elapsed() < Duration::from_secs(1) {
-            return reading.clone();
-        }
-    }
-    let reading = match binary().and_then(|binary| harness::board(&binary)) {
-        Ok(board) => {
-            let waiting = harness::waiting(&board);
-            if shown.waiting.as_ref() != Some(&waiting) {
-                show_waiting(app, &waiting);
-                shown.waiting = Some(waiting);
-            }
-            shown.board = board.clone();
-            if let Some(home) = board["engineer"]["home"].as_str() {
-                app.state::<Phones>().belong_to(home.as_ref());
-            }
-            Reading {
-                board: Some(board),
-                problem: None,
-            }
-        }
-        // The menu bar keeps its last count: a board that cannot be read is not an empty one.
-        Err(problem) => Reading {
-            board: None,
-            problem: Some(problem),
-        },
-    };
-    shown.recent = Some((Instant::now(), reading.clone()));
-    reading
-}
-
-#[tauri::command(async)]
-fn board(app: AppHandle) -> Reading {
-    read(&app)
+#[tauri::command]
+async fn board(app: AppHandle) -> Reading {
+    let mut reply = app.state::<Desk>().request();
+    reader::response(reply.recv().await)
 }
 
 #[tauri::command(async)]
@@ -108,7 +57,7 @@ fn impact(days: u32, usage: bool) -> Result<Value, Problem> {
 fn govern(app: AppHandle, input: Value) -> Result<Value, Problem> {
     let result = harness::govern(&binary()?, &input)?;
     if input["action"] != "overview" {
-        app.state::<Desk>().lock().recent = None;
+        app.state::<Desk>().invalidate();
     }
     Ok(result)
 }
@@ -139,7 +88,7 @@ fn continue_task(app: AppHandle, id: String, revision: String) -> Result<Value, 
         }
     }
     let result = harness::continue_task(&binary()?, &id, &revision);
-    app.state::<Desk>().lock().recent = None;
+    app.state::<Desk>().invalidate();
     result
 }
 
@@ -174,7 +123,7 @@ fn accept(app: AppHandle, step: harness::Step) -> Result<Value, Problem> {
     }
     let result = binary().and_then(|binary| harness::accept(&binary, &root, &step));
     ACCEPTING.store(false, Ordering::SeqCst);
-    app.state::<Desk>().lock().recent = None;
+    app.state::<Desk>().invalidate();
     result
 }
 
@@ -229,7 +178,7 @@ fn decide(
     target: String,
 ) -> Result<(), Problem> {
     harness::decide(&binary()?, harness::DESKTOP, &id, &digest, approve, &target)?;
-    app.state::<Desk>().lock().recent = None;
+    app.state::<Desk>().invalidate();
     Ok(())
 }
 
@@ -240,7 +189,7 @@ fn team(app: AppHandle, input: Value) -> Result<Value, Problem> {
         input["action"].as_str(),
         Some("compact" | "snapshot" | "claim_list" | "wake_status" | "preview")
     ) {
-        app.state::<Desk>().lock().recent = None;
+        app.state::<Desk>().invalidate();
     }
     Ok(result)
 }
@@ -282,7 +231,10 @@ fn for_phone(app: &AppHandle, ask: &str, with: &Value) -> Result<Value, Problem>
     }
     let text = |name: &str| with[name].as_str().unwrap_or_default();
     match ask {
-        "board" => Ok(json!(read(app))),
+        "board" => {
+            let mut reply = app.state::<Desk>().request();
+            Ok(json!(reader::response(reply.blocking_recv())))
+        }
         "handoff" => harness::phone_handoff(&binary()?, text("id")),
         "evidence" => {
             // The CLI runs in this folder, and runs what is configured there: only a task's own.
@@ -300,7 +252,10 @@ fn for_phone(app: &AppHandle, ask: &str, with: &Value) -> Result<Value, Problem>
             with["approve"] == true,
             text("target"),
         )
-        .map(|()| Value::Null),
+        .map(|()| {
+            app.state::<Desk>().invalidate();
+            Value::Null
+        }),
         _ => Err(harness::failed(format!("not a question: {ask}"))),
     }
 }
@@ -337,6 +292,13 @@ fn menu(app: &AppHandle, waiting: &[(String, String)]) -> tauri::Result<Menu<Wry
     )?)?;
     #[cfg(target_os = "macos")]
     {
+        menu.append(&MenuItem::with_id(
+            app,
+            "startup-report",
+            "Startup diagnostics",
+            true,
+            None::<&str>,
+        )?)?;
         let updates = app.state::<update::Updates>();
         menu.append(&updates.item)?;
         menu.append(&updates.automatic)?;
@@ -368,38 +330,57 @@ fn open(app: &AppHandle, task: Option<&str>) {
 }
 
 /// Network work never holds the desk lock. Wait after each run so slow checks cannot overlap.
-fn sync_github(changed: mpsc::Sender<()>) {
+fn sync_github(app: AppHandle) {
     loop {
-        if harness::find().as_deref().is_some_and(harness::sync_github) && changed.send(()).is_err()
-        {
-            return;
+        if harness::find().as_deref().is_some_and(harness::sync_github) {
+            app.state::<Desk>().invalidate();
         }
         std::thread::sleep(Duration::from_secs(300));
     }
 }
 
-/// Read again and again, for the menu bar while the window is closed. A slow board is asked for less
-/// often, but a timeout must not leave the window waiting twenty minutes for a retry.
-fn watch(app: AppHandle, changes: mpsc::Receiver<()>) {
+/// One background thread owns all board reads, including tray polling while
+/// the window is closed. Focus and explicit refresh wake it between polls.
+fn watch(app: AppHandle) {
+    let desk = app.state::<Desk>();
     let mut last = None;
+    let mut waiting = None;
+    let mut delay = Duration::ZERO;
     loop {
+        let epoch = desk.begin(delay);
         let started = Instant::now();
-        let reading = read(&app);
-        let mut same = reading.clone();
-        // Every reading carries its own time: that alone is not news.
-        if let Some(board) = same.board.as_mut() {
-            board["at"] = Value::Null;
+        let reading = Arc::new(match binary().and_then(|file| harness::board(&file)) {
+            Ok(board) => Reading {
+                board: Some(board),
+                problem: None,
+            },
+            Err(problem) => Reading {
+                board: None,
+                problem: Some(problem),
+            },
+        });
+        if !desk.publish(epoch, &reading) {
+            continue;
         }
-        if last.as_ref() != Some(&same) {
-            let _ = app.emit("board", &reading);
-            last = Some(same);
+        if let Some(board) = &reading.board {
+            crate::snapshot::remember(board);
         }
-        let delay = (started.elapsed() * 4).clamp(Duration::from_secs(15), Duration::from_secs(60));
-        match changes.recv_timeout(delay) {
-            Ok(()) => app.state::<Desk>().lock().recent = None,
-            Err(mpsc::RecvTimeoutError::Timeout) => {}
-            Err(mpsc::RecvTimeoutError::Disconnected) => std::thread::sleep(delay),
+        if reader::changed(last.as_deref(), &reading) {
+            let _ = app.emit("board", reading.as_ref());
+            // A failed read keeps the last valid tray count and phone pairing.
+            if let Some(board) = &reading.board {
+                if let Some(home) = board["engineer"]["home"].as_str() {
+                    app.state::<Phones>().belong_to(home.as_ref());
+                }
+                let next = harness::waiting(board);
+                if waiting.as_ref() != Some(&next) {
+                    show_waiting(&app, &next);
+                    waiting = Some(next);
+                }
+            }
+            last = Some(reading);
         }
+        delay = (started.elapsed() * 4).clamp(Duration::from_secs(15), Duration::from_secs(60));
     }
 }
 
@@ -481,20 +462,25 @@ fn startup_cover(window: &tauri::WebviewWindow, visible: bool) {
     }
 }
 
-#[tauri::command]
-fn startup_painted(_window: tauri::WebviewWindow) {
-    #[cfg(target_os = "macos")]
-    startup_cover(&_window, false);
-}
-
 fn main() {
+    let timing = startup::Startup::new();
     #[cfg(target_os = "macos")]
     install_update::wait_for_previous();
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    #[cfg(target_os = "macos")]
+    let builder = builder.on_web_content_process_terminate(|webview| {
+        if let Some(window) = webview.app_handle().get_webview_window("main") {
+            startup::recover(&window, "renderer_terminated");
+        }
+    });
+    builder
+        .manage(timing)
         .manage(Desk::default())
         .manage(TaskLink::default())
         .invoke_handler(tauri::generate_handler![
-            startup_painted,
+            startup::startup_painted,
+            startup::startup_metric,
+            snapshot::startup_snapshot,
             board,
             surface,
             impact,
@@ -517,11 +503,15 @@ fn main() {
             phone_remove
         ])
         .setup(|app| {
-            if let Some(window) = app.get_webview_window("main") {
-                #[cfg(target_os = "macos")]
-                startup_cover(&window, true);
-                window.show()?;
-            }
+            let config = &app.config().app.windows[0];
+            #[cfg(target_os = "macos")]
+            startup::launch(
+                &app.state::<startup::Startup>(),
+                config.width,
+                config.height,
+            );
+            let window = tauri::WebviewWindowBuilder::from_config(app.handle(), config)?.build()?;
+            startup::show(&window)?;
             let handle = app.handle().clone();
             let (asked, told) = (handle.clone(), handle.clone());
             app.manage(Phones::new(
@@ -537,6 +527,14 @@ fn main() {
                 .menu(&menu(&handle, &[])?)
                 .on_menu_event(|app, event| match event.id().as_ref() {
                     "open" => open(app, None),
+                    #[cfg(target_os = "macos")]
+                    "startup-report" => {
+                        extern "C" {
+                            fn harness_report();
+                        }
+                        // Tray events are delivered on the main AppKit thread.
+                        unsafe { harness_report() };
+                    }
                     "reload-window" => {
                         if let Some(window) = app.get_webview_window("main") {
                             let _ = window.reload();
@@ -552,11 +550,16 @@ fn main() {
                     other => open(app, other.splitn(3, ' ').nth(2)),
                 })
                 .build(app)?;
-            #[cfg(target_os = "macos")]
-            update::Updates::start(handle.clone());
-            let (changed, changes) = mpsc::channel();
-            std::thread::spawn(move || watch(handle, changes));
-            std::thread::spawn(move || sync_github(changed));
+            let sync = handle.clone();
+            std::thread::spawn(move || watch(handle));
+            // Give WebKit's content, network and GPU processes priority on
+            // launch. The board is local and needs neither network job.
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_secs(15));
+                #[cfg(target_os = "macos")]
+                update::Updates::start(sync.clone());
+                sync_github(sync);
+            });
             Ok(())
         })
         .on_window_event(|window, event| match event {
@@ -567,11 +570,7 @@ fn main() {
                 let _ = window.hide();
             }
             tauri::WindowEvent::Focused(true) => {
-                let app = window.app_handle().clone();
-                std::thread::spawn(move || {
-                    let reading = read(&app);
-                    let _ = app.emit("board", reading);
-                });
+                window.app_handle().state::<Desk>().focus();
             }
             _ => {}
         })

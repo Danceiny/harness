@@ -11,7 +11,7 @@ function boot(load) {
   const code = readFileSync(new URL('./startup.js',import.meta.url),'utf8')
   runInNewContext(code.replace("import('./app.js')",'load()'), {
     document:{getElementById:id=>id==='startup'?shell:status},
-    window:{__TAURI__:{core:{invoke:async name=>calls.push(name)}}},
+    window:{addEventListener(){},__TAURI__:{core:{invoke:async name=>calls.push(name)}}},
     location:{protocol:'tauri:'}, navigator:{language:'zh'},
     requestAnimationFrame:fn=>frames.push(fn),
     setTimeout:(fn,ms)=>{if(ms===750) fallback=fn; else timeout=fn},clearTimeout:()=>{timeout=null},load
@@ -24,7 +24,7 @@ test('native cover waits for a frame but never for a blocked board',()=>{
   ui.frames.shift()()
   assert.deepEqual(ui.calls,[])
   ui.frames.shift()()
-  assert.deepEqual(ui.calls,['startup_painted'])
+  assert.deepEqual(ui.calls,['startup_metric','startup_painted'])
   ui.delay()
   assert.deepEqual(ui.classes,['delayed'])
   assert.match(ui.status.textContent,/重新加载/)
@@ -43,5 +43,5 @@ test('a background window can hand off without animation frames',()=>{
   ui.fallback()
   ui.frames.shift()()
   ui.frames.shift()()
-  assert.deepEqual(ui.calls,['startup_painted'])
+  assert.deepEqual(ui.calls,['startup_metric','startup_painted'])
 })

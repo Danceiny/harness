@@ -5,7 +5,16 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
-- **Mac 版在 WebKit 启动时先显示骨架屏。工作区加载卡住时，可从菜单栏选择 Reload window 重新加载。** <!-- desktop fix desktop-startup-first-paint -->
+- WebKit 绘制前先显示原生骨架屏，网页接手后保留加载提示直到任务返回。 <!-- desktop fix desktop-startup-first-paint -->
+- 在 Mac 菜单栏查看或复制启动各阶段耗时，工作台无法打开时也可用。 <!-- desktop feature desktop-startup-diagnostics -->
+- WebKit 内容进程异常退出后自动重新加载，连续崩溃时停止重试并提示手动恢复。 <!-- desktop fix desktop-renderer-recovery -->
+- 工作台脚本加载失败时，窗口内会立即提供重新加载入口。 <!-- desktop fix desktop-module-retry -->
+- 启动时展示当前账户的只读任务统计与上次同步时间，超过一天或账户不明时不显示。 <!-- desktop feature desktop-count-snapshot -->
+- 手机和桌面共享进行中的读取，等待命令返回期间不再锁住整个工作台。 <!-- desktop fix desktop-phone-reader -->
+- 读取过程中发生写入时丢弃过期结果，避免旧状态覆盖新操作。 <!-- desktop fix desktop-stale-write -->
+- 后台轮询只有时间变化时不再重绘任务。 <!-- desktop fix desktop-unchanged-poll -->
+- 治理模块按需加载，加载失败可在任务治理页重试，其他页面仍可使用。 <!-- desktop fix desktop-lazy-governance -->
+- 从 Mac 菜单栏重新加载卡住的窗口，无需退出应用或中断手机访问。 <!-- desktop fix desktop-manual-reload -->
 - **任务启动的东西，从任何目录登记的都找得到，也能归还。** <!-- cli fix leases-by-task -->
   从别的项目、或不在任何项目里为任务登记的租约，以前任务的 `leases` 项和 `harness gc --task` 都看不到：服务还在运行，这一项却判
   `PASS`，任务可以完成。现在两者都按任务查找。只归还登记给这个任务的；属于别的任务的、没有登记给任何任务的、hook 在别的项目里发现的，

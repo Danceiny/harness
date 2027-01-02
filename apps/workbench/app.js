@@ -27,6 +27,17 @@ const state = {
   typed: {}, deciding: '', movedAt: 0,
   phones: null, pairing: { address: '', code: '' }, busy: false,
 }
+const desktop = Boolean(tauri && !panel && !onPhone)
+let ready = false
+if (desktop) {
+  const shell = document.getElementById('startup')
+  // Optional and in parallel with the live load. An old host, missing asset
+  // or unreadable summary must never delay or prevent a fresh board.
+  import('./snapshot.js').then(async ({showSnapshot})=>{
+    if (await showSnapshot(cmd=>tauri.core.invoke(cmd),shell,state.lang))
+      window.dispatchEvent(new CustomEvent('harness-snapshot'))
+  }).catch(()=>{})
+}
 const words = () => WORDS[state.lang]
 const usage = surface((cmd,args)=>tauri.core.invoke(cmd,args),
   ()=>Boolean(tauri && !onPhone && !state.demo && !panel?.expired))
@@ -687,7 +698,7 @@ function select(name, folder = '') {
   state.page = null
   if (!state.demo) collaboration?.reload()
   if (name === 'impact') return loadImpact(period)
-  if (name === 'governance') return governance.reload()
+  if (name === 'governance') return openGovernance()
   draw()
 }
 function choose(key, reveal = true) {
@@ -730,7 +741,7 @@ function sidebar(data) {
         panel && navigate('home','layers'),
         navigate('waiting','inbox',data && desktopRows('attention').length),
         navigate('all','layers'), tauri && navigate('bulletins','list'), tauri && navigate('team','team'), tauri && navigate('impact','chart'),
-        governance && navigate('governance','history')
+        tauri && navigate('governance','history')
       ]),
       projects.size > 0 && el('section', { class:'projects' }, el('h2', {},tr('项目','Projects')),
         [...projects].sort((a,b) => b[1]-a[1]).map(([name, total]) =>
@@ -1219,7 +1230,7 @@ function paintDesk(view) {
   bar.querySelector('.side-scroll').scrollTop = railTop
   const full = phone ? el('div',{class:'pair-page'},button('back',[icon('back'),words().back],()=>go(null)),phonesPage()) :
     section === 'home' ? data ? manager.page() : landing() :
-    section === 'governance' ? governance.page() : section === 'impact' ? impactPage() :
+    section === 'governance' ? governance?.page() ?? governancePlaceholder() : section === 'impact' ? impactPage() :
     dashboard ? collaboration.page(section==='bulletins') : single ? landing() : null
   view.replaceChildren(...drawn([
     drawer && small.matches && button('dismiss','',()=>{drawer=false;draw()},{class:'scrim','aria-label':words().back}),
@@ -1323,6 +1334,10 @@ function draw() {
   const task = state.page && board() && [...board().open, ...board().closed].find(task => task.id === state.page)
   if (!onPhone) {
     paintDesk(view)
+    if (desktop && !ready && state.board && !state.problem && !state.demo) {
+      ready = true
+      window.dispatchEvent(new CustomEvent('harness-ready'))
+    }
   } else {
     document.getElementById('bar').replaceChildren(...drawn([
       task || state.page === PHONES ? button('back', `← ${w.back}`, () => go(null)) : el('strong', {}, w.board),
@@ -1356,10 +1371,16 @@ function draw() {
   if (typeof caret === 'number') find(held)?.setSelectionRange?.(caret, caret)
 }
 
-const orca = tauri && !onPhone ? (await import('./orca.js')).orcaPanel({
+// Load the inspector's dependencies concurrently. Governance and its job
+// history are substantial and are only needed when that section is opened.
+const [agent,accept,attention,team,management,reviewModule] = onPhone ? [] : await Promise.all([
+  tauri && import('./orca.js'), import('./accept.js'), import('./attention.js'),
+  tauri && import('./team.js'), panel && import('./manager.js'), import('./review.js')
+])
+const orca = tauri && !onPhone ? agent.orcaPanel({
   el,button,tr,icon,invoke:perform
 }) : null
-const accepting = !onPhone ? (await import('./accept.js')).acceptPanel({
+const accepting = !onPhone ? accept.acceptPanel({
   el,button,tr,icon,draw,say,wrong,refresh,
   invoke:perform,
   context:()=>({demo:Boolean(state.demo),board:board(),stale:Boolean(state.problem),pretend:words().pretend,staleText:words().stale,orca}),
@@ -1370,26 +1391,51 @@ const accepting = !onPhone ? (await import('./accept.js')).acceptPanel({
     draw()
   },
 }) : null
-const attention = !onPhone ? await import('./attention.js') : null
-const governance = tauri && !onPhone ? (await import('./governance.js')).governDesk({
-  el,button,tr,draw,wrong,refresh,board,openTask,clock,
-  live:()=>!state.demo && !panel?.expired, stale:()=>!board() || !!state.problem,
-  invoke:input=>perform('govern',{input}),
-  menu:()=>small.matches && tool('menu','menu',tr('导航','Navigation'),()=>{drawer=true;draw()}),
-}) : null
-const collaboration = tauri && !onPhone ? (await import('./team.js')).teamDesk({
+let governance, loadingGovernance, governanceFailed = false
+function governancePlaceholder() {
+  return el('section',{class:'impact-page'},el('div',{class:'impact-inner'},
+    small.matches && tool('menu','menu',tr('导航','Navigation'),()=>{drawer=true;draw()}),
+    el('h1',{},captions().governance),
+    governanceFailed ? [
+      el('p',{role:'alert'},tr('任务治理加载失败','Could not load task governance')),
+      button('govern-retry',tr('重试','Retry'),openGovernance)
+    ] : el('p',{role:'status'},tr('正在加载…','Loading…'))))
+}
+async function openGovernance() {
+  if (governance) return governance.reload()
+  if (loadingGovernance) return draw()
+  governanceFailed = false
+  draw()
+  try {
+    loadingGovernance = import('./governance.js')
+    const {governDesk} = await loadingGovernance
+    governance = governDesk({
+      el,button,tr,draw,wrong,refresh,board,openTask,clock,
+      live:()=>!state.demo && !panel?.expired, stale:()=>!board() || !!state.problem,
+      invoke:input=>perform('govern',{input}),
+      menu:()=>small.matches && tool('menu','menu',tr('导航','Navigation'),()=>{drawer=true;draw()}),
+    })
+  } catch {
+    governanceFailed = true
+  } finally {
+    loadingGovernance = null
+  }
+  if (section!=='governance' || state.demo || panel?.expired) return
+  return governance ? governance.reload() : draw()
+}
+const collaboration = tauri && !onPhone ? team.teamDesk({
   el,button,tr,draw,say,wrong,refresh,board,openTask,select,live:()=>!state.demo && !panel?.expired,
   invoke:perform,
   menu:()=>small.matches && tool('menu','menu',tr('导航','Navigation'),()=>{drawer=true;draw()}),
 }) : null
-const manager = panel ? (await import('./manager.js')).managerDesk({
+const manager = panel ? management.managerDesk({
   el,button,tr,clock,board,state,panel,draw,say,wrong,words,refresh,requestCard,openTask,
   active:()=>section==='home' && !document.hidden && !panel.expired,
   review:row=>{select('waiting');choose(row.key)},
   menu:()=>small.matches && tool('menu','menu',tr('导航','Navigation'),()=>{drawer=true;draw()}),
   capture:()=>collaboration.capture(''),extras:()=>collaboration.rows(),progress:()=>select('all'),
 }) : null
-const review = !onPhone ? (await import('./review.js')).reviewDesk({
+const review = !onPhone ? reviewModule.reviewDesk({
   el,button,tr,draw,board,openTask,select,clock,storage,
   showChecks:()=>{
     tab='checks'
@@ -1435,10 +1481,12 @@ if (tauri) {
       refresh('restore')
     })
   } else {
-    await tauri.event.listen('board', event => receive(event.payload))
-    await tauri.event.listen('phones', event => { state.phones = event.payload; draw() })
-    await tauri.event.listen('task', event => { if (state.demo) forget(); state.demo = null; openTask(event.payload) })
-    if (orca) await tauri.event.listen('open-task-link',followLink)
+    await Promise.all([
+      tauri.event.listen('board', event => receive(event.payload)),
+      tauri.event.listen('phones', event => { state.phones = event.payload; draw() }),
+      tauri.event.listen('task', event => { if (state.demo) forget(); state.demo = null; openTask(event.payload) }),
+      orca && tauri.event.listen('open-task-link',followLink),
+    ])
   }
   draw()
   await refresh()
@@ -1450,8 +1498,8 @@ if (tauri) {
       collaboration.reload()
     },30000)
   }
-  if (governance) setInterval(()=>{
-    if (section==='governance' && !document.hidden && !state.demo && !panel?.expired &&
+  if (!onPhone) setInterval(()=>{
+    if (governance && section==='governance' && !document.hidden && !state.demo && !panel?.expired &&
         !document.activeElement?.matches('input,select') && getSelection().isCollapsed) governance.poll()
   },5000)
   if (orca && !panel) await followLink()

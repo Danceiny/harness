@@ -1286,3 +1286,161 @@ fn one_yes_covers_the_same_merge_through_the_gate_and_a_declaration() {
         "nothing was filed for the refusal"
     );
 }
+
+/// The prompt shows how often the target was approved before, and how to say always — for an
+/// ordinary question about a target. Once the human says always, the target is not asked about again.
+#[test]
+fn the_prompt_counts_the_targets_approvals_and_offers_always() {
+    use std::io::Write as _;
+    let home = Home::new();
+    let bin = env!("CARGO_BIN_EXE_harness");
+    let repo = home.0.join("user/repo");
+    home.run(
+        "git",
+        &[
+            "remote",
+            "add",
+            "origin",
+            "git@github.com:acme/ask-line.git",
+        ],
+    );
+    let engineer = home.0.join("home/engineers/default");
+    let config = engineer.join("engineer.toml");
+    let settings = fs::read_to_string(&config).unwrap();
+    fs::write(
+        &config,
+        settings.replace(
+            "[notify]\ncommand = \"\"",
+            "[notify]\ncommand = 'cat >> \"$HOME/notices\" && echo >> \"$HOME/notices\"'",
+        ) + "\n[auth]\nchannels = [\"test\"]\n",
+    )
+    .unwrap();
+    let notices = home.0.join("user/notices");
+    fs::write(&notices, "").unwrap();
+    let bodies = || -> Vec<String> {
+        fs::read_to_string(&notices)
+            .unwrap()
+            .lines()
+            .filter(|line| !line.trim().is_empty())
+            .filter_map(|line| {
+                let notice = serde_json::from_str::<Value>(line).unwrap();
+                // Only the asks; saying always is confirmed to the human by another notice.
+                (notice["kind"] == "approval")
+                    .then(|| notice["body"].as_str().unwrap_or_default().to_string())
+            })
+            .collect()
+    };
+    let gate = |at: &str, merge: &str| -> (i32, String) {
+        let mut child = home
+            .in_dir(bin, at, &repo)
+            .args(["hook", "pre-tool", "--agent", "claude"])
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(
+                json!({
+                    "session_id": "s",
+                    "cwd": repo,
+                    "tool_name": "Bash",
+                    "tool_input": {"command": merge}
+                })
+                .to_string()
+                .as_bytes(),
+            )
+            .unwrap();
+        let out = child.wait_with_output().unwrap();
+        (
+            out.status.code().unwrap_or(-1),
+            String::from_utf8_lossy(&out.stdout).into_owned(),
+        )
+    };
+    let human = |at: &str, args: &[&str]| -> (i32, String) {
+        let out = home
+            .in_dir(bin, at, &repo)
+            .env("HARNESS_HUMAN_CHANNEL", "test")
+            .args(args)
+            .output()
+            .unwrap();
+        (
+            out.status.code().unwrap_or(-1),
+            format!(
+                "{}{}",
+                String::from_utf8_lossy(&out.stdout),
+                String::from_utf8_lossy(&out.stderr)
+            ),
+        )
+    };
+    let merge = "gh pr merge 12 --squash";
+
+    // First ask: nothing approved before, and the way to say always is right there.
+    let merge = "gh pr merge 12 --squash";
+    assert_eq!(gate("2027-01-02T00:10:00Z", merge).0, 2);
+    let first = bodies();
+    assert_eq!(first.len(), 1, "{first:?}");
+    assert!(
+        first[0].contains(&format!("Always:  harness auth approve R-")),
+        "{}",
+        first[0]
+    );
+    assert!(
+        first[0].contains("--always   (approved 0 times before for this target)"),
+        "{}",
+        first[0]
+    );
+    let id = |body: &str| -> String {
+        body.lines()
+            .find_map(|line| line.strip_prefix("Deny:    harness auth deny "))
+            .unwrap()
+            .to_string()
+    };
+    let one = id(&first[0]);
+
+    // Approved once: the next ask for the same target counts it.
+    assert_eq!(
+        human("2027-01-02T00:20:00Z", &["auth", "approve", &one]).0,
+        0
+    );
+    assert_eq!(
+        gate("2027-01-02T00:21:00Z", merge).0,
+        0,
+        "the one yes is spent"
+    );
+    assert_eq!(gate("2027-01-02T00:22:00Z", merge).0, 2);
+    let second = bodies();
+    assert_eq!(second.len(), 2, "{second:?}");
+    assert!(
+        second[1].contains("--always   (approved 1 time before for this target)"),
+        "{}",
+        second[1]
+    );
+    let two = id(&second[1]);
+    assert_ne!(two, one);
+
+    // Said always: the same target is not asked about again, and no policy file changed.
+    let policy = fs::read_to_string(engineer.join("policy.toml")).unwrap_or_default();
+    assert_eq!(
+        human(
+            "2027-01-02T00:30:00Z",
+            &["auth", "approve", &two, "--always"]
+        )
+        .0,
+        0
+    );
+    assert_eq!(
+        fs::read_to_string(engineer.join("policy.toml")).unwrap_or_default(),
+        policy
+    );
+    assert_eq!(gate("2027-01-02T00:31:00Z", merge).0, 0, "asked no more");
+    assert_eq!(
+        gate("2027-01-02T00:32:00Z", "gh pr merge 13 --squash").0,
+        0,
+        "always was said to the target: every merge of that repository"
+    );
+    assert_eq!(bodies().len(), 2, "nobody was asked again");
+}

@@ -5361,24 +5361,74 @@ fn tell_human(policy: &Policy, request: &mut Value, project: Option<&Project>) -
         };
         (kind, format!("\n\n{}", detail.join("\n")))
     };
-    let notified = notify::send(
-        "approval",
+    let (title, body) = the_ask(
+        policy,
+        request,
         &format!("{}: {} ({})", kind, title, scope),
-        &format!(
-            "{}{}\n\nApprove: harness auth {}   (or type `{}` in the chat)\n\
-             Deny:    harness auth deny {}",
-            what, detail, answer, answer, ident
-        ),
-        project,
-        &task,
-        &ident,
-        true,
-    )?;
+        &format!("{}{}", what, detail),
+        &answer,
+    );
+    let notified = notify::send("approval", &title, &body, project, &task, &ident, true)?;
     // One that was told through another keeps that mark until a message of its own arrives: the next look tries again.
     if notified {
         record_told(request, true, "")?;
     }
     Ok(())
+}
+
+/// The ask as the human reads it: how to approve, how to refuse, and — for an ordinary question
+/// about a target of its own — how often that target was approved before and how to say always.
+fn the_ask(
+    policy: &Policy,
+    request: &Value,
+    title: &str,
+    what: &str,
+    answer: &str,
+) -> (String, String) {
+    let body = format!(
+        "{}\n\nApprove: harness auth {}   (or type `{}` in the chat)\n\
+         Deny:    harness auth deny {}{}",
+        what,
+        answer,
+        answer,
+        text_field(request, "id"),
+        standing_line(policy, request)
+    );
+    (title.to_string(), body)
+}
+
+/// `Always:  … --always   (approved 3 times before for this target)`: where one yes can stand,
+/// the human sees how often they have said it, and how to stop being asked. A red line, a change
+/// freeze, a prepared or assisted question and a contract are asked every time and say nothing
+/// of always; a question with no target of its own has nothing to stand for. The count is of
+/// the yeses the journal holds for this very target. Nothing in the policy changes.
+fn standing_line(policy: &Policy, request: &Value) -> String {
+    let scenario = text_field(request, "scenario");
+    let scope = text_field(request, "scope");
+    if red(request)
+        || frozen(request).is_some()
+        || request["prepared"] == true
+        || !text_field(request, "assistance").is_empty()
+        || kind_of(text_field(request, "origin")) == "contract"
+        || scope.is_empty()
+        || scope == WILDCARD
+        || policy.mode(scenario) == DENY
+    {
+        return String::new();
+    }
+    let project = text_field(request, "project");
+    let before = journal::tail(2000, &["auth.approve"], "")
+        .into_iter()
+        .filter(|event| {
+            event["project_id"] == project
+                && event["scenario"] == scenario
+                && event["scope"] == scope
+        })
+        .map(|event| 1 + event["also"].as_array().map_or(0, Vec::len))
+        .sum::<usize>();
+    let ident = text_field(request, "id");
+    let times = if before == 1 { "time" } else { "times" };
+    format!("\nAlways:  harness auth approve {ident} --always   (approved {before} {times} before for this target)")
 }
 
 /// A request can keep its id while moving to a red line. Bind the receipt
@@ -14408,6 +14458,113 @@ mod tests {
                 Some("owner-decision")
             );
         }
+    }
+
+    // --- the ask ----------------------------------------------------------------------------------
+
+    #[test]
+    fn an_ordinary_question_shows_how_often_its_target_was_approved_and_how_to_say_always() {
+        let _home = Home::new("auth-always-line-");
+        let (_dir, repo) = repo_dir("auth-always-line-");
+        // A repository of this test's own: the count is kept per target, and other tests
+        // in this process ask about acme/shop too.
+        testutil::git(
+            &repo,
+            &[
+                "git",
+                "remote",
+                "add",
+                "origin",
+                "git@github.com:acme/ask-line.git",
+            ],
+        );
+        let main = project_with(&repo, "");
+        let policy = load_policy(Some(&main), false);
+        let ask =
+            |request: &Value| the_ask(&policy, request, "title", "what", &answer_for(request)).1;
+        let first = gate_in(&main, &repo, "gh pr merge 12 --squash", "t1");
+        let ident = first.request["id"].as_str().unwrap().to_string();
+        let body = ask(&get_request(&ident).unwrap());
+        assert!(
+            body.starts_with("what\n\nApprove: harness auth approve"),
+            "{body}"
+        );
+        assert!(
+            body.contains(&format!(
+                "Always:  harness auth approve {ident} --always   (approved 0 times before for this target)"
+            )),
+            "{body}"
+        );
+        // Approved and spent once: the next question for the same target counts it.
+        decide(&ident, true, "tty", false, "", false, "").unwrap();
+        assert_eq!(
+            gate_in(&main, &repo, "gh pr merge 12 --squash", "t2").action,
+            ALLOW
+        );
+        let again = gate_in(&main, &repo, "gh pr merge 12 --squash", "t3");
+        let body = ask(&again.request);
+        assert!(
+            body.contains("(approved 1 time before for this target)"),
+            "{body}"
+        );
+        // The target is the repository: another pull request of it counts the same.
+        let other = gate_in(&main, &repo, "gh pr merge 13 --squash", "t4");
+        assert!(
+            ask(&other.request).contains("(approved 1 time before for this target)"),
+            "{}",
+            ask(&other.request)
+        );
+    }
+
+    #[test]
+    fn a_red_line_a_freeze_a_prepared_question_and_a_contract_say_nothing_of_always() {
+        let _home = Home::new("auth-always-none-");
+        let (_dir, repo) = repo_dir("auth-always-none-");
+        shop(&repo);
+        let red_line = project_with(
+            &repo,
+            "\n[[auth.rule]]\nid = \"merge\"\nscenario = \"shared-change\"\nlevel = \"red\"\n\
+             command = '^gh pr merge'\n",
+        );
+        let policy = load_policy(Some(&red_line), false);
+        let ask =
+            |request: &Value| the_ask(&policy, request, "title", "what", &answer_for(request)).1;
+        let asked = gate_in(&red_line, &repo, "gh pr merge 12 --squash", "t1");
+        assert_eq!(asked.level, RED);
+        let body = ask(&asked.request);
+        assert!(!body.contains("Always"), "{body}");
+
+        // A question filed during a change freeze says nothing of always, whatever the clock.
+        let main = project_with(&repo, "");
+        let policy = load_policy(Some(&main), false);
+        let asked = gate_in(&main, &repo, "gh pr merge 12 --squash", "t2");
+        let mut frozen = asked.request.clone();
+        frozen["freeze"] =
+            json!({"reason": "Year-end release freeze", "until": "2999-01-01T00:00:00Z"});
+        let body = the_ask(&policy, &frozen, "title", "what", &answer_for(&frozen)).1;
+        assert!(!body.contains("Always"), "{body}");
+
+        // A question an agent prepared for the tool gate is single-use, and says nothing of always.
+        let prepared = gate_in(&main, &repo, "gh pr merge 12 --squash", "t3");
+        let mut prepared = prepared.request.clone();
+        prepared["prepared"] = json!(true);
+        let body = the_ask(&policy, &prepared, "title", "what", &answer_for(&prepared)).1;
+        assert!(!body.contains("Always"), "{body}");
+
+        let (contract, _) = file_contract(
+            &main,
+            "owner-decision",
+            "verify",
+            "Loosen done",
+            &["the terms".to_string()],
+            "because",
+            "mark",
+            "",
+            "",
+        )
+        .unwrap();
+        let body = the_ask(&policy, &contract, "title", "what", &answer_for(&contract)).1;
+        assert!(!body.contains("Always"), "{body}");
     }
 
     // --- one merge, one question -----------------------------------------------------------------

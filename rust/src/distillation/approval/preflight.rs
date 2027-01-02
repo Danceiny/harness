@@ -131,9 +131,7 @@ fn proof_wrapper(row: &Value, candidate: &Value, require_task_arg: bool) -> bool
         && action.remote.is_empty()
         && action.env.is_empty()
         && action.redirects.is_empty()
-        && !prefix.iter().any(|s| {
-            s.name() == "gh" && matches!(s.args(), [pr, merge, ..] if pr=="pr" && merge=="merge")
-        })
+        && !prefix.iter().any(|s| crate::environments::merge_repository(s).is_some())
 }
 
 // Only the opening attributes of the candidate and strictly earlier
@@ -648,6 +646,9 @@ mod tests {
             command.replace("org/shop", "other/shop"),
             command.replace("--squash", "--admin --squash"),
             command.replace("cd .", PINNED),
+            command.replace("cd .", "gh api -X PUT repos/org/shop/pulls/3/merge"),
+            command.replace("cd .", "gh -R org/shop pr merge 3 --merge"),
+            command.replace("cd .", "glab mr accept 3"),
             format!("{command} && echo ok"),
             format!("echo ignored # {command}"),
         ] {

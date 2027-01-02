@@ -15,16 +15,25 @@ fn tasks<'a>(c: &'a Case<'_>) -> impl Iterator<Item = Option<(&'a str, &'a str)>
         })
 }
 
-fn merge_scope(row: &Value) -> Option<&str> {
+fn merge_scope(row: &Value) -> Option<String> {
     let scope = family(field(row, "scope"));
-    if row["rule"] == "shared-change.pull-request-merge" {
-        return Some(
-            scope
-                .strip_prefix("pull-request-merge:")
-                .unwrap_or_default(),
-        );
+    if let Some(repo) = scope.strip_prefix("pull-request-merge:") {
+        return Some(repo.to_ascii_lowercase());
     }
-    scope.strip_prefix("pull-request-merge:")
+    // A declaration may carry a custom or default scope. The same parser
+    // as the gate detects the operation without resolving a local remote.
+    let commands = auth::read(field(row, "command"), "");
+    let mut merges = commands
+        .iter()
+        .filter_map(crate::environments::merge_repository);
+    if let Some(repo) = merges.next() {
+        if merges.next().is_some() {
+            return Some(String::new());
+        }
+        return Some(repo.unwrap_or_default().to_ascii_lowercase());
+    }
+    (row["rule"] == "shared-change.pull-request-merge" || scope == "pull-request-merge")
+        .then(String::new)
 }
 
 fn pull_request(row: &Value) -> Option<(String, u64)> {
@@ -63,6 +72,7 @@ pub(super) fn report(data: &[Case<'_>], cutoff: Option<Moment>, frozen: &[Option
     let mut by_task = BTreeMap::new();
     let mut prs = BTreeMap::new();
     let mut unresolved = BTreeSet::new();
+    let scopes: Vec<_> = data.iter().map(|c| merge_scope(c.row)).collect();
     let mut unknown_merge = vec![false; data.len()];
     let mut parent: Vec<_> = (0..data.len()).collect();
     for (i, c) in data.iter().enumerate() {
@@ -70,9 +80,9 @@ pub(super) fn report(data: &[Case<'_>], cutoff: Option<Moment>, frozen: &[Option
         let same_pr = if let Some(key) = pull_request(c.row) {
             prs.insert(key, i)
         } else {
-            if let Some(scope) = merge_scope(c.row) {
+            if let Some(scope) = &scopes[i] {
                 unknown_merge[i] = true;
-                unresolved.insert(scope.to_ascii_lowercase());
+                unresolved.insert(scope.as_str());
             }
             None
         };
@@ -102,9 +112,9 @@ pub(super) fn report(data: &[Case<'_>], cutoff: Option<Moment>, frozen: &[Option
         if group.iter().any(|&i| {
             unknown_merge[i]
                 || tasks(&data[i]).any(|t| t.is_none())
-                || merge_scope(data[i].row).is_some_and(|repo| {
-                    unresolved.contains("") || unresolved.contains(&repo.to_ascii_lowercase())
-                })
+                || scopes[i]
+                    .as_deref()
+                    .is_some_and(|repo| unresolved.contains("") || unresolved.contains(repo))
         }) {
             unknown += held;
             continue;
@@ -159,6 +169,37 @@ mod tests {
     fn evaluate(rows: &[Value], predictions: &[Option<bool>]) -> Value {
         let data = super::super::cases(rows, at(100));
         report(&data, Some(at(10)), predictions)
+    }
+
+    #[test]
+    fn custom_scopes_cannot_hide_a_merge_from_the_independence_audit() {
+        let _home = crate::testutil::Home::new("merge-scope-");
+        for command in [
+            "gh pr merge 2 --repo acme/shop --merge",
+            "gh -R acme/shop pr merge 2 --merge",
+            "gh api -X PUT repos/acme/shop/pulls/2/merge",
+            "glab mr accept 2 --repo=acme/shop",
+            "gh pr merge 2 --merge",
+        ] {
+            let mut earlier = merge("T-a", 1, 2, true);
+            let mark = auth::fingerprint(command);
+            earlier["command"] = json!(command);
+            earlier["fingerprint"] = json!(mark);
+            for scope in ["shared-change", "custom", "pull-request-merge"] {
+                earlier["scope"] = json!(format!("{scope}#{}", &mark[..10]));
+                let rows = [
+                    earlier.clone(),
+                    merge("T-b", 11, 2, false),
+                    row("T-c", 12, false),
+                ];
+                let audit = evaluate(&rows, &[None, Some(true), Some(false)]);
+                assert_eq!(audit["unknown_rows"], 1, "{command}");
+                assert_eq!(audit["eligible_for_target"], false);
+            }
+        }
+        for command in ["gh pr merge --help", "gh api repos/acme/shop/pulls/2/merge"] {
+            assert!(merge_scope(&json!({"command":command})).is_none());
+        }
     }
 
     #[test]

@@ -3662,6 +3662,11 @@ pub fn cmd_retro(args: &Args) -> Result<i32> {
     Ok(EXIT_OK)
 }
 
+/// Prepare a task for independent review or follow its delivery through recipient feedback.
+pub fn cmd_delivery(args: &Args) -> Result<i32> {
+    crate::deliveries::live::command(args)
+}
+
 /// `harness record`: the engineer's closure record, read-only. Per project, the current period
 /// against the previous equal-length one — closed tasks (exposure), per-closed-task counts of
 /// corrections, stop-gate blocks, unsupported claims and decisions, each kept check's hits, and
@@ -5876,7 +5881,7 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
         "growth" => cmd_growth,
         "estimate" => cmd_estimate,
         "delivery review" | "delivery track" | "delivery effort" | "delivery use"
-        | "delivery outcome" | "delivery report" => crate::deliveries::live::command,
+        | "delivery outcome" | "delivery report" => cmd_delivery,
         "record" => cmd_record,
         "economics score" => cmd_economics,
         "economics diff" => cmd_economics_diff,

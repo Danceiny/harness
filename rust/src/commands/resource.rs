@@ -4,6 +4,7 @@
 //! an interactive reserve, a priority queue that ages waiting jobs, and a per-parent slot budget.
 mod cold;
 mod stock;
+pub(crate) use stock::recovery;
 
 use super::say;
 use crate::{
@@ -1501,8 +1502,9 @@ fn cmd_run(args: &Args) -> Result<i32> {
     update?;
     drop(guard);
     if status.success() {
-        stock::after_success(&root);
+        stock::after_success(&root, program_name.as_deref().unwrap_or(""), argv);
     }
+    recovery::kick();
     Ok(status
         .code()
         .unwrap_or_else(|| 128 + status.signal().unwrap_or_default()))
@@ -1678,7 +1680,7 @@ fn report(disk: Option<&Args>) -> Result<i32> {
     }
     say(
         &json!({"slots":cfg.slots,"cpus":std::thread::available_parallelism().ok().map(|n|n.get()),
-        "memory_kib":memory_kib(),"filesystem":output("df",&["-Pk",root.to_str().unwrap_or(".")]),
+        "cache_recovery":recovery::status(&root),"memory_kib":memory_kib(),"filesystem":output("df",&["-Pk",root.to_str().unwrap_or(".")]),
         "pressure":pressure,"interactive_slots":cfg.reserve,"parent_slots":cfg.parent_slots,
         "aging_per_sec":cfg.aging_per_sec,
         "heavy_limit":heavy_limit(cfg.slots, pressure["level"].as_str().unwrap_or("ok")),
@@ -1689,12 +1691,32 @@ fn report(disk: Option<&Args>) -> Result<i32> {
 }
 
 fn cmd_prune(args: &Args) -> Result<i32> {
-    let go = args.flag("go");
-    let ts = args.flag("ts");
-    if !go && !ts {
-        return Err(HarnessError::new("select --go, --ts or both"));
+    let kinds: Vec<_> = stock::KINDS.into_iter().filter(|k| args.flag(k)).collect();
+    if !args.opt("under").is_empty() {
+        let selected = if kinds.is_empty() {
+            &stock::KINDS[..]
+        } else {
+            &kinds
+        };
+        let report = stock::workspace::run(
+            &root()?,
+            Path::new(args.opt("under")),
+            selected,
+            args.flag("cold-builds"),
+            args.flag("apply"),
+        )?;
+        say(&report.to_string());
+        return Ok(0);
     }
-    let report = stock::sweep(&root()?, go, ts, args.flag("apply"), false)?;
+    if args.flag("cold-builds") {
+        return Err(HarnessError::new("--cold-builds requires --under"));
+    }
+    if kinds.is_empty() {
+        return Err(HarnessError::new(
+            "select --go, --ts, --rust, --java, --php or --python",
+        ));
+    }
+    let report = stock::sweep(&root()?, &kinds, args.flag("apply"), false)?;
     say(&report.to_string());
     Ok(0)
 }
@@ -1705,6 +1727,34 @@ fn cmd_archive(args: &Args) -> Result<i32> {
         crate::transcript_archive::migrate(&project, args.flag("apply"), args.flag("restore"))?;
     say(&json!({"entries":rows}).to_string());
     Ok(0)
+}
+
+fn cargo_target(root: &Path, path: &str) -> Result<PathBuf> {
+    let target = root.join(path);
+    if target.canonicalize().ok().as_ref() != Some(&target)
+        || !target
+            .join(".rustc_info.json")
+            .symlink_metadata()
+            .is_ok_and(|m| m.is_file())
+        || ![root.join("Cargo.toml"), root.join("rust/Cargo.toml")]
+            .iter()
+            .any(|p| p.symlink_metadata().is_ok_and(|m| m.is_file()))
+    {
+        return Err(HarnessError::new(
+            "expected a local Cargo target and manifest",
+        ));
+    }
+    let tracked = Command::new(util::git_program())
+        .current_dir(root)
+        .args(["-c", "core.fsmonitor=false"])
+        .args(["ls-files", "--", path])
+        .output()?;
+    if !tracked.status.success() || !tracked.stdout.is_empty() {
+        return Err(HarnessError::new(
+            "refusing tracked outputs or unknown git state",
+        ));
+    }
+    Ok(target)
 }
 
 // Explicit legacy import boundary. Do not infer ownership from disk usage.
@@ -1723,29 +1773,7 @@ fn cmd_reclaim(args: &Args) -> Result<i32> {
     }
     let mut entries = Vec::new();
     for path in paths {
-        let target = root.join(&path);
-        if target.canonicalize().ok().as_ref() != Some(&target)
-            || !target
-                .join(".rustc_info.json")
-                .symlink_metadata()
-                .is_ok_and(|m| m.is_file())
-            || ![root.join("Cargo.toml"), root.join("rust/Cargo.toml")]
-                .iter()
-                .any(|p| p.symlink_metadata().is_ok_and(|m| m.is_file()))
-        {
-            return Err(HarnessError::new(
-                "expected a local Cargo target and manifest",
-            ));
-        }
-        let tracked = Command::new(util::git_program())
-            .current_dir(&root)
-            .args(["ls-files", "--", &path])
-            .output()?;
-        if !tracked.status.success() || !tracked.stdout.is_empty() {
-            return Err(HarnessError::new(
-                "refusing tracked outputs or unknown git state",
-            ));
-        }
+        let target = cargo_target(&root, &path)?;
         let mut modes = ["cold-deps", "cold-tests", "cold-project"]
             .into_iter()
             .filter(|mode| args.flag(mode));
@@ -1753,7 +1781,14 @@ fn cmd_reclaim(args: &Args) -> Result<i32> {
             if modes.next().is_some() {
                 return Err(HarnessError::new("select only one cold cleanup mode"));
             }
-            entries.push(cold::inspect(&root, &target, args.flag("apply"), mode)?);
+            entries.push(cold::inspect(
+                &root,
+                &target,
+                args.flag("apply"),
+                mode,
+                None,
+                None,
+            )?);
             continue;
         }
         for profile in ["debug", "release"] {
@@ -1762,7 +1797,7 @@ fn cmd_reclaim(args: &Args) -> Result<i32> {
             if inc.canonicalize().ok().as_ref() != Some(&inc) {
                 continue;
             }
-            collect_sessions(&base, &inc, args.flag("apply"), &mut entries)?;
+            collect_sessions(&base, &inc, args.flag("apply"), &mut entries, None)?;
         }
     }
     say(&json!({"entries":entries}).to_string());
@@ -1780,7 +1815,13 @@ fn existing_lock(p: &Path) -> Result<Option<File>> {
     Ok(Some(f))
 }
 
-fn collect_sessions(base: &Path, inc: &Path, apply: bool, rows: &mut Vec<Value>) -> Result<()> {
+fn collect_sessions(
+    base: &Path,
+    inc: &Path,
+    apply: bool,
+    rows: &mut Vec<Value>,
+    mut budget: Option<&mut stock::Budget>,
+) -> Result<()> {
     use std::os::unix::fs::MetadataExt;
     let mut locks = Vec::new();
     for name in [".cargo-lock", ".cargo-build-lock", ".cargo-artifact-lock"] {
@@ -1804,12 +1845,16 @@ fn collect_sessions(base: &Path, inc: &Path, apply: bool, rows: &mut Vec<Value>)
     if inc.metadata()?.dev() != device {
         return Err(HarnessError::new("incremental directory crosses a mount"));
     }
+    let mut objects = stock::RustObjects::default();
     for krate in fs::read_dir(inc)? {
         let krate = krate?;
         if !krate.file_type()?.is_dir()
             || !crate_name.is_match(&krate.file_name().to_string_lossy())
             || krate.metadata()?.dev() != device
         {
+            continue;
+        }
+        if budget.is_some() && krate.path().join(".git").exists() {
             continue;
         }
         'sessions: for item in fs::read_dir(krate.path())? {
@@ -1832,6 +1877,7 @@ fn collect_sessions(base: &Path, inc: &Path, apply: bool, rows: &mut Vec<Value>)
             };
             let mut files = Vec::new();
             let mut bytes = 0;
+            let mut allocated = 0;
             for file in fs::read_dir(&path)? {
                 let file = file?;
                 let meta = file.metadata()?;
@@ -1842,23 +1888,41 @@ fn collect_sessions(base: &Path, inc: &Path, apply: bool, rows: &mut Vec<Value>)
                     rows.push(json!({"path":path,"action":"unknown_contents"}));
                     continue 'sessions;
                 }
+                if budget.is_some() && !objects.eligible(base, &file.path(), &meta) {
+                    continue 'sessions;
+                }
                 bytes += meta.len();
-                files.push((file.path(), meta.ino()));
+                if meta.nlink() == 1 {
+                    allocated += meta.blocks() * 512;
+                }
+                files.push((file.path(), meta));
             }
             if !files.iter().any(|(f, _)| f.ends_with("dep-graph.bin")) {
                 continue;
             }
+            if let Some(limit) = budget.as_deref_mut() {
+                if !limit.reserve(bytes) {
+                    if limit.full {
+                        return Ok(());
+                    }
+                    continue;
+                }
+            }
             if apply {
-                for (file, ino) in files {
+                for (file, before) in files {
                     let meta = file.symlink_metadata()?;
-                    if !meta.is_file() || meta.dev() != device || meta.ino() != ino {
+                    if !meta.is_file()
+                        || meta.dev() != device
+                        || meta.ino() != before.ino()
+                        || (budget.is_some() && !stock::unchanged(&before, &meta))
+                    {
                         return Err(HarnessError::new("changed incremental session"));
                     }
                     fs::remove_file(file)?;
                 }
                 fs::remove_dir(&path)?;
             }
-            rows.push(json!({"path":path,"logical_bytes":bytes,"action":if apply {"removed"}else{"preview"}}));
+            rows.push(json!({"path":path,"logical_bytes":bytes,"allocated_bytes":allocated,"action":if apply {"removed"}else{"preview"}}));
         }
     }
     Ok(())

@@ -15,6 +15,44 @@ All notable changes to this project are recorded here. The format follows
   where the task began. The task stays where it was while its folder is there, in another repository, and in a checkout
   that lacks some of its commits, which are then named. When harness gives a worktree back, it names the open tasks
   that were checked there ([how](docs/concepts.md#task)).
+- Show a native placeholder before WebKit paints and keep a loading view until tasks arrive. <!-- desktop fix desktop-startup-first-paint -->
+- Inspect or copy startup timings from the Mac menu bar, even if the workbench is unavailable. <!-- desktop feature desktop-startup-diagnostics -->
+- After a WebKit content process crash, the window reloads automatically. Repeated crashes stop at a manual retry. <!-- desktop fix desktop-renderer-recovery -->
+- A failed workbench module now offers an immediate retry inside the window. <!-- desktop fix desktop-module-retry -->
+- See the last sync time and read-only task counts during startup when a recent summary belongs to the selected account. <!-- desktop feature desktop-count-snapshot -->
+- Paired phones and the desktop share in-flight reads without locking the desk during a CLI call. <!-- desktop fix desktop-phone-reader -->
+- A change made while tasks are loading invalidates the older result before it can replace the new task state. <!-- desktop fix desktop-stale-write -->
+- Unchanged background polls no longer refresh the task view merely because the clock advanced. <!-- desktop fix desktop-unchanged-poll -->
+- A missing governance module no longer blocks other pages. Retry it from Task governance. <!-- desktop fix desktop-lazy-governance -->
+- Reload a stalled window from the Mac menu bar without quitting the app or stopping phone access. <!-- desktop fix desktop-manual-reload -->
+- **What a task started is found and given back from any directory.** <!-- cli fix leases-by-task -->
+  A lease registered for a task from another project, or from outside any project, was invisible to the task's `leases`
+  item and to `harness gc --task`: the server still ran, the item said `PASS` and the task could be finished. Both now go
+  by the task. Only what is registered for that task is given back; what belongs to another task, to none, or was found by
+  a hook in another project, stays. Without `--task`, `harness gc` does what it did. `harness gc --task` works where there
+  is no project, and there `harness lease add` counts what it registers for the task in hand. The `--cleanup` command of a
+  lease now runs in the workspace the lease was registered in, or in that directory when there was no project, and no
+  longer in the project you give it back from. When that place is gone, `harness gc` runs it in an empty directory, because
+  in another checkout the same names are other things, and says so; `harness lease release <id>` runs it where you are. A
+  task that moved to another checkout no longer needs `gc --all`.
+- **Successful jobs now reclaim cold caches by default.** <!-- cli feature default-cold-caches -->
+  `harness resource run` selects Go, TypeScript, Rust, Gradle, PHPUnit or Python from the tool
+  invoked and collects rebuildable entries unmodified for seven days while idle.
+  Set HARNESS_RESOURCE_AUTOCLEAN=off to disable. [Scope and preview](docs/host-resources.md).
+- Recover cold workspace caches automatically when disk space runs low. Active builds take priority. <!-- cli feature cache-pressure-recovery -->
+- **Preview build caches across worktrees in one command.** <!-- cli feature workspace-cache-reclamation -->
+  `harness resource prune --under ~/work` discovers nested caches and reports bytes by root.
+  Add --apply to collect in batches. [Scope and limits](docs/host-resources.md).
+- **`--task` takes a part of a task id in every command that uses it, as its help says, and refuses a task that does not exist.** <!-- cli fix task-option-names-a-task -->
+  `prove`, `auth request`, `worker use`, `worker deliver`, `evidence list` and `archive` took the words as typed: a run
+  proven for `load-test` was kept under `load-test`, and the evidence of the task did not show it. A name that fitted no
+  task went through without a word, also in `verify` and `report`, which then went on without the task. A part of an id
+  now becomes the whole id. A name that fits no task, or more than one, is an error: nothing runs and nothing is
+  recorded. The whole id of a task that was handed to somebody else is refused too, also when another id begins with it.
+  `team wake` and `decision propose` refused a part of an id and take it now, and `harness clock --task` works outside a
+  project. Without `--task` nothing changes. The evidence of a task that is no longer here is still listed under its
+  whole id, and the list says so. What was recorded earlier under a part of an id keeps that name;
+  `harness evidence list` shows it.
 - **Cleaning up after the tests no longer hits a run that is still going, and nobody waits for it.** <!-- test gate-leaves-nothing-behind -->
   `scripts/rust-test.sh` deletes what a killed run left behind, and asks `ps` whether that run is over. In a sandbox on a
   Mac `ps` cannot start, and in another time zone or language it tells another start time: then a run that was still going
@@ -24,10 +62,41 @@ All notable changes to this project are recorded here. The format follows
   waited for it, with its slot and its time limit running, and a run that was stopped had a few seconds for it: a busy Mac
   whose security software looks at every file removes as few as eight in a second. What another user's run left stays, and
   so does what does not say whose it is.
+- **Give agents a specific check before they ask.** <!-- cli fix approval-context-check -->
+  A protected push around an input block or a pinned merge inside a proof can prompt a check.
+  A contrary example in the same project suspends that clue. Replay separates these estimates,
+  repeat checks and missed quick withdrawals. Filings in the same second now train together
+  so request IDs cannot change a prediction.
+- **Keep one approval request for a pinned merge.** <!-- cli fix approval-pinned-order -->
+  The method, repository and full head can appear in any order after the PR number.
+  The command must match exactly at execution. Manual decision counts exclude unconfirmed
+  terminal stops. Withdrawal forecasts separate returned approvals from unanswered requests.
+- **Separate policy stops, timeouts and expired approvals in replay.** <!-- cli fix approval-wait-recovery -->
+  The end of a task's wait budget leaves the request open. Concurrent retries share one form
+  suggestion for five seconds when the initial wait ends.
+- **Keep terminal defaults out of approval training.** <!-- cli fix approval-keyboard-default -->
+  Empty input, EOF and a mistyped target still prevent execution. Only explicit new refusals
+  teach a negative preference. Legacy terminal records alone cannot validate refusal detection.
+- **Check the PR result before repeating a spent merge request.** <!-- cli fix approval-spent-merge-check -->
+  An exact retry on the same task and checkout first checks the outcome. A merge retried outside
+  its original proof command can also prompt a check. A fresh execution still needs
+  authorization. Approval replay separates withdrawals after an answer and excludes late predictions
+  from graded observations. A separate offline comparison tests a cold-start hypothesis for pinned merges.
 - **Work that another session hands out no longer counts as something you said.** <!-- cli fix given-is-not-said -->
   Where one session starts another in Claude's desktop app, and where Orca dispatches work, the instructions stand where a person types. `harness session distill` sent them to the model as your words, so a proposal could quote them as what you want, and `harness govern` counted them among your requests. Both now go by who began the turn and by how such instructions open. The sessions stay in `harness session list` under the same titles; one in which nobody but a program spoke is not read. Where a tool does not say who wrote a message, it still counts as yours ([what is sent](docs/sessions.md#what-they-are-worth-remembering)). Proposals from before keep their mark: read the quote before you keep one. In `harness govern`, sessions with such work come up for review once more: what you decided stays decided, and what was open waits for that review.
 - **What you type while Qoder is at work counts as yours.** <!-- cli fix typed-while-qoder-works -->
   It was left out of digests and of the review of past requests. Sessions that hold such words come up for review once more.
+- **Start from documents and a goal, then reuse a reviewed method across roles.** <!-- cli feature scoped-org-methods -->
+  [Field work and workflows](docs/workflow.md) check source material without Git and use the current project's
+  capabilities for live checks. A private suggestion needs submission and role review. Public and directed editions
+  need separate confirmation and local adoption. Verified withdrawals take effect on sync.
+- **The report of a subagent no longer counts as the human's word.** <!-- cli fix agent-reports-are-not-messages -->
+  The report of a subagent and the message of another session were logged as messages from the human (`M-1`), and a
+  command that asks for the human's word with `--from` took them for it. They are no longer logged, and what the human
+  wrote in the same prompt still is, also when it names a tag of the agent tool. Reports logged before stay in the log,
+  and `harness inbox list --all` marks them. Every command that takes the human's word now refuses them and says why.
+  A report no longer starts a new turn: refused stops add up until the human writes again (`max_blocks_per_turn`)
+  ([details](docs/concepts.md#inbox-the-front-desk)).
 
 ## [0.2.26] - 2027-01-01
 - Record desktop workbench action outcomes separately from CLI exits. <!-- cli feature desktop-observations -->
@@ -103,6 +172,8 @@ All notable changes to this project are recorded here. The format follows
   On a busy Mac `lsof` often needs more than five seconds. The scan then treated every stdio peer as unchecked, and a server whose client had gone stayed `unknown` instead of `orphan`.
 - **The Orca plugin's `--try` demo installs the release the plugin itself ships.** <!-- cli fix orca-demo-pin -->
   `orca/handoff.sh` was still pinned to v0.2.3 and to that release's installer digest, while `orca/src/version.ts`, the installer digest in `orca/src/commands.ts` and the release the panel installs had all moved to v0.2.22; `orca/README.md` and the panel's confirmation named v0.2.3 as well. The demo now downloads v0.2.22 and verifies the digest `commands.ts` trusts, the worker copy is regenerated with `node orca/embed-demo.mjs`, and `node orca/demo-smoke.mjs` refuses a demo pinned to another revision or another digest, reading both from the sources that own them. Its evidence assertions accept the `(E-…) FAIL(1)` line v0.2.22 prints.
+- **`harness schedule --rank rec05` orders ready tasks by REC-05: promotion after four hours, damage from observed harm, a reason for every pair (Refs [#707](https://github.com/Danceiny/harness/issues/707)).** <!-- cli feature rec05-rank-ordering -->
+  `rust/src/schedule_rank.rs` is a faithful Rust port of `experiments/rec-05/schedule.py`: the same 17 fixtures and 2 closed-loop scenarios replay against their hand-written expectations (`cargo test --test schedule_rank`, table in the test output). With `--rank rec05`, `harness schedule` uses it: a task ready for `promote_after` (14,400 s) is promoted ahead of every later arrival, otherwise ready tasks go by actual damage (observed harm on the tasks a unit serves or blocks along `needs`/merge edges, each source counted once, cycles named on both sides), then ready time, then key; each row carries `rank`, `lane`, `promoted`, `rec05_damage`, `ahead`/`behind` and the pair reasons. A cycle leaves both tasks waiting with `死锁：T-a → T-b → T-a` while independent work stays ready; a declared-urgent/P0 label with no observed harm has zero damage and ranks behind harmed and promoted tasks; continuous higher-damage arrivals cannot hold a task past its four-hour promotion. Without the flag the preview is unchanged (`--rank priority`). `cargo test --test rec05_rank` checks the same rules through the real binary in a scratch home.
 
 ## [0.2.22] - 2026-12-31
 - Managed collectors can require a separate write-only bearer key. <!-- cli feature managed-ingestion-key -->

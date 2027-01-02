@@ -54,6 +54,14 @@ pub fn identify(
     keys: &[String],
     cell: &BTreeMap<String, String>,
 ) -> Result<Identified> {
+    identify_at(sources, keys, cell, "")
+}
+pub fn identify_at(
+    sources: &Sources,
+    keys: &[String],
+    cell: &BTreeMap<String, String>,
+    instance: &str,
+) -> Result<Identified> {
     let (local, remote): (Vec<_>, Vec<_>) = keys
         .iter()
         .cloned()
@@ -79,6 +87,7 @@ pub fn identify(
         Op::Identify,
         Request {
             task: sources.task.to_string(),
+            instance: instance.into(),
             keys: remote,
             params,
             ..Default::default()
@@ -102,6 +111,12 @@ pub fn identify(
         );
     }
     out.needs_human = response.needs_human;
+    if !instance.is_empty() && response.instances != [instance] {
+        crate::bail!(
+            "instance drift: expected {instance}, got {:?}",
+            response.instances
+        )
+    }
     out.instance = response.instances.first().cloned().unwrap_or_default();
     for (key, mut fact) in response.facts {
         // A wildcard expansion or extra fact must respect the same ownership as an exact key.

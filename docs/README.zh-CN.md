@@ -26,6 +26,7 @@
 | [桌面 app](desktop.zh-CN.md) · [English](desktop.md) | 想在一个窗口里看到什么在等你决定、什么真的做完了——预览版，需从源码构建 |
 | [Android app](android.zh-CN.md) · [English](android.md) | 想在手机上看到同样的内容，直接连你的电脑——预览版，需从源码构建 |
 | [配置](configuration.zh-CN.md) · [English](configuration.md) | 正在编辑 `engineer.toml`、`project.toml` 或通知渠道 |
+| [按目标生成验证工作流](workflow.zh-CN.md) · [English](workflow.md) | 用领域经验和企业现场能力生成与核验任务计划 |
 | [测试环境提供方协议](testbed-protocol.zh-CN.md) · [English](testbed-protocol.md) | 正在写从 harness 到公司泳道、配置中心、设备或沙箱的桥接器 |
 | [编写桥接器](bridge-guide.zh-CN.md) · [English](bridge-guide.md) | 想一步步从空文件写到能通过一致性测试的桥接器 |
 | [命令参考](cli.zh-CN.md) · [English](cli.md) | 需要一条命令、一个退出码或一个配方 |

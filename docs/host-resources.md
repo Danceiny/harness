@@ -514,25 +514,64 @@ Only known cache files are unlinked. The next edit may compile more slowly. Carg
 dependencies, binaries, Go modules, package stores and arbitrary paths are never collected
 by this operation. No automatic adoption of old build directories.
 
-## Automatic Go and TypeScript cache reclamation
+## Automatic cold cache reclamation
 
-Preview existing entries first. Select either compiler or both. The explicit apply
-rescans before removal. It never needs a prior inventory or a managed scratch marker.
+**Pressure recovery is on by default.** Session start, prompt, stop, session end,
+`harness brief` and the end of a foreground `harness resource run` sample free bytes on
+the volume containing ~/work. At or below 3% free a low-priority worker discovers all six
+cache kinds and eligible cold Cargo builds across checkouts. It checks again before each
+batch and stops at 4% free. Both thresholds scale with volume capacity. No resident daemon.
+If pressure persists, the next event retries after 30 seconds for an incomplete pass or
+15 minutes for a completed one. A single machine lock prevents concurrent recovery passes.
+Use `harness resource status` to see cache_recovery, its watermarks and last receipt.
+
+Discovery skips links, other volumes, evidence directories and directories owned by others
+or writable by group or world. A managed build holds a slot through its child. The worker
+yields to occupied slots during discovery and rechecks admission before deletion.
+It also requires lsof, checks for independent Go compilers and respects Cargo and Gradle
+locks. Open-file and process checks are snapshots. Use a shared machine home and the
+resource wrapper to exclude new builds during deletion.
+
+Set cache_workspace in the engineer's [resources] table for another trusted absolute
+directory. A nonstandard HARNESS_HOME requires this explicit root. Set auto_reclaim to
+false or HARNESS_HOUSEKEEPING=off to disable background recovery. HARNESS_RESOURCE_AUTOCLEAN
+also applies to pressure recovery, including tool lists and off.
+
+**Inventory a workspace.** Run from outside the trusted directory. The first command previews,
+the second rechecks before applying. Each row reports a cache root, item count, logical and
+allocated bytes and the outcome. Allocated bytes count filesystem blocks. Snapshots, shared
+blocks and concurrent writers affect the change in volume free space.
 
 ```sh
-harness resource prune --go --ts
-harness resource prune --go --ts --apply
+harness resource prune --under ~/work --cold-builds
+harness resource prune --under ~/work --cold-builds --apply
 ```
 
-To enable automatic collection, set HARNESS_RESOURCE_AUTOCLEAN to go, ts or go,ts
-on the outer resource run process. Leave it unset to disable it. For example:
+With --under all six tools are selected unless narrowed by flags such as --go. Stay on
+one filesystem, skip symlinks, Git internals, .harness and package stores. Go and Gradle
+caches use markers. Other tools require a Git checkout. Global caches outside the directory
+are never used as a fallback. Go traverses shards once, checking open handles, markers and
+admission at each commit. --cold-builds also tries all three Cargo cold modes below for
+Harness projects, respecting their age, lock and checkout requirements. Checking independent
+users requires lsof. If incomplete is true, inspect scan_errors and the individual rows.
+Non-Go previews reaching a batch limit report partial. Apply continues in batches.
+Stop independent writers before applying. Foreground jobs never wait for workspace traversal.
+
+By default, `harness resource run` collects existing caches for the directly invoked tool.
+It recognizes go, tsc/npm/pnpm/yarn/bun/npx, cargo/rustc, gradle/gradlew,
+php/phpunit/composer and python/python3/pytest/py.test. Shells and make do not imply
+any tool. Set HARNESS_RESOURCE_AUTOCLEAN=off to disable or auto to restore the default.
+A comma-separated selection of go, ts, rust, java, php and python overrides detection.
+Select one or more tools to preview manually. Adding --apply rescans and removes eligible entries.
 
 ```sh
-HARNESS_RESOURCE_AUTOCLEAN=go harness resource run -- go test ./...
-HARNESS_RESOURCE_AUTOCLEAN=ts harness resource run -- tsc --build
+harness resource prune --go --ts --rust --java --php --python
+harness resource prune --rust --java --apply
+HARNESS_RESOURCE_AUTOCLEAN=off harness resource run -- cargo test
+HARNESS_RESOURCE_AUTOCLEAN=go,ts harness resource run -- make test
 ```
 
-Only successful foreground jobs trigger a scan. Allow one completed sweep per selection
+Only successful jobs trigger the separate per-tool scan. Allow one completed sweep per selection
 and resolved roots per 24 hours. A batch stops after 512 entries or once the selected
 logical size reaches 256 MiB. A full batch can continue on the next success.
 Automatic errors do not change the build exit code. The admission lock excludes new
@@ -546,9 +585,21 @@ off for caches used by independent writers. Stop such writers before manual appl
 * TypeScript considers ignored, untracked .tsbuildinfo files in the current Git checkout.
   Check compiler metadata and skip files above 16 MiB, node_modules, vendor, dist and
   release directories. No package manager prune, dependency uninstall or output cleanup.
-* Both use a seven-day modification age. Go refreshes timestamps on use, while TypeScript
+* Rust checks completed incremental sessions in ignored, untracked target or rust/target
+  directories. Require Cargo and session locks and only known cold files in each session.
+  Keep binaries, dependencies and lock files. An object also linked in the same
+  profile's deps as a .rcgu.o keeps that copy. Other hard links block removal.
+* Java checks Gradle task cache keys under GRADLE_USER_HOME (default ~/.gradle) in
+  caches/build-cache-1 and takes a file lock before removal. Keep project outputs,
+  Gradle dependencies and Maven repositories.
+* PHP checks ignored, untracked PHPUnit result JSON in .phpunit.result.cache or
+  .phpunit.cache/test-results. Test ordering by failure or duration may change.
+  Keep vendor and application caches.
+* Python checks ignored, untracked CPython bytecode in __pycache__ with corresponding
+  sources. Skip .venv, venv, site-packages and external caches.
+* All use a seven-day modification age. Go refreshes timestamps on use, while TypeScript
   metadata may be read without being rewritten. The next build may rebuild metadata.
-  Skip links and recheck file identity and timestamps before unlinking individual files.
+  Skip other links and recheck file identity and timestamps before unlinking individual files.
   Report logical bytes, which may differ from free-space changes. Rerun after interruption.
 
 Run tests/go-ts-stock.sh from the repository root after building the debug binary.

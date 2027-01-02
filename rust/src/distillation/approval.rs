@@ -1,5 +1,6 @@
 //! Local, advisory only. Rebuild from retained answers so withdrawal and
 //! retention take effect without a second copy of the authorization ledger.
+mod merge;
 pub(crate) mod preflight;
 pub(crate) mod shadow;
 use super::evaluation::Rule;
@@ -16,6 +17,16 @@ fn field<'a>(r: &'a Value, key: &str) -> &'a str {
 fn first(r: &Value) -> &Value {
     r.get("prior_denial").unwrap_or(r)
 }
+fn implicit_denial(row: &Value) -> bool {
+    let r = first(row);
+    r["state"] == "denied" && r["via"] == "tty" && r["implicit_denial"] == true
+}
+// Preserve the historical denominator, but old keyboard records cannot
+// establish that a person explicitly chose no in the validation period.
+fn legacy_tty_denial(c: &Case<'_>) -> bool {
+    let r = first(c.row);
+    !c.yes && r["via"] == "tty" && !r["implicit_denial"].is_boolean()
+}
 fn label(row: &Value) -> Option<bool> {
     let r = first(row);
     if row.get("prior_denial").is_some() && r["state"] != "denied" {
@@ -27,7 +38,7 @@ fn label(row: &Value) -> Option<bool> {
     }
     match field(r, "state") {
         "used" | "approved" | "expired" => Some(true),
-        "denied" => Some(false),
+        "denied" if !implicit_denial(row) => Some(false),
         _ => None,
     }
 }
@@ -223,8 +234,11 @@ fn replay(rows: &[Value], now: util::Moment) -> Value {
     let mut baseline = Score::default();
     let mut states = BTreeMap::new();
     let mut adaptive = Score::default();
+    let mut pilot = merge::Pilot::new(&data);
+    let (mut sparse, mut conflicting, mut missing_context) = (0usize, 0usize, 0usize);
     let mut frozen = Score::default();
     let mut validation_denied = 0;
+    let mut validation_legacy = 0;
     let mut cold = 0;
     let mut starts: Vec<_> = data.iter().map(|c| c.opened).collect();
     starts.sort_unstable();
@@ -256,7 +270,7 @@ fn replay(rows: &[Value], now: util::Moment) -> Value {
         };
         *states.entry(state).or_insert(0usize) += 1;
     }
-    for c in &data {
+    for (index, c) in data.iter().enumerate() {
         let h = history(
             &data,
             c.opened,
@@ -267,7 +281,21 @@ fn replay(rows: &[Value], now: util::Moment) -> Value {
         if h.scenario.yes + h.scenario.no == 0 {
             cold += 1
         }
-        adaptive.observe(h.predict(), c.yes);
+        let prediction = h.predict();
+        if prediction.is_none() {
+            if ["project", "scenario", "scope"]
+                .iter()
+                .any(|k| field(c.row, k).is_empty())
+            {
+                missing_context += 1;
+            } else if h.scenario.yes > 0 && h.scenario.no > 0 {
+                conflicting += 1;
+            } else if h.scenario.yes + h.scenario.no > 0 {
+                sparse += 1;
+            }
+        }
+        adaptive.observe(prediction, c.yes);
+        pilot.observe(&data, index, c.opened, prediction, false);
         if let Some(split) = cutoff.filter(|t| c.opened >= *t) {
             let prior = history(
                 &data,
@@ -277,7 +305,9 @@ fn replay(rows: &[Value], now: util::Moment) -> Value {
                 field(c.row, "scope"),
             );
             frozen.observe(prior.predict(), c.yes);
+            pilot.observe(&data, index, split, prior.predict(), true);
             validation_denied += usize::from(!c.yes);
+            validation_legacy += usize::from(legacy_tty_denial(c));
         }
         exact.observe(h.exact.unanimous(), c.yes);
         related.observe(h.related.unanimous(), c.yes);
@@ -290,6 +320,7 @@ fn replay(rows: &[Value], now: util::Moment) -> Value {
     }
     let denied = data.iter().filter(|c| !c.yes).count();
     let tested = frozen.correct + frozen.wrong + frozen.abstained;
+    let both_classes = validation_denied > validation_legacy && validation_denied < tested;
     json!({"schema":"harness.auth.replay/v1","total":rows.len(),"states":states,"labeled":data.len(),
         "unscored_or_duplicate":rows.len()-data.len(),"denied":denied,
         "once":data.iter().filter(|c| first(c.row)["once"]==true).count(),
@@ -297,13 +328,18 @@ fn replay(rows: &[Value], now: util::Moment) -> Value {
         "exact":exact,"family":related,"scenario_majority":majority,"always_yes_baseline":baseline,
         "reconsidered":rows.iter().filter(|r|r.get("prior_denial").is_some()).count(),
         "unknown":unknown,"invalid_timing":invalid,"duplicate_rows":duplicates,
+        "implicit_denials":rows.iter().filter(|r|implicit_denial(r)).count(),
+        "legacy_tty_denials":data.iter().filter(|c|legacy_tty_denial(c)).count(),
         "cold_start":cold,"adaptive":adaptive,
+        "abstention_causes":{"unseen":cold-missing_context,"missing_context":missing_context,
+            "sparse":sparse,"conflict":conflicting},
+        "merge_hypothesis":pilot.report(data.len(),tested,both_classes),
         "holdout":{"start":cutoff.map(util::iso),"total":tested,"denied":validation_denied,"adaptive":frozen},
         "routing_estimate":routing(rows,now),
         "preflight_estimate":preflight::estimate(rows,now),
         "full_history_perfect":!data.is_empty() && adaptive.correct==data.len(),
-        "target_met": validation_denied>0 && validation_denied<tested && frozen.correct==tested && adaptive.wrong==0 && adaptive.abstained==0,
-        "holdout_perfect_with_both_classes":validation_denied>0 && validation_denied<tested && frozen.correct==tested,
+        "target_met": both_classes && frozen.correct==tested && adaptive.wrong==0 && adaptive.abstained==0,
+        "holdout_perfect_with_both_classes":both_classes && frozen.correct==tested,
         "interruptions_saved":Value::Null})
 }
 
@@ -314,7 +350,7 @@ fn observed(rows: &[Value], events: &[Value], now: util::Moment) -> Value {
     let index: BTreeMap<_, _> = rows.iter().map(|r| (field(r, "id"), r)).collect();
     let mut first_wait = BTreeMap::new();
     for e in events {
-        if e["kind"] == "auth.request" {
+        if e["kind"] != "auth.prompt_deferred" {
             continue;
         }
         let id = field(e, "request");
@@ -357,6 +393,83 @@ fn observed(rows: &[Value], events: &[Value], now: util::Moment) -> Value {
         "unresolved":unresolved,"ambiguous_order":ambiguous})
 }
 
+// A policy stop happens before filing, so it may have neither a project
+// nor a request. Keep these events separate from all answer denominators.
+fn policy_blocks(events: &[Value], now: util::Moment) -> Value {
+    let (mut guard, mut push, mut other) = (0usize, 0usize, 0usize);
+    for event in events {
+        if event["kind"] != "auth.deny"
+            || !util::parse_iso(field(event, "ts")).is_ok_and(|t| t <= now)
+        {
+            continue;
+        }
+        match field(event, "rule") {
+            "self-approval" => guard += 1,
+            "shared-change.protected-push" => push += 1,
+            _ => other += 1,
+        }
+    }
+    json!({"events":guard+push+other,"self_approval_guard":guard,"protected_push":push,"other":other})
+}
+
+// Request counts, including sibling checkouts. An overrun only marks the
+// end of a task's wait budget. It can precede either approval or expiry.
+fn wait_outcomes(rows: &[Value], now: util::Moment) -> (Value, Value) {
+    let (mut approved, mut unanswered, mut unknown) = (0usize, 0usize, 0usize);
+    let (mut waits, mut later, mut used, mut tied, mut invalid) =
+        (0usize, 0usize, 0usize, 0usize, 0usize);
+    for row in rows {
+        let mark = field(row, "overtime");
+        if mark.is_empty() && row["state"] != "expired" {
+            continue;
+        }
+        let opened = util::parse_iso(field(row, "created")).ok();
+        let end = util::parse_iso(field(row, "decided")).ok();
+        let ordered = opened.zip(end).is_some_and(|(a, b)| a <= b && b <= now);
+        let has_yes = matches!(field(row, "state"), "approved" | "used" | "expired")
+            && !matches!(field(row, "via"), "" | "asker")
+            && ordered;
+        if row["state"] == "expired" {
+            if has_yes {
+                approved += 1;
+            } else if ordered
+                && field(row, "via").is_empty()
+                && field(row, "by").is_empty()
+                && row.get("prior_denial").is_none()
+            {
+                unanswered += 1;
+            } else {
+                unknown += 1;
+            }
+        }
+        if mark.is_empty() {
+            continue;
+        }
+        let Some(at) = util::parse_iso(mark)
+            .ok()
+            .filter(|t| opened.is_some_and(|a| a <= *t && *t <= now))
+        else {
+            invalid += 1;
+            continue;
+        };
+        if row["state"] != auth::PENDING && (!ordered || end.is_some_and(|t| t < at)) {
+            invalid += 1;
+            continue;
+        }
+        waits += 1;
+        if end == Some(at) {
+            tied += 1;
+        } else if has_yes {
+            later += 1;
+            used += usize::from(row["state"] == "used");
+        }
+    }
+    (
+        json!({"after_approval":approved,"without_answer_evidence":unanswered,"unknown":unknown}),
+        json!({"requests":waits,"approved_later":later,"used_after_approval":used,"ambiguous_order":tied,"invalid_timing":invalid}),
+    )
+}
+
 pub(crate) fn report(project: &Project, everywhere: bool) -> util::Result<Value> {
     if !super::permits_local_recall(project) {
         crate::bail!("Local distillation is unavailable or paused.")
@@ -364,29 +477,68 @@ pub(crate) fn report(project: &Project, everywhere: bool) -> util::Result<Value>
     let rows = auth::requests((!everywhere).then_some(project), &[])?;
     let now = util::now();
     let mut result = replay(&rows, now);
-    let events = crate::journal::tail(usize::MAX, &["auth.prompt_deferred", "auth.request"], "");
+    let mut kinds = vec!["auth.prompt_deferred", "auth.request"];
+    if everywhere {
+        kinds.push("auth.deny");
+    }
+    let events = crate::journal::tail(usize::MAX, &kinds, "");
+    result["policy_blocks"] = if everywhere {
+        policy_blocks(&events, now)
+    } else {
+        Value::Null
+    };
+    let (expirations, over_budget) = wait_outcomes(&rows, now);
+    result["expirations"] = expirations;
+    result["over_budget"] = over_budget;
     result["shadow"] = shadow::report(&rows, &events, now);
     result["observed_routing"] = observed(&rows, &events, now);
     result["observed_preflight"] = preflight::observations(project, everywhere, &rows, now);
     Ok(result)
 }
 
-fn high_bar(project: &Project, task_id: &str) -> bool {
+// The same review requirement drives live routing and the filing-time
+// observation. Never reconstruct an earlier review from today's task.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum Review {
+    Unbound,
+    Unknown,
+    Standard,
+    High,
+}
+
+fn review_at_filing(project: &Project, task_id: &str) -> Review {
     let task = if task_id.is_empty() {
         tasks::focused_in(&project.root)
     } else if task_id.starts_with("T-") && !task_id.contains(['/', '\\']) {
         tasks::load(task_id).ok()
     } else {
-        return true;
+        return Review::Unknown;
     };
     let Some(task) = task else {
-        return !task_id.is_empty();
+        return if task_id.is_empty() {
+            Review::Unbound
+        } else {
+            Review::Unknown
+        };
     };
-    interrogate::required_for(Some(project), &task)
+    if interrogate::required_for(Some(project), &task)
         || !matches!(
             Layer::parse(&task.layer),
             Ok(Layer::Entry | Layer::Task | Layer::Module)
         )
+    {
+        Review::High
+    } else {
+        Review::Standard
+    }
+}
+
+fn high_bar(project: &Project, task_id: &str) -> bool {
+    matches!(
+        review_at_filing(project, task_id),
+        Review::High | Review::Unknown
+    )
 }
 
 pub(crate) fn advice(
@@ -394,41 +546,81 @@ pub(crate) fn advice(
     scenario: &str,
     scope: &str,
     task_id: &str,
+    command: &str,
+    fingerprint: &str,
+    check: Option<&auth::Decision>,
 ) -> Option<String> {
     if !super::permits_local_recall(project) {
         return None;
     }
     let now = util::now();
     let rows = auth::requests(Some(project), &[]).ok()?;
-    let h = history(
-        &cases(&rows, now),
-        now,
-        &auth::project_key(Some(project)),
-        scenario,
-        scope,
-    );
+    // A default stop is not a preference. It must not make the remaining
+    // positive examples look unanimous to the live advice path either.
+    let unconfirmed_stop = rows.iter().any(|row| {
+        let answer = first(row);
+        answer["state"] == "denied"
+            && !auth::explicit_denial(answer)
+            && row["scenario"] == scenario
+            && family(field(row, "scope")) == family(scope)
+    });
+    let key = auth::project_key(Some(project));
+    let mut answers = cases(&rows, now);
+    // Preserve old terminal rows in historical metrics only. Live advice
+    // must not attribute an unconfirmed terminal stop to the human.
+    answers.retain(|c| c.yes || auth::explicit_denial(first(c.row)));
+    let h = history(&answers, now, &key, scenario, scope);
     let high = high_bar(project, task_id);
-    // Reuse distillation's coverage check for choosing the next investigation.
-    // Its output never enters the permission check.
-    let rule = if high || h.related.no > 0 {
-        Rule::AlwaysAsk
-    } else {
-        Rule::CheckCoverage
-    };
-    let check = rule.decide(
-        false,
-        h.predict() == Some(true) && h.related.yes >= 2,
-        false,
-    );
     if h.related.no > 0 {
-        Some("A similar request was refused. Check what changed before asking again. Prior decisions give no permission.".into())
-    } else if check == "check" {
-        Some("Repeated question. Check the existing receipt and actual result before prompting again. Prior answers give no permission.".into())
-    } else if high && h.related.yes > 0 {
-        Some("High-bar review: challenge the earlier example against the current target and rollback plan. A fresh decision is still required.".into())
-    } else {
-        None
+        return Some("A similar request was refused. Check what changed before asking again. Prior decisions give no permission.".into());
     }
+    if unconfirmed_stop {
+        return None;
+    }
+    if high && h.related.yes > 0 {
+        return Some("High-bar review: challenge the earlier example against the current target and rollback plan. A fresh decision is still required.".into());
+    }
+    // Only an agent's read-only check can fall back to a structural clue.
+    // Share this one ledger read and keep actual answer evidence first.
+    let exact_advice = || {
+        // A family is useful for finding a refusal, but it can contain unrelated
+        // commands. Fingerprints also collapse whitespace inside quoted arguments.
+        // The ledger's 2000-character truncation can trim spaces before the ellipsis.
+        if h.exact.yes == 0
+            || fingerprint.is_empty()
+            || command.trim().is_empty()
+            || command.ends_with('…')
+            || command.chars().count() >= 2000
+        {
+            return None;
+        }
+        let checkout = crate::paths::checkout(&project.root);
+        let mut exact = answers.iter().rev().filter(|c| {
+            c.yes
+                && c.answered < now
+                && c.row["project"] == key
+                && !checkout.is_empty()
+                && c.row["checkout"] == checkout
+                && c.row["scenario"] == scenario
+                && c.row["scope"] == scope
+                && c.row["command"] == command
+                && c.row["fingerprint"] == fingerprint
+        });
+        let last = exact.next()?;
+        if last.row["state"] == "expired" {
+            return Some("The earlier approval for this exact command expired. Check the actual result before asking again. Do not retry with that receipt.".into());
+        }
+        // Keep the two-answer threshold for repeated questions. This advice
+        // never enters the permission check.
+        let check = Rule::CheckCoverage.decide(false, exact.next().is_some(), false);
+        (check == "check").then(|| "Repeated question. Check the existing receipt and actual result before prompting again. Prior answers give no permission.".into())
+    };
+    exact_advice().or_else(|| {
+        if high {
+            return None;
+        }
+        shadow::probe::advice(&rows, now.timestamp(), check?, command).map(str::to_owned)
+    })
 }
 
 fn may_wait(request: &Value) -> bool {
@@ -475,7 +667,7 @@ fn grace(rows: &[Value], request: &Value, now: util::Moment) -> Option<i64> {
         if answered < opened {
             return None;
         }
-        if label(row) == Some(false) {
+        if first(row)["state"] == "denied" {
             last_refusal = Some(last_refusal.map_or(answered, |t: util::Moment| t.max(answered)));
         }
         // A refusal is relevant even when the notification failed or the
@@ -516,6 +708,18 @@ fn grace(rows: &[Value], request: &Value, now: util::Moment) -> Option<i64> {
     }
     let remaining = (a.max(b) + 10).clamp(15, LIMIT) - (now - start).num_seconds();
     (remaining > 0).then_some(remaining)
+}
+
+// An integer is the original first-offer format. A recovery can only
+// coalesce a short burst, never reopen the initial 90-second window.
+const FIRST_OFFER: i64 = 90;
+const RECOVERY: i64 = 5;
+
+fn offer_window(value: &Value) -> Option<(i64, i64)> {
+    if let Some(first) = value.as_i64() {
+        return Some((first, FIRST_OFFER));
+    }
+    Some((value.get("recovery")?.as_i64()?, RECOVERY))
 }
 
 // Sending a form instruction does not prove a person saw it. Serialize the
@@ -564,20 +768,30 @@ fn repeat_offer(project: &Project, request: &Value, budget: i64) -> Option<Strin
     let mut offers = util::read_json_or(&cache, json!({})).ok()?;
     let map = offers.as_object_mut()?;
     let key = util::digest(&format!("{id}|{opened}"), 64);
-    let Some(at) = map.get(&key) else {
+    let stamp = now.timestamp();
+    let mut seconds = 0;
+    if let Some(value) = map.get(&key) {
+        let (at, window) = offer_window(value)?;
+        if at < opened.timestamp() || at > stamp {
+            return None;
+        }
+        seconds = (window - (stamp - at)).min(budget);
+    }
+    if seconds <= 0 {
         map.retain(|_, v| {
-            v.as_i64()
-                .is_some_and(|t| t <= now.timestamp() && t > now.timestamp() - 90)
+            offer_window(v).is_some_and(|(at, window)| at <= stamp && at > stamp - window)
         });
         if map.len() < 256 {
-            map.insert(key, json!(now.timestamp()));
+            // Another request can evict an expired entry. In that case
+            // the request age still prevents a second long wait.
+            let offer = if (now - opened).num_seconds() >= FIRST_OFFER {
+                json!({"recovery":stamp})
+            } else {
+                json!(stamp)
+            };
+            map.insert(key, offer);
             util::write_json(&cache, &offers, util::PRIVATE_MODE).ok()?;
         }
-        return None;
-    };
-    let first = util::Moment::from_timestamp(at.as_i64()?, 0)?;
-    let seconds = (90 - (now - first).num_seconds()).min(budget);
-    if first < opened || first > now || seconds <= 0 {
         return None;
     }
     drop(guard);
@@ -663,6 +877,10 @@ mod tests {
         missed[1]["via"] = json!("");
         assert_eq!(grace(&missed, &r, now), None);
         past[1]["state"] = json!("denied");
+        assert_eq!(grace(&past, &r, now), None);
+        past[1]["via"] = json!("tty");
+        past[1]["implicit_denial"] = json!(true);
+        assert_eq!(label(&past[1]), None);
         assert_eq!(grace(&past, &r, now), None);
     }
     #[test]
@@ -750,6 +968,23 @@ mod tests {
         assert!(quiet_wait(&project, &r).unwrap().contains("--timeout 1s"));
         home.set_more("HARNESS_NOW", "2026-12-01T12:01:30Z");
         assert!(quiet_wait(&project, &r).is_none());
+        assert!(quiet_wait(&project, &r).unwrap().contains("--timeout 5s"));
+        home.set_more("HARNESS_NOW", "2026-12-01T12:01:31Z");
+        assert!(quiet_wait(&project, &r).unwrap().contains("--timeout 4s"));
+        assert!(repeat_offer(&project, &r, 2)
+            .unwrap()
+            .contains("--timeout 2s"));
+        home.set_more("HARNESS_NOW", "2026-12-01T12:01:35Z");
+        assert!(quiet_wait(&project, &r).is_none());
+        assert!(quiet_wait(&project, &r).unwrap().contains("--timeout 5s"));
+        util::write_json(
+            &paths::home().join("approval-forms.json"),
+            &json!({}),
+            util::PRIVATE_MODE,
+        )
+        .unwrap();
+        assert!(quiet_wait(&project, &r).is_none());
+        assert!(quiet_wait(&project, &r).unwrap().contains("--timeout 5s"));
         let mut saved = auth::get_request(id).unwrap();
         let cache = std::fs::read_to_string(paths::home().join("approval-forms.json")).unwrap();
         assert!(!cache.contains(id));
@@ -770,8 +1005,7 @@ mod tests {
     fn observed_deferrals_are_scoped_and_retries_do_not_extend_the_original_window() {
         let mut row = question(0);
         row["id"] = json!("one");
-        let event =
-            |id: &str, t| json!({"request":id,"ts":question(t)["created"],"wait_seconds":10});
+        let event = |id: &str, t| json!({"kind":"auth.prompt_deferred","request":id,"ts":question(t)["created"],"wait_seconds":10});
         let events = [event("one", 15), event("one", 1), event("other", 1)];
         let now = util::parse_iso("2026-12-02T00:00:00Z").unwrap();
         let counts = observed(&[row.clone()], &events, now);
@@ -805,6 +1039,18 @@ mod tests {
         assert_eq!(report["holdout"]["total"], 2);
         assert_eq!(report["holdout"]["denied"], 1);
         assert_eq!(report["holdout_perfect_with_both_classes"], true);
+        let mut ambiguous = rows.clone();
+        ambiguous[9]["via"] = json!("tty");
+        let now = util::parse_iso("2026-12-02T00:00:00Z").unwrap();
+        assert_eq!(
+            replay(&ambiguous, now)["holdout_perfect_with_both_classes"],
+            false
+        );
+        ambiguous[9]["implicit_denial"] = json!(false);
+        assert_eq!(
+            replay(&ambiguous, now)["holdout_perfect_with_both_classes"],
+            true
+        );
         assert_eq!(report["full_history_perfect"], false);
         assert_eq!(report["always_yes_baseline"]["false_positive"], 5);
     }

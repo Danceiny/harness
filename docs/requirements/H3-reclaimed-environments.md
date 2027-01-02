@@ -29,8 +29,8 @@ Out of scope: queueing heavy work ([#103](https://github.com/Danceiny/harness/is
 - `harness lease add` records a process, path, container, worktree or anything with a cleanup command: what it holds, for
   which task and checkout, until when (8 hours by default). A process is stored with its start time, so a reused pid
   never matches.
-- The Definition of Done has a `leases` item. A task cannot close while something it leased is still there.
-  What a hook registered does not hold it.
+- The Definition of Done has a `leases` item. A task cannot close while something it leased is still there, whichever
+  directory it was leased from. What a hook registered does not hold it.
 - `harness gc` gives back what expired, what belongs to a closed task and what is already gone. A path is
   deleted only inside the workspace, the harness home or a temporary directory. A worktree goes through
   `git worktree remove` in the repository that worktree belongs to, which keeps one with uncommitted changes.

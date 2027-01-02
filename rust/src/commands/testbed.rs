@@ -163,6 +163,9 @@ fn cmd_ledger(args: &Args) -> Result<i32> {
 
 /// Ask before an operation that changes something, under the scenario its manifest declares.
 fn authorized(manifest: &Manifest, op: Op, what: &str) -> Result<Option<i32>> {
+    authorized_for(manifest, op, what, &tasks::get_focus())
+}
+fn authorized_for(manifest: &Manifest, op: Op, what: &str, focus: &str) -> Result<Option<i32>> {
     let project = commands::project()?;
     let Some(scenario) = manifest.scenario.get(op.name()) else {
         bail!(
@@ -171,7 +174,7 @@ fn authorized(manifest: &Manifest, op: Op, what: &str) -> Result<Option<i32>> {
             op.name()
         );
     };
-    let focus = tasks::get_focus_in(&project.root);
+
     let command = format!("testbed {} {} {what}", op.name(), manifest.name);
     commands::gates::ask_for_operation(
         Some(&project),
@@ -279,13 +282,144 @@ fn cmd_unclaim(args: &Args) -> Result<i32> {
     Ok(EXIT_ERROR)
 }
 
+fn candidates(root: &std::path::Path, focus: &str) -> Result<std::collections::BTreeSet<String>> {
+    let index = util::read_json_or(
+        &crate::paths::tasks_dir().join("index.json"),
+        serde_json::json!({}),
+    )?;
+    let here = util::realpath(root);
+    let mut ids = std::collections::BTreeSet::from([focus.to_owned()]);
+    for (id, entry) in index.as_object().into_iter().flatten() {
+        if entry["root"].as_str() == here.to_str()
+            && tasks::OPEN_STATES.contains(&entry["state"].as_str().unwrap_or_default())
+        {
+            ids.insert(id.clone());
+        }
+    }
+    Ok(ids)
+}
+
+// Provider timeouts must never consume the session-start hook's deadline.
+// The child rechecks task ownership, target, authorization and the operation lock.
+pub(crate) fn wake_recovery(root: &std::path::Path) -> Result<()> {
+    use std::os::unix::process::CommandExt;
+    use std::process::{Command, Stdio};
+    let focus = tasks::get_focus_in(root);
+    for id in candidates(root, &focus)? {
+        if id.is_empty() || id.contains('/') {
+            continue;
+        }
+        let dir = tasks::task_dir(&id);
+        if !dir.join(crate::testbed::ledger::FILE).is_file() {
+            continue;
+        }
+        let Ok(l) = Ledger::load(&dir) else { continue };
+        if !l.open_effects().iter().any(|e| {
+            l.recovery
+                .iter()
+                .any(|r| r.provider == e.provider && r.id == e.effect.id)
+        }) {
+            continue;
+        }
+        let exe = std::env::current_exe()?;
+        if exe.file_name().and_then(|n| n.to_str()) != Some("harness") {
+            return Ok(());
+        }
+        Command::new(exe)
+            .arg("brief")
+            .current_dir(root)
+            .env("HARNESS_UPDATE", "off")
+            .process_group(0)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()?;
+        break;
+    }
+    Ok(())
+}
+
+pub(crate) fn resume(root: &std::path::Path, focus: &str) -> Result<()> {
+    let ids = candidates(root, focus)?;
+    for id in ids {
+        if id.is_empty()
+            || id.contains('/')
+            || !tasks::task_dir(&id)
+                .join(crate::testbed::ledger::FILE)
+                .is_file()
+        {
+            continue;
+        }
+        if let Err(error) = resume_one(root, &id) {
+            say(&format!("recovery needs attention: {id}: {error}"));
+        }
+    }
+    Ok(())
+}
+
+fn resume_one(root: &std::path::Path, task: &str) -> Result<()> {
+    if !tasks::in_checkout(&tasks::load(task)?, root) {
+        return Ok(());
+    }
+    let dir = tasks::task_dir(task);
+    let Some(_guard) = util::locked_within(&dir.join("recovery-stage"), std::time::Duration::ZERO)?
+    else {
+        return Ok(());
+    };
+    let mut ledger = Ledger::load(&dir)?;
+    for intent in ledger.recovery.clone() {
+        if !ledger
+            .open_effects()
+            .iter()
+            .any(|e| e.provider == intent.provider && e.effect.id == intent.id)
+        {
+            continue;
+        }
+        let m = match run::find_provider(root, &intent.provider) {
+            Ok(m) => m,
+            Err(error) => {
+                say(&format!("needs attention: {}: {error}", intent.id));
+                continue;
+            }
+        };
+        let id = &intent.id;
+        match crate::testbed::recovery::recover(&dir, &m, task, id, &mut ledger, || {
+            Ok(authorized_for(&m, Op::Compensate, id, task)?.is_none())
+        }) {
+            Ok(()) => say(&format!("verified cleared: {id}")),
+            Err(error) => say(&format!("needs attention: {id}: {error}")),
+        }
+    }
+    Ok(())
+}
+
 fn cmd_act(args: &Args) -> Result<i32> {
     let manifest = manifest(args)?;
     let task = tasks::resolve(args.opt("task"))?;
     let params = params(args)?;
-    let shown = util::one_line(&params.to_string(), 160);
-    if let Some(code) = authorized(&manifest, Op::Act, &shown)? {
+    if !manifest.recovery && params.get("recovery").is_some() {
+        bail!("provider does not declare recovery")
+    }
+    let shown = if manifest.recovery {
+        params.to_string()
+    } else {
+        util::one_line(&params.to_string(), 160)
+    };
+    if let Some(code) = authorized_for(&manifest, Op::Act, &shown, &task.id)? {
         return Ok(code);
+    }
+    if manifest.recovery {
+        let dir = tasks::task_dir(&task.id);
+        let effect = crate::testbed::recovery::begin(
+            &dir,
+            &manifest,
+            &task.id,
+            "",
+            &params,
+            &mut Ledger::default(),
+        )?;
+        say(&format!("pending verification: {}", effect.id));
+        return Ok(EXIT_OK);
     }
     let response = provider::call(
         &manifest,
@@ -316,6 +450,10 @@ fn cmd_compensate(args: &Args) -> Result<i32> {
     let task = tasks::resolve(args.opt("task"))?;
     let id = args.positionals.get(1).cloned().unwrap_or_default();
     let dir = tasks::task_dir(&task.id);
+    let Some(_guard) = util::locked_within(&dir.join("recovery-stage"), std::time::Duration::ZERO)?
+    else {
+        bail!("a running stage still owns operation {id}")
+    };
     let mut ledger = Ledger::load(&dir)?;
     if !ledger
         .open_effects()
@@ -323,6 +461,17 @@ fn cmd_compensate(args: &Args) -> Result<i32> {
         .any(|open| open.provider == manifest.name && open.effect.id == id)
     {
         bail!("{} has no open effect {id} of {}", task.id, manifest.name);
+    }
+    if ledger
+        .recovery
+        .iter()
+        .any(|r| r.provider == manifest.name && r.id == id)
+    {
+        crate::testbed::recovery::recover(&dir, &manifest, &task.id, &id, &mut ledger, || {
+            Ok(authorized_for(&manifest, Op::Compensate, &id, &task.id)?.is_none())
+        })?;
+        say(&format!("verified cleared: {id}"));
+        return Ok(EXIT_OK);
     }
     if let Some(code) = authorized(&manifest, Op::Compensate, &id)? {
         return Ok(code);
@@ -332,6 +481,13 @@ fn cmd_compensate(args: &Args) -> Result<i32> {
         Op::Compensate,
         Request {
             task: task.id.clone(),
+            instance: ledger
+                .open_effects()
+                .into_iter()
+                .find(|o| o.provider == manifest.name && o.effect.id == id)
+                .unwrap()
+                .instance
+                .clone(),
             token: id.clone(),
             ..Default::default()
         },
@@ -340,6 +496,9 @@ fn cmd_compensate(args: &Args) -> Result<i32> {
     if !response.ok {
         say(&format!("{id} is not undone: {} stays open", task.id));
         return Ok(EXIT_ERROR);
+    }
+    if let Err(why) = crate::testbed::stage::verify_restore(&manifest, &task.id, &ledger, &id) {
+        bail!("{why}; effect stays open");
     }
     ledger.compensate(
         &manifest.name,
@@ -353,6 +512,26 @@ fn cmd_compensate(args: &Args) -> Result<i32> {
 
 /// What each project check needs of its environment, read now (H8: resolve first). Asks are drafted for
 /// what only a person can give.
+fn cmd_check(args: &Args) -> Result<i32> {
+    let project = commands::project()?;
+    let task = tasks::resolve(args.opt("task"))?;
+    let rows = tasks::environment_checks(&project, &task)?;
+    if rows.is_empty() {
+        bail!("no discovery checks match this task or its changed files")
+    }
+    for r in &rows {
+        say(&format!(
+            "{} {} — {} {}",
+            r.status, r.id, r.detail, r.evidence
+        ));
+    }
+    Ok(if rows.iter().all(|r| r.status == "pass") {
+        EXIT_OK
+    } else {
+        EXIT_ERROR
+    })
+}
+
 fn cmd_resolve(args: &Args) -> Result<i32> {
     let project = commands::project()?;
     let task = tasks::resolve(args.opt("task"))?;
@@ -455,8 +634,19 @@ fn cmd_serve(args: &Args) -> Result<i32> {
     Ok(EXIT_OK)
 }
 
+fn cmd_workflow(args: &Args) -> Result<i32> {
+    let project = commands::project()?;
+    let task = tasks::resolve(args.opt("task"))?;
+    let (value, pass) = crate::workflow::execute(&project, &task, &args.path, args.opt("planner"))?;
+    say(&util::json_text(&value)?);
+    Ok(if pass { EXIT_OK } else { EXIT_ERROR })
+}
+
 pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
     let run: fn(&Args) -> Result<i32> = match name {
+        "workflow" | "workflow prompt" | "workflow run" | "workflow resume" | "workflow status" => {
+            cmd_workflow
+        }
         "testbed list" => cmd_list,
         "testbed discover" => cmd_discover,
         "testbed identify" => cmd_identify,
@@ -467,6 +657,7 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
         "testbed act" => cmd_act,
         "testbed compensate" => cmd_compensate,
         "testbed serve" => cmd_serve,
+        "testbed check" => cmd_check,
         "testbed resolve" => cmd_resolve,
         "testbed schema" => cmd_schema,
         _ => return None,

@@ -1959,20 +1959,58 @@ pub fn resolve(reference: &str) -> Result<Task> {
             }
         });
     }
+    find(reference)?.ok_or_else(|| {
+        let now = handed_on(reference).map_or_else(String::new, |how| format!(": {how}"));
+        HarnessError::new(format!(
+            "no task matches {}{now} (see `harness task list`)",
+            repr(reference)
+        ))
+    })
+}
+
+/// What became of the task with that whole id, when another engineer on this machine has it, or when it was handed to
+/// or by a teammate.
+fn handed_on(task_id: &str) -> Option<String> {
+    if !crate::bundle::valid_task_id(task_id) {
+        return None;
+    }
+    let has = |name: &String| {
+        let tasks = crate::machine::engineer_home(name).join("tasks");
+        tasks.join(task_id).join(TASK_FILE).is_file()
+    };
+    if crate::machine::names().iter().any(has) {
+        // Not who: it may be somebody of another organization.
+        return Some("another engineer on this machine has it".to_string());
+    }
+    // The last of them began last.
+    let transfers = crate::team::features::transfers(&paths::home());
+    let one = transfers.iter().rfind(|one| one.task == task_id)?;
+    let way = if one.way == "in" { "by" } else { "to" };
+    Some(format!("it was handed {way} @{}", one.other))
+}
+
+/// The task with that id, or else the only one with `reference` in its id or title; none when nothing matches.
+///
+/// The whole id of a task that was handed on is no part of another one's: `…-ship-it` stays behind in what was
+/// recorded for it, and means neither `…-ship-it-2` nor `…-ship-it-again`.
+pub fn find(reference: &str) -> Result<Option<Task>> {
     // An exact id already names the record. Reading hundreds of unrelated tasks to show
     // one archived verdict can take longer than the check itself on a busy machine.
     if reference.starts_with("T-") && !reference.contains(['/', '\\']) {
         if let Ok(task) = load(reference) {
             if task.id == reference {
-                return Ok(task);
+                return Ok(Some(task));
             }
         }
     }
     let everything = all_tasks()?;
     for task in &everything {
         if task.id == reference {
-            return Ok(task.clone());
+            return Ok(Some(task.clone()));
         }
+    }
+    if handed_on(reference).is_some() {
+        return Ok(None);
     }
     let needle = reference.to_lowercase();
     let matches: Vec<&Task> = everything
@@ -1981,14 +2019,8 @@ pub fn resolve(reference: &str) -> Result<Task> {
             task.id.to_lowercase().contains(&needle) || task.title.to_lowercase().contains(&needle)
         })
         .collect();
-    if matches.len() == 1 {
-        return Ok(matches[0].clone());
-    }
-    if matches.is_empty() {
-        bail!(
-            "no task matches {} (see `harness task list`)",
-            repr(reference)
-        );
+    if matches.len() <= 1 {
+        return Ok(matches.first().map(|task| (*task).clone()));
     }
     bail!(
         "{} matches {} tasks: {}",
@@ -3875,6 +3907,7 @@ pub fn dod_add_from(
             bail!("--from requires an executable regression --check without --when");
         }
         let project = Project::new(Path::new(&task.root));
+        inbox::get(&project, from)?;
         let messages = inbox::messages(&project);
         if !messages
             .iter()
@@ -6983,6 +7016,7 @@ impl<'a> Evaluation<'a> {
         provider_name: &str,
         live: bool,
         plan: &crate::testbed::stage::Plan,
+        bindings: &[(String, String)],
     ) -> Result<ItemResult> {
         use crate::testbed::{run, spec::Spec, stage, validate};
         let source = "project";
@@ -6999,12 +7033,16 @@ impl<'a> Evaluation<'a> {
                 Err(error) => return Ok(fail(format!("{}; not run", error.message))),
             }
         };
+        if plan.discover && manifest.is_none() {
+            return Ok(fail("discover requires a provider; not run".to_owned()));
+        }
         if !plan.is_empty() && manifest.is_none() {
             return Ok(fail(
                 "claim, prepare and act go through a provider, and this item names none; not run"
                     .to_string(),
             ));
         }
+        let live = live || plan.discover;
         let described = spec.describe();
         let key = if live {
             String::new()
@@ -7070,7 +7108,65 @@ impl<'a> Evaluation<'a> {
         // party claimed all or none, and the changes prepared. Everything is given back and undone
         // after the cells, whatever they did.
         let dir = task_dir(&self.task.id);
+        let _stage_guard = if plan.discover
+            || manifest.as_ref().is_some_and(|m| m.recovery) && plan.act.is_some()
+        {
+            Some(util::locked(
+                &dir.join("recovery-stage"),
+                util::LOCK_TIMEOUT,
+            )?)
+        } else {
+            None
+        };
         let mut ledger = crate::testbed::ledger::Ledger::load(&dir)?;
+        if plan.discover {
+            if let Err(why) =
+                stage::reconcile_preparations(&project.root, &self.task.id, &mut ledger)
+            {
+                return Ok(fail(format!("{why}; not run")));
+            }
+            if let Some(open) = ledger
+                .open_effects()
+                .into_iter()
+                .find(|o| o.restore.is_some())
+            {
+                return Ok(fail(format!(
+                    "unverified cleanup: run harness testbed compensate {} {} before another check",
+                    open.provider, open.effect.id
+                )));
+            }
+        }
+        let mut selected = String::new();
+        let mut chosen = plan.clone();
+        let mut original = None;
+        if plan.discover {
+            let sources = run::Sources {
+                root: &project.root,
+                reads,
+                provider: manifest.as_ref(),
+                task: &self.task.id,
+            };
+            match crate::testbed::selection::select(
+                &sources,
+                &spec,
+                plan,
+                item_id,
+                &run::binding(&project.root, &self.task.baselines),
+            ) {
+                Ok(choice) => {
+                    selected = choice.instance;
+                    chosen.prepare = choice.prepare;
+                    original = Some(choice.before);
+                }
+                Err(error) => return Ok(fail(format!("{error}; not run"))),
+            }
+        }
+        let plan = &chosen;
+        let description = if selected.is_empty() {
+            plan.describe()
+        } else {
+            format!("instance={selected} {}", plan.describe())
+        };
         let mut held = Vec::new();
         let mut effects = Vec::new();
         if let Some(manifest) = manifest.as_ref().filter(|_| !plan.is_empty()) {
@@ -7091,14 +7187,9 @@ impl<'a> Evaluation<'a> {
                         "{} on {} for {item_id}: {}",
                         op.name(),
                         manifest.name,
-                        plan.describe()
+                        description
                     ),
-                    format!(
-                        "testbed {} {} {}",
-                        op.name(),
-                        manifest.name,
-                        plan.describe()
-                    ),
+                    format!("testbed {} {} {}", op.name(), manifest.name, description),
                     format!("testbed:{}:{}", manifest.name, op.name()),
                 ]);
             }
@@ -7125,14 +7216,22 @@ impl<'a> Evaluation<'a> {
             let staged = stage::claim_party(
                 manifest,
                 &self.task.id,
-                "",
+                &selected,
                 &plan.claim,
                 &claim_keys,
                 &mut ledger,
             )
             .and_then(|got| {
                 held = got;
-                stage::prepare(manifest, &self.task.id, "", &plan.prepare, &mut ledger, &at)
+                stage::prepare(
+                    manifest,
+                    &self.task.id,
+                    &selected,
+                    &plan.prepare,
+                    original.as_ref(),
+                    &mut ledger,
+                    &at,
+                )
             });
             match staged {
                 Ok(made) => effects = made,
@@ -7177,7 +7276,7 @@ impl<'a> Evaluation<'a> {
                             .join(", ")
                     )
                 };
-                let before = match run::identify(&sources, &keys, &cell) {
+                let before = match run::identify_at(&sources, &keys, &cell, &selected) {
                     Ok(found) => found,
                     Err(error) => return Ok(fail(format!("{}{at}; not run", error.message))),
                 };
@@ -7212,17 +7311,34 @@ impl<'a> Evaluation<'a> {
                 };
                 let mut after = |exit_code: i32| {
                     if exit_code == 0 {
-                        record.validation = Some(match run::identify(&sources, &keys, &cell) {
-                            Ok(again) => validate::compare(&before.fingerprint, &again.fingerprint),
-                            Err(error) => validate::Validation {
-                                drifted: vec![validate::Drift {
-                                    key: "*".to_string(),
-                                    before: "read".to_string(),
-                                    after: format!("(cannot read again: {})", error.message),
-                                }],
-                                unversioned: Vec::new(),
-                            },
-                        });
+                        record.validation =
+                            Some(match run::identify_at(&sources, &keys, &cell, &selected) {
+                                Ok(again)
+                                    if !selected.is_empty()
+                                        && (again.needs_human.is_some()
+                                            || again.instance != selected) =>
+                                {
+                                    validate::Validation {
+                                        drifted: vec![validate::Drift {
+                                            key: "instance".into(),
+                                            before: selected.clone(),
+                                            after: "unavailable".into(),
+                                        }],
+                                        unversioned: vec![],
+                                    }
+                                }
+                                Ok(again) => {
+                                    validate::compare(&before.fingerprint, &again.fingerprint)
+                                }
+                                Err(error) => validate::Validation {
+                                    drifted: vec![validate::Drift {
+                                        key: "*".to_string(),
+                                        before: "read".to_string(),
+                                        after: format!("(cannot read again: {})", error.message),
+                                    }],
+                                    unversioned: Vec::new(),
+                                },
+                            });
                         for (window_key, within_s, until) in cell_spec.windows() {
                             let window = match &manifest {
                             Some(manifest) => validate::observe(
@@ -7266,6 +7382,9 @@ impl<'a> Evaluation<'a> {
                     ledger.save(&dir)?;
                     match acted {
                         Ok(made) => effects.extend(made),
+                        Err(why) if manifest.recovery => {
+                            return Ok(fail(format!("{why}{at}; check the ledger before retrying")))
+                        }
                         Err(why) => return Ok(fail(format!("{why}{at}; not run"))),
                     }
                 }
@@ -7281,6 +7400,16 @@ impl<'a> Evaluation<'a> {
                     None
                 };
                 let mut child_env = run::cell_env(&cell);
+                child_env.extend_from_slice(bindings);
+                if plan.discover {
+                    child_env.push(("HARNESS_TESTBED_INSTANCE".into(), selected.clone()));
+                    child_env.push(("HARNESS_TESTBED_TASK".into(), self.task.id.clone()));
+                    child_env.push((
+                        "HARNESS_TESTBED_FACTS".into(),
+                        serde_json::to_string(&crate::testbed::under_test_of(&before.fingerprint))
+                            .map_err(|e| util::HarnessError::new(e.to_string()))?,
+                    ));
+                }
                 child_env.extend(
                     slot.as_ref()
                         .map(|guard| guard.child_env())
@@ -7371,6 +7500,9 @@ impl<'a> Evaluation<'a> {
             let unversioned: std::collections::BTreeSet<String> =
                 passed.iter().flat_map(|(_, keys)| keys.clone()).collect();
             let mut detail = format!("on {described}");
+            if plan.discover {
+                detail.push_str(&format!(" via {provider_name}/{selected}"));
+            }
             if cells.len() > 1 {
                 detail.push_str(&format!(", {} cells", cells.len()));
             }
@@ -7400,6 +7532,9 @@ impl<'a> Evaluation<'a> {
         stuck.extend(stage::release(manifest, &self.task.id, &held, &mut ledger));
         ledger.save(&dir)?;
         let mut outcome = outcome?;
+        if plan.discover && !stuck.is_empty() {
+            outcome.status = "fail".into();
+        }
         if !effects.is_empty() || !held.is_empty() {
             outcome.detail.push_str(&if stuck.is_empty() {
                 format!("; {} undone, {} given back", effects.len(), held.len())
@@ -7578,7 +7713,9 @@ impl<'a> Evaluation<'a> {
                     .collect()
             })
             .unwrap_or_default();
-        if !self.applies(&when) {
+        if !self.applies(&when)
+            && !(extra["discover"] == true && crate::testbed::selection::hinted(extra, task))
+        {
             return Ok(Some(result(
                 item_id,
                 &text,
@@ -7646,38 +7783,43 @@ impl<'a> Evaluation<'a> {
                 )));
             }
         };
-        let verdict =
-            if !env.is_empty() || !provider.is_empty() || !wanted.is_empty() || !plan.is_empty() {
-                let mut whole = env.clone();
-                for (key, value) in &wanted {
-                    whole
-                        .entry(key.clone())
-                        .or_insert_with(|| Value::String(value.clone()));
-                }
-                self.command_env(
-                    project,
-                    item_id,
-                    &text,
-                    &command,
-                    Some(minutes),
-                    &whole,
-                    &table("read"),
-                    &provider,
-                    live,
-                    &plan,
-                )?
-            } else {
-                self.command(
-                    project,
-                    item_id,
-                    &text,
-                    "project",
-                    &command,
-                    Some(minutes),
-                    live,
-                    false,
-                )?
-            };
+        let verdict = if plan.discover
+            || !env.is_empty()
+            || !provider.is_empty()
+            || !wanted.is_empty()
+            || !plan.is_empty()
+        {
+            let mut whole = env.clone();
+            for (key, value) in &wanted {
+                whole
+                    .entry(key.clone())
+                    .or_insert_with(|| Value::String(value.clone()));
+            }
+            self.command_env(
+                project,
+                item_id,
+                &text,
+                &command,
+                Some(minutes),
+                &whole,
+                &table("read"),
+                &provider,
+                live,
+                &plan,
+                &[],
+            )?
+        } else {
+            self.command(
+                project,
+                item_id,
+                &text,
+                "project",
+                &command,
+                Some(minutes),
+                live,
+                false,
+            )?
+        };
         if signer.is_empty() {
             return Ok(Some(verdict));
         }
@@ -7808,6 +7950,72 @@ impl<'a> Evaluation<'a> {
 }
 
 const APPEARED_NOTE: &str = "the repository appeared under the root after the task began; everything in it is this task's work";
+
+/// Workflow data goes to the selected command as environment values, never shell syntax.
+pub(crate) fn run_capability(
+    project: &Project,
+    task: &Task,
+    label: &str,
+    provider: &str,
+    profile: &Value,
+    bindings: &[(String, String)],
+) -> Result<ItemResult> {
+    let mut ev = Evaluation::new(&project.root, task, true)?;
+    let mut plan = crate::testbed::stage::Plan::of(
+        profile
+            .as_object()
+            .ok_or_else(|| util::HarnessError::new("missing profile"))?,
+    )?;
+    plan.discover = true;
+    let command = profile["run"]
+        .as_str()
+        .ok_or_else(|| util::HarnessError::new("missing runner"))?;
+    let env = profile["env"]
+        .as_object()
+        .ok_or_else(|| util::HarnessError::new("missing environment"))?;
+    let row = ev.command_env(
+        project,
+        label,
+        label,
+        command,
+        Some(project.config()?.gates.timeout_minutes as f64),
+        env,
+        &BTreeMap::new(),
+        provider,
+        true,
+        &plan,
+        bindings,
+    )?;
+    ev.finish(&project.root)?;
+    Ok(row)
+}
+
+/// Run only the project discovery items through the normal authorization and evidence path.
+pub fn environment_checks(project: &Project, task: &Task) -> Result<Vec<ItemResult>> {
+    if !in_checkout(task, &project.root) {
+        crate::bail!("run the check from the task checkout")
+    }
+    let terms = contract::in_force(project);
+    let mut ev = Evaluation::new(&project.root, task, true)?;
+    let mut rows = vec![];
+    let minutes = project.config()?.gates.timeout_minutes as f64;
+    for (id, item) in terms["items"].as_object().into_iter().flatten() {
+        if item["discover"] != true
+            || terms["disable"]
+                .as_array()
+                .is_some_and(|v| v.iter().any(|x| x.as_str() == Some(id.as_str())))
+        {
+            continue;
+        }
+        if let Some(row) = ev.project_item(project, task, id, item, minutes, None)? {
+            if row.status != "skip" {
+                rows.push(row)
+            }
+        }
+    }
+    ev.finish(&project.root)?;
+    Ok(rows)
+}
 
 /// The work is committed check for one repository.
 /// The files the task changed, over all its repositories; None when that cannot be told.
@@ -8062,7 +8270,7 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
     }
 
     // Unlike pending messages, accepted obligations follow their task across sessions.
-    for message in inbox::for_task_in(&paths::home(), &task.id)
+    for message in inbox::taken_on(&task.id)
         .iter()
         .filter(|m| m.scope == "project")
     {
@@ -8157,7 +8365,7 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
                             &format!(
                                 "waiting for the human: {} — took a route that does not need it? `harness auth withdraw <id> \
                                  --why \"<what you did instead>\"`; cannot finish without it? `harness task block --reason \
-                                 \"<fact>\" --need {} --ask <ask-id>`",
+                                 \"<fact>\" --need {}`",
                                 pending
                                     .iter()
                                     .take(8)
@@ -8165,9 +8373,9 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
                                     .collect::<Vec<_>>()
                                     .join(", "),
                                 if pending.len() == 1 {
-                                    crate::waits::block_need(pending[0])
+                                    crate::waits::block_args(pending[0], Some(task))
                                 } else {
-                                    "'review each pending request in harness auth list'".to_string()
+                                    "'review each pending request in harness auth list' --ask <ask-id>".to_string()
                                 }
                             ),
                             "",
@@ -8507,16 +8715,20 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
         } else {
             ("fail", "push_missing".into(), how_to_push(&repo.path))
         };
-        let denied = status == "fail"
-            && auth::requests(Some(&repo_project), &["denied"])?
-                .iter()
-                .any(|r| r["task"] == task.id && r["scenario"] == "publish");
-        let (why, detail) = if denied {
-            (
-                "publication_denied".to_string(),
-                "Publication was declined. Reconcile the delivery requirement with the owner."
-                    .to_string(),
-            )
+        let mut stopped = None;
+        if status == "fail" {
+            for r in auth::requests(Some(&repo_project), &["denied"])? {
+                if r["task"] == task.id && r["scenario"] == "publish" {
+                    stopped = Some("Publication stopped without a confirmed refusal. Check the request and its target before proceeding.");
+                    if auth::explicit_denial(&r) {
+                        stopped = Some("Publication was declined. Reconcile the delivery requirement with the owner.");
+                        break;
+                    }
+                }
+            }
+        }
+        let (why, detail) = if let Some(message) = stopped {
+            ("publication_denied".to_string(), message.to_string())
         } else {
             (why, detail)
         };
@@ -8537,17 +8749,7 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
             continue;
         }
         let _ = leases::forget_gone(&project, &task.id);
-        let moved = !task.moves.is_empty();
-        let mut held = if moved {
-            // In the checkout it came from the project may have had another name.
-            let seen = leases::Processes::default();
-            leases::all_leases(None, &task.id)?
-                .into_iter()
-                .filter(|lease| leases::alive(lease, &seen))
-                .collect()
-        } else {
-            leases::held_for(&project, &task.id)?
-        };
+        let mut held = leases::held_for(&project, &task.id)?;
         // What a hook registered goes with its session, not with the task: the worktree the work is in must
         // not have to be removed before the work can be finished.
         held.retain(|lease| !lease.auto);
@@ -8560,7 +8762,7 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
                 "generic",
                 "fail",
                 &format!(
-                    "still held: {} — `harness gc{} --task {}`",
+                    "still held: {} — `harness gc --task {}`",
                     held.iter()
                         .take(4)
                         .map(|lease| format!(
@@ -8570,12 +8772,15 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
                         ))
                         .collect::<Vec<_>>()
                         .join(", "),
-                    if moved { " --all" } else { "" },
                     task.id
                 ),
                 "",
             )
         });
+    }
+
+    if let Some(row) = crate::workflow::verdict(&project, task, terms["workflow"] == true) {
+        results.push(row);
     }
 
     // Claims and real effects in shared environments (H8): a task with no ledger is asked nothing; one
@@ -10877,6 +11082,15 @@ mod tests {
 
     #[test]
     fn task_scope_denied_publication_does_not_suggest_a_push() {
+        check_stopped_publication(true);
+    }
+
+    #[test]
+    fn task_scope_denied_publication_by_default_is_not_a_refusal() {
+        check_stopped_publication(false);
+    }
+
+    fn check_stopped_publication(explicit: bool) {
         let (_home, root) = sandbox("task-publication-declined-");
         push_to(&root);
         let task = new_task(&root, "Prepare locally", NewTask::default());
@@ -10898,20 +11112,21 @@ mod tests {
             "",
         )
         .unwrap();
-        auth::decide(
-            request["id"].as_str().unwrap(),
-            false,
-            "tty",
-            false,
-            "",
-            false,
-            "",
-        )
-        .unwrap();
+        let id = request["id"].as_str().unwrap();
+        if explicit {
+            auth::decide(id, false, "tty", false, "", false, "").unwrap();
+        } else {
+            auth::decline_at_keyboard(id, "").unwrap();
+        }
         let check = evaluate(&root, &task, false).unwrap();
         let pushed = verdicts(&check, "pushed");
         assert_eq!(pushed.status, "fail");
         assert_eq!(pushed.rest["reason"], "publication_denied");
+        assert_eq!(pushed.detail.contains("was declined"), explicit);
+        assert_eq!(
+            pushed.detail.contains("without a confirmed refusal"),
+            !explicit
+        );
         assert!(!pushed.detail.contains("git push"));
         assert!(!util::git_is_pushed(&root));
     }
@@ -16961,6 +17176,44 @@ verify = "test -s a && test -s b"
             "{}",
             error.message
         );
+    }
+
+    /// What was recorded for it keeps that id, and people go on naming it.
+    #[test]
+    fn the_whole_id_of_a_task_handed_on_is_no_part_of_another_ones() {
+        let (_home, root) = sandbox("tasks-handed-on-");
+        let titled = |title| new_task(&root, title, NewTask::default());
+        let mut first = titled("Ship it");
+        let (second, third) = (titled("Ship it"), titled("Write the guide"));
+        let fourth = titled("Write the guide again");
+        assert_eq!(second.id, format!("{}-2", first.id));
+        assert_eq!(fourth.id, format!("{}-again", third.id));
+        add_engineer("grace", "grace-sre");
+        transfer(&mut first, "grace").unwrap();
+        // The third came from one teammate and went to another, whose machine nobody here can look at.
+        let handed = json!([
+            {"way": "in", "other": "ann", "task": third.id, "stage": "done"},
+            {"way": "out", "other": "lin", "task": third.id, "stage": "done"},
+            {"way": "in", "other": "kim", "task": second.id, "stage": "done"},
+        ]);
+        let transfers = paths::home().join("team/transfers.json");
+        std::fs::create_dir_all(transfers.parent().unwrap()).unwrap();
+        util::write_json(&transfers, &handed, util::DEFAULT_MODE).unwrap();
+        std::fs::remove_dir_all(task_dir(&third.id)).unwrap();
+        let at_grace = "another engineer on this machine has it";
+        for (gone, left, how) in [
+            (&first, &second, at_grace),
+            (&third, &fourth, "it was handed to @lin"),
+        ] {
+            assert!(find(&gone.id).unwrap().is_none(), "{}", gone.id);
+            let why = resolve(&gone.id).unwrap_err().message;
+            let said = format!("no task matches '{}': {how} ", gone.id);
+            assert!(why.starts_with(&said), "{why}");
+            // A part is still one.
+            let part = &gone.id[..gone.id.len() - 1];
+            assert_eq!(resolve(part).unwrap().id, left.id);
+            assert_eq!(resolve(&left.id).unwrap().id, left.id);
+        }
     }
 
     #[test]

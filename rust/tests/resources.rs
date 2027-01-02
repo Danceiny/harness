@@ -1391,7 +1391,316 @@ fn cold_registry_libraries_require_an_idle_checkout_and_all_locks() {
     assert_eq!(run(true), "busy");
     drop(lock);
     assert_eq!(run(false), "preview");
+    fs::create_dir_all(h.join(".harness")).unwrap();
+    fs::write(h.join(".harness/project.toml"), "[project]\nid='demo'\n").unwrap();
+    let preview = cli(&h)
+        .env(
+            "PATH",
+            format!("{}:{}", h.display(), std::env::var("PATH").unwrap()),
+        )
+        .args(["prune", "--under", ".", "--cold-builds"])
+        .output()
+        .unwrap();
+    assert!(preview.status.success(), "{preview:?}");
+    let p = parse_json(preview.stdout).unwrap();
+    assert_eq!(p["logical_bytes"], 8, "{p}");
+    assert_eq!(p["removed"], 0);
     assert!(lib.exists());
     assert_eq!(run(true), "removed");
     assert!(!lib.exists() && other.exists() && info.exists());
+}
+
+#[test]
+fn default_prune_follows_the_tool_and_respects_off_failure_and_unrecognized_data() {
+    use std::os::unix::fs::PermissionsExt;
+    let tmp = TempDir::new("stock-tools-").unwrap();
+    let h = tmp.path();
+    assert!(Command::new("git")
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .args(["init", "-q"])
+        .current_dir(h)
+        .status()
+        .unwrap()
+        .success());
+    fs::write(
+        h.join(".gitignore"),
+        ".phpunit.result.cache\n.phpunit.cache/\n__pycache__/\n*.tsbuildinfo\n",
+    )
+    .unwrap();
+    let php = br#"{"version":2,"defects":[],"times":{"Demo::test":0.03}}"#;
+    let pyc = b"\x42\x0d\r\n\0\0\0\0abcdefgh\xe3abc";
+    let put = |path: &str, bytes: &[u8]| {
+        let p = h.join(path);
+        fs::create_dir_all(p.parent().unwrap()).unwrap();
+        fs::write(&p, bytes).unwrap();
+        age_stock(&p);
+        p
+    };
+    let result = put(
+        ".phpunit.result.cache",
+        br#"{"version":1,"defects":{"Demo::test":3},"times":{"Demo::test":0.03}}"#,
+    );
+    let modern = put("tests/.phpunit.cache/test-results", php);
+    let ts = put("app.tsbuildinfo", br#"{"version":"5.9.3","root":[1]}"#);
+    let compiled = put("__pycache__/demo.cpython-311.pyc", pyc);
+    let keep = [
+        put("demo.py", b"pass"),
+        put("vendor/.phpunit.result.cache", php),
+        put("bad/.phpunit.result.cache", b"{}"),
+        put("other/test-results", php),
+        put("__pycache__/orphan.cpython-311.pyc", pyc),
+        put("__pycache__/demo.cpython-312.pyc", b"not bytecode"),
+        put(".venv/demo.py", b"pass"),
+        put(".venv/__pycache__/demo.cpython-311.pyc", pyc),
+    ];
+    let run = |tool: &str, setting: Option<&str>, arg: &str| {
+        let exe = h.join(tool);
+        fs::write(&exe, "#!/bin/sh\n[ \"$1\" != fail ]\n").unwrap();
+        fs::set_permissions(&exe, fs::Permissions::from_mode(0o700)).unwrap();
+        let mut cmd = cli(h);
+        cmd.env_remove("HARNESS_RESOURCE_AUTOCLEAN");
+        if let Some(s) = setting {
+            cmd.env("HARNESS_RESOURCE_AUTOCLEAN", s);
+        }
+        assert_eq!(
+            cmd.args(["run", "--"])
+                .arg(exe)
+                .arg(arg)
+                .status()
+                .unwrap()
+                .success(),
+            arg != "fail"
+        );
+    };
+    assert_eq!(
+        report(h, &["prune", "--php", "--python", "--ts"])["entries"]
+            .as_array()
+            .unwrap()
+            .len(),
+        4
+    );
+    run("phpunit", Some("off"), "test");
+    run("phpunit", Some("php,typo"), "test");
+    run("phpunit", None, "fail");
+    run("phpunit", None, "--version");
+    run("custom", None, "test");
+    assert!(result.exists() && modern.exists() && compiled.exists() && ts.exists());
+    run("phpunit", None, "test");
+    assert!(!result.exists() && !modern.exists() && compiled.exists() && ts.exists());
+    run("python3", None, "test");
+    assert!(!compiled.exists() && ts.exists());
+    run("custom", Some("ts,php"), "test");
+    assert!(!ts.exists());
+    for p in keep {
+        assert!(p.exists(), "{p:?}");
+    }
+}
+
+#[test]
+fn rust_prune_requires_a_cold_ignored_unlinked_and_idle_session() {
+    use std::os::unix::io::AsRawFd;
+    let tmp = TempDir::new("rust-stock-").unwrap();
+    let h = tmp.path();
+    assert!(Command::new("git")
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .args(["init", "-q"])
+        .current_dir(h)
+        .status()
+        .unwrap()
+        .success());
+    let profile = h.join("target/debug");
+    let unit = profile.join("incremental/pkg-0y0pepe56rahy");
+    let cache = unit.join("s-hpcvftagcs-1tfe39u-b6xuwf0kyaiu2ivb7d3z55isy");
+    fs::create_dir_all(&cache).unwrap();
+    fs::write(h.join("Cargo.toml"), "[workspace]").unwrap();
+    fs::write(h.join("target/.rustc_info.json"), "{}").unwrap();
+    fs::write(unit.join("s-hpcvftagcs-1tfe39u.lock"), "").unwrap();
+    let lock = fs::File::create(profile.join(".cargo-lock")).unwrap();
+    let graph = cache.join("dep-graph.bin");
+    let query = cache.join("query-cache.bin");
+    fs::write(&graph, "cold").unwrap();
+    fs::write(&query, "cold").unwrap();
+    age_stock(&graph);
+    age_stock(&query);
+    let apply = ["prune", "--rust", "--apply"];
+    assert_eq!(report(h, &apply)["removed"], 0);
+    fs::write(h.join(".gitignore"), "/target/\n").unwrap();
+    fs::write(&query, "recent").unwrap();
+    assert_eq!(report(h, &apply)["removed"], 0);
+    age_stock(&query);
+    fs::hard_link(&query, h.join("linked")).unwrap();
+    assert_eq!(report(h, &apply)["removed"], 0);
+    fs::remove_file(h.join("linked")).unwrap();
+    // SAFETY: lock remains open while the subprocess checks it.
+    assert_eq!(unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX) }, 0);
+    assert_eq!(report(h, &apply)["busy"], true);
+    drop(lock);
+    let obj = cache.join("a".repeat(25) + ".o");
+    fs::write(&obj, "shared").unwrap();
+    age_stock(&obj);
+    fs::create_dir(profile.join("deps")).unwrap();
+    let retained = profile.join("deps/sample.abc.rcgu.o");
+    fs::hard_link(&obj, &retained).unwrap();
+    assert_eq!(
+        report(h, &["prune", "--rust"])["entries"][0]["kind"],
+        "rust"
+    );
+    assert!(graph.exists());
+    assert_eq!(report(h, &apply)["removed"], 1);
+    assert!(!cache.exists() && profile.join(".cargo-lock").exists() && retained.exists());
+}
+
+#[test]
+fn gradle_requires_matching_metadata_and_an_exclusive_record_lock() {
+    use std::io::Write;
+    use std::os::unix::io::AsRawFd;
+    let tmp = TempDir::new("gradle-stock-").unwrap();
+    let h = tmp.path();
+    let home = h.join(".gradle");
+    let dir = home.join("caches/build-cache-1");
+    fs::create_dir_all(&dir).unwrap();
+    let key = "0123456789abcdef0123456789abcdef";
+    let entry = dir.join(key);
+    let mut data = [0u8; 2048];
+    data[..8].copy_from_slice(b"METADATA");
+    data[257..262].copy_from_slice(b"ustar");
+    let metadata = format!(
+        "gradleVersion=8.14.3\nbuildCacheKey={key}\nbuildInvocationId=demo\nexecutionTime=5\n"
+    );
+    data[512..512 + metadata.len()].copy_from_slice(metadata.as_bytes());
+    let mut zip = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+    zip.write_all(&data).unwrap();
+    fs::write(&entry, zip.finish().unwrap()).unwrap();
+    let wrong = dir.join("a".repeat(32));
+    fs::copy(&entry, &wrong).unwrap();
+    age_stock(&entry);
+    age_stock(&wrong);
+    let run = || {
+        let out = cli(h)
+            .env("GRADLE_USER_HOME", &home)
+            .args(["prune", "--java", "--apply"])
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{out:?}");
+        parse_json(out.stdout).unwrap()
+    };
+    assert_eq!(run()["removed"], 0);
+    let guard = fs::File::create(dir.join("build-cache-1.lock")).unwrap();
+    // SAFETY: flock contains only integer fields. The descriptor is held across the child.
+    let mut lock: libc::flock = unsafe { std::mem::zeroed() };
+    lock.l_type = libc::F_WRLCK as _;
+    lock.l_whence = libc::SEEK_SET as _;
+    lock.l_len = 1;
+    // SAFETY: guard and lock live through this call.
+    assert_eq!(
+        unsafe { libc::fcntl(guard.as_raw_fd(), libc::F_SETLK, &lock) },
+        0
+    );
+    assert_eq!(run()["state"], "busy");
+    assert!(entry.exists());
+    drop(guard);
+    assert_eq!(run()["removed"], 1);
+    assert!(!entry.exists() && wrong.exists());
+}
+
+#[test]
+fn workspace_prune_matches_an_independent_inventory_across_batches() {
+    use sha2::{Digest, Sha256};
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+    let tmp = TempDir::new("work-inventory-").unwrap();
+    let h = tmp.path();
+    let work = h.join("work");
+    let marker = b"This directory holds cached build artifacts from the Go build system.\n";
+    let write = |base: &Path, s: &str, old: bool| {
+        let id = format!("{:x}", Sha256::digest(s.as_bytes()));
+        let leaf = base.join(&id[..2]).join(format!("{id}-d"));
+        fs::create_dir_all(leaf.parent().unwrap()).unwrap();
+        if !base.join("README").exists() {
+            fs::write(base.join("README"), marker).unwrap();
+        }
+        fs::write(&leaf, s).unwrap();
+        if old {
+            age_stock(&leaf);
+        }
+        leaf
+    };
+    let a = work.join("a/tmp/go-cache");
+    let b = work.join("b/other/.cache");
+    let mut expected = Vec::new();
+    for i in 0..515 {
+        expected.push(write(&a, &format!("sample {i}"), true));
+    }
+    expected.push(write(&b, "another", true));
+    let outside = write(&h.join("outside"), "external", true);
+    symlink(h.join("outside"), work.join("link")).unwrap();
+    let hot = write(&a, "hot", false);
+    let fake = write(&a, "fake", true);
+    fs::write(&fake, "wrong content").unwrap();
+    age_stock(&fake);
+    let linked = write(&b, "two links", true);
+    fs::hard_link(&linked, h.join("retained")).unwrap();
+    let protected = write(&work.join("node_modules/pkg/cache"), "pkg", true);
+    let git = h.join("work/repo");
+    fs::create_dir_all(&git).unwrap();
+    assert!(Command::new("git")
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .current_dir(&git)
+        .args(["init", "-q"])
+        .status()
+        .unwrap()
+        .success());
+    fs::write(git.join(".gitignore"), "*.tsbuildinfo\n").unwrap();
+    let ts = git.join("sample.tsbuildinfo");
+    fs::write(&ts, br#"{"version":"5.9.3","root":[1]}"#).unwrap();
+    age_stock(&ts);
+    expected.push(ts);
+    let lsof = h.join("lsof");
+    fs::write(&lsof, "#!/bin/sh\necho p$PPID; echo fcwd; echo n/\n").unwrap();
+    fs::set_permissions(&lsof, fs::Permissions::from_mode(0o700)).unwrap();
+    let run = |args: &[&str]| {
+        let out = cli(h)
+            .env(
+                "PATH",
+                format!("{}:{}", h.display(), std::env::var("PATH").unwrap()),
+            )
+            .env_remove("GOCACHEPROG")
+            .env("GOCACHE", &a)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{out:?}");
+        parse_json(out.stdout).unwrap()
+    };
+    let logical: u64 = expected.iter().map(|f| f.metadata().unwrap().len()).sum();
+    let allocated: u64 = expected
+        .iter()
+        .map(|f| f.metadata().unwrap().blocks() * 512)
+        .sum();
+    assert_eq!(
+        run(&["prune", "--go"])["entries"].as_array().unwrap().len(),
+        512
+    );
+    let preview = run(&["prune", "--under", "work"]);
+    assert_eq!(preview["entries"], expected.len());
+    assert_eq!(preview["logical_bytes"], logical);
+    assert_eq!(preview["allocated_bytes"], allocated);
+    assert_eq!(preview["removed"], 0);
+    assert!(expected.iter().all(|p| p.exists()));
+    assert!(!cli(h)
+        .args(["prune", "--under", "work/link", "--apply"])
+        .status()
+        .unwrap()
+        .success());
+    let apply = ["prune", "--under", "work", "--apply"];
+    let result = run(&apply);
+    assert_eq!(result["removed"], expected.len(), "{result}");
+    assert_eq!(result["logical_bytes"], logical);
+    assert!(expected.iter().all(|p| !p.exists()));
+    assert_eq!(run(&apply)["removed"], 0);
+    for p in [outside, hot, fake, linked, protected] {
+        assert!(p.exists(), "{p:?}");
+    }
 }

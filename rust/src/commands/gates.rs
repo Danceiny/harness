@@ -25,7 +25,7 @@ use crate::auth::{self, Outcome};
 use crate::bail;
 use crate::catalogue;
 use crate::cli::Args;
-use crate::commands::{maybe_project, project, say, EXIT_ERROR, EXIT_NOT_DONE, EXIT_OK};
+use crate::commands::{maybe_project, project, say, task_arg, EXIT_ERROR, EXIT_NOT_DONE, EXIT_OK};
 use crate::config::{self, Approval, AuthConfig};
 use crate::economics;
 use crate::evidence::{self, CommandSpec};
@@ -131,20 +131,6 @@ fn file_request(
     )
 }
 
-fn decide(
-    request_id: &str,
-    approve: bool,
-    via: &str,
-    once: bool,
-    note: &str,
-    always: bool,
-    named: &str,
-) -> Result<Outcome> {
-    auth::decide_checked(
-        request_id, approve, via, once, note, always, "", named, None,
-    )
-}
-
 // --- authorization ----------------------------------------------------------------------------
 
 fn request_line(request: &Value) -> String {
@@ -169,6 +155,9 @@ fn request_within(request: &Value, width: usize) -> String {
     }
     if request["external_merge_observation"] == true {
         return format!("{base} — {}", text_of(request, "note"));
+    }
+    if request["implicit_denial"] == true {
+        return format!("{base} — terminal default");
     }
     if via.is_empty() || via == "asker" {
         return base;
@@ -868,6 +857,8 @@ pub fn cmd_auth_show(args: &Args) -> Result<i32> {
     let decided = text_of(&request, "decided");
     if !decided.is_empty() && request["external_merge_observation"] == true {
         say(&format!("Observed: {decided}"));
+    } else if !decided.is_empty() && request["implicit_denial"] == true {
+        say(&format!("Stopped: {decided} (terminal default)"));
     } else if !decided.is_empty() {
         say(&format!(
             "Answered: {} via {}{}",
@@ -961,12 +952,21 @@ pub(crate) fn approval_help(request: &Value) {
                 return;
             }
             if request["state"] == auth::PENDING && request["origin"] == "declared" {
-                approval_advice(
+                let command = text_of(request, "command");
+                let local = request["project"] == auth::project_key(Some(&project))
+                    && request["checkout"] == paths::checkout(&project.root)
+                    && request["fingerprint"] == auth::fingerprint(&command);
+                if let Some(hint) = crate::distillation::approval::advice(
                     &project,
                     &text_of(request, "scenario"),
                     &text_of(request, "scope"),
                     &text_of(request, "task"),
-                );
+                    if local { &command } else { "" },
+                    &text_of(request, "fingerprint"),
+                    None,
+                ) {
+                    say(&hint);
+                }
             }
         }
     }
@@ -1031,12 +1031,6 @@ fn approval_agent() -> bool {
     crate::commands::is_agent() || !auth::agent_origin().is_empty()
 }
 
-fn approval_advice(project: &Project, scenario: &str, scope: &str, task_id: &str) {
-    if let Some(hint) = crate::distillation::approval::advice(project, scenario, scope, task_id) {
-        say(&hint);
-    }
-}
-
 fn cmd_auth_replay(args: &Args) -> Result<i32> {
     let report = crate::distillation::approval::report(&project()?, args.flag("everywhere"))?;
     say(&util::json_text(&report)?);
@@ -1058,16 +1052,13 @@ pub fn cmd_auth_request(args: &Args) -> Result<i32> {
              `*` or `#`. How wide an approval reaches is the human's to say."
         );
     }
-    let focus = project
-        .as_ref()
-        .and_then(|project| tasks::focused_in(&project.root))
-        .map(|task| task.id);
-    let task = args
-        .given("task")
-        .filter(|task| !task.is_empty())
-        .map(str::to_string)
-        .or(focus)
-        .unwrap_or_default();
+    let mut task = task_arg(args)?;
+    if task.is_empty() {
+        let focus = project
+            .as_ref()
+            .and_then(|project| tasks::focused_in(&project.root));
+        task = focus.map(|task| task.id).unwrap_or_default();
+    }
     let scope = {
         use regex::Regex as StdRegex;
         static SPACES: OnceLock<StdRegex> = OnceLock::new();
@@ -1999,7 +1990,19 @@ pub fn cmd_auth_check(args: &Args) -> Result<i32> {
         ));
         if approval_agent() {
             if let Some(project) = project.as_ref() {
-                approval_advice(project, &decision.scenario, &decision.scope, "");
+                // The tripwire mark can include the actual commits a push will rewrite.
+                use crate::distillation::approval;
+                if let Some(hint) = approval::advice(
+                    project,
+                    &decision.scenario,
+                    &decision.scope,
+                    "",
+                    &command,
+                    &decision.mark,
+                    Some(&decision),
+                ) {
+                    say(&hint);
+                }
             }
         }
     } else {
@@ -2047,9 +2050,13 @@ pub fn cmd_verify(args: &Args) -> Result<i32> {
             "--part is for local development only, without --whole, --workspace or --publishable"
         );
     }
+    let named = args
+        .given("task")
+        .filter(|task| !task.is_empty())
+        .map(tasks::resolve)
+        .transpose()?;
     if let Some(workspace) = args.given("workspace").filter(|name| !name.is_empty()) {
-        let task = args.given("task").filter(|task| !task.is_empty());
-        let task = task.map(tasks::resolve).transpose()?.map(|task| task.id);
+        let task = named.map(|task| task.id);
         let verify = if args.flag("publishable") {
             tasks::verify_publishable
         } else {
@@ -2064,11 +2071,9 @@ pub fn cmd_verify(args: &Args) -> Result<i32> {
         return Ok(code);
     }
     let project = project()?;
-    let mut task: Option<Task> = None;
-    if !args.given("task").unwrap_or_default().is_empty()
-        || !tasks::get_focus_in(&project.root).is_empty()
-    {
-        task = tasks::resolve(args.given("task").unwrap_or_default()).ok();
+    let mut task = named;
+    if task.is_none() && !tasks::get_focus_in(&project.root).is_empty() {
+        task = tasks::focused();
     }
     let root = workspace_of(task.as_ref(), &project);
     if let Some(id) = part {
@@ -2145,12 +2150,10 @@ pub fn cmd_prove(args: &Args) -> Result<i32> {
     if command.is_empty() && checks.is_empty() {
         bail!("give the command after `--`: harness prove -- <command> [args]");
     }
-    let focus = tasks::get_focus_in(&project.root);
-    let task_id = args
-        .given("task")
-        .filter(|task| !task.is_empty())
-        .map(str::to_string)
-        .unwrap_or(focus);
+    let mut task_id = task_arg(args)?;
+    if task_id.is_empty() {
+        task_id = tasks::get_focus_in(&project.root);
+    }
     let timeout = args
         .number("timeout")
         .filter(|minutes| *minutes != 0.0)
@@ -2326,7 +2329,28 @@ pub fn cmd_evidence_list(args: &Args) -> Result<i32> {
         Some(limit) if limit > 0.0 => limit as usize,
         _ => 20,
     };
-    let task = args.given("task").unwrap_or_default();
+    let named = args.given("task").unwrap_or_default();
+    let known = if named.is_empty() {
+        None
+    } else {
+        tasks::find(named)?
+    };
+    let task = known.as_ref().map_or(named, |task| &task.id);
+    // A task handed to another engineer takes its record along and leaves its evidence here, still found by its whole
+    // id. With nothing kept under it in any project, the name is wrong.
+    let left_behind = known.is_none() && !named.is_empty();
+    let keeps = |project: &String| !evidence::entries_by_id(project, 1, named).is_empty();
+    if left_behind && !evidence::store_dirs().iter().any(keeps) {
+        tasks::resolve(named)?;
+    }
+    let note = |listed: &[Value]| {
+        let found = if listed.is_empty() {
+            format!("`harness evidence list --all --task {named}` shows what other projects keep under that name.")
+        } else {
+            "This is what was recorded under that name.".to_string()
+        };
+        left_behind.then(|| format!("No task here is {named}. {found}"))
+    };
     if args.flag("all") {
         // Every project this engineer has evidence for, across the engineer home.
         let mut stores: Vec<String> = evidence::store_dirs();
@@ -2344,11 +2368,14 @@ pub fn cmd_evidence_list(args: &Args) -> Result<i32> {
         if limit > 0 && rows.len() > limit {
             rows.drain(..rows.len() - limit);
         }
+        let note = note(&rows);
         if args.flag("json") {
-            return say_json(
-                snapshot::EVIDENCE_LIST,
-                vec![("evidence", Value::Array(rows))],
-            );
+            let mut fields = vec![("evidence", Value::Array(rows))];
+            fields.extend(note.map(|note| ("note", Value::String(note))));
+            return say_json(snapshot::EVIDENCE_LIST, fields);
+        }
+        if let Some(note) = note {
+            say(&note);
         }
         if rows.is_empty() {
             say("No evidence recorded yet. `harness verify` and `harness prove -- <command>` record it.");
@@ -2367,7 +2394,10 @@ pub fn cmd_evidence_list(args: &Args) -> Result<i32> {
     else {
         // No repository in the working directory and no usable current project: say so, list what
         // there is, and exit 0 with an empty listing.
-        let hint = crate::projects::no_project_hint();
+        let mut hint = crate::projects::no_project_hint();
+        if let Some(note) = note(&[]) {
+            hint = format!("{note}\n{hint}");
+        }
         if args.flag("json") {
             return say_json(
                 snapshot::EVIDENCE_LIST,
@@ -2384,14 +2414,14 @@ pub fn cmd_evidence_list(args: &Args) -> Result<i32> {
         return Ok(EXIT_OK);
     };
     let listed = evidence::entries_by_id(&project_id, limit, task);
+    let note = note(&listed);
     if args.flag("json") {
-        return say_json(
-            snapshot::EVIDENCE_LIST,
-            vec![
-                ("evidence", Value::Array(listed)),
-                ("project", Value::String(project_id.clone())),
-            ],
-        );
+        let mut fields = vec![
+            ("evidence", Value::Array(listed)),
+            ("project", Value::String(project_id.clone())),
+        ];
+        fields.extend(note.map(|note| ("note", Value::String(note))));
+        return say_json(snapshot::EVIDENCE_LIST, fields);
     }
     // The project is named only when it was selected rather than found from the working directory,
     // so a `-C`/`HARNESS_PROJECT` run prints exactly what it always printed.
@@ -2409,8 +2439,10 @@ pub fn cmd_evidence_list(args: &Args) -> Result<i32> {
             }
         ));
     }
-    if listed.is_empty() {
-        say("No evidence recorded yet. `harness verify` and `harness prove -- <command>` record it.");
+    match note {
+        Some(note) => say(&note),
+        None if listed.is_empty() => say("No evidence recorded yet. `harness verify` and `harness prove -- <command>` record it."),
+        None => {}
     }
     for entry in &listed {
         say_evidence_row(None, entry);
@@ -3038,7 +3070,7 @@ pub(crate) fn ask_for_operation(
                     "",
                 )?;
             } else {
-                decide(&text_of(&request, "id"), false, "tty", false, "", false, "")?;
+                auth::decline_at_keyboard(&text_of(&request, "id"), &answer)?;
                 say("Not run.");
                 return Ok(Some(auth::EXIT_DENY));
             }
@@ -3415,11 +3447,15 @@ pub fn cmd_report(args: &Args) -> Result<i32> {
     if action == "lint" {
         return report_lint(args, &cfg, &asked);
     }
+    let task = if args.opt("task").is_empty() {
+        tasks::focused()
+    } else {
+        Some(task_ref(args)?)
+    };
     let position = crate::position::current().map(|known| known.reader);
     let readers = if !asked.is_empty() {
         asked
     } else {
-        let task = task_ref(args).ok();
         crate::readers::of(task.as_ref(), &cfg)
             .map(|(reader, _)| reader)
             .or(position)
@@ -3439,12 +3475,11 @@ pub fn cmd_report(args: &Args) -> Result<i32> {
     }
     let project = maybe_project();
     let mut facts: Option<crate::report::Facts> = None;
-    if let Some(project) = project.as_ref() {
+    if let (Some(project), Some(task)) = (project.as_ref(), task.as_ref()) {
         let attempted = || -> Result<crate::report::Facts> {
-            let task = task_ref(args)?;
-            let root = workspace_of(Some(&task), project);
-            let results = tasks::evaluate(&root, &task, false)?;
-            report_facts(project, &task, &results)
+            let root = workspace_of(Some(task), project);
+            let results = tasks::evaluate(&root, task, false)?;
+            report_facts(project, task, &results)
         };
         if let Ok(built) = attempted() {
             facts = Some(built);
@@ -4616,10 +4651,7 @@ pub fn cmd_lease_add(args: &Args) -> Result<i32> {
     // The `leases` item and `gc --task` look for the whole id: kept as typed, a part of one would
     // hold no task open.
     let task = match args.opt("task") {
-        "" => project
-            .as_ref()
-            .map(|project| tasks::get_focus_in(&project.root))
-            .unwrap_or_default(),
+        "" => tasks::get_focus(),
         named => tasks::resolve(named)?.id,
     };
     let lease = leases::add_in(
@@ -4715,7 +4747,9 @@ pub fn cmd_lease_list(args: &Args) -> Result<i32> {
 
 pub fn cmd_lease_release(args: &Args) -> Result<i32> {
     let id = args.first("");
-    let (ok, message, _freed) = leases::release(&id, maybe_project().as_ref())?;
+    let here = std::env::current_dir().ok();
+    let (ok, message, _freed) =
+        leases::release_from(here.as_deref(), &id, maybe_project().as_ref())?;
     say(&format!("{}: {}", id, message));
     Ok(if ok { EXIT_OK } else { EXIT_ERROR })
 }
@@ -4974,11 +5008,8 @@ pub fn cmd_gc(args: &Args) -> Result<i32> {
     } else {
         maybe_project()
     };
-    let mut task = String::new();
-    if !args.given("task").unwrap_or_default().is_empty() {
-        crate::commands::project()?;
-        task = tasks::resolve(args.given("task").unwrap_or_default())?.id;
-    }
+    // Outside any project too: the `leases` item of a task made there tells its reader to run this there.
+    let task = task_arg(args)?;
     if let Some(project) = project.as_ref().filter(|_| !args.flag("dry_run")) {
         audit::trim(project);
     }
@@ -4989,7 +5020,11 @@ pub fn cmd_gc(args: &Args) -> Result<i32> {
         .any(|lease| lease.kind == "process");
     let meter = processes.then(Meter::begin);
     let seen = leases::Processes::default();
-    let due = leases::due(project.as_ref(), &task, args.flag("release_all"), &seen)?;
+    let mut due = leases::due(project.as_ref(), &task, args.flag("release_all"), &seen)?;
+    if project.is_none() && !task.is_empty() && !args.flag("all") {
+        // What a hook found goes with its session, and where no project is at hand it is another project's.
+        due.retain(|(lease, _, _)| !lease.auto);
+    }
     let unseen = seen.unseen();
     if let Some(unseen) = &unseen {
         say(unseen);
@@ -6461,6 +6496,19 @@ mod command_tests {
             util::realpath(&other)
         }
 
+        /// A repository of its own, adopted as the project `id`.
+        fn another_project(&self, id: &str) -> PathBuf {
+            let root = self.tree.path().join(id);
+            testutil::repository(&root);
+            fs::create_dir_all(root.join(".harness")).unwrap();
+            fs::write(
+                root.join(".harness/project.toml"),
+                config::project_toml(id, id, "true", "", ""),
+            )
+            .unwrap();
+            util::realpath(&root)
+        }
+
         fn new_task(&self, title: &str, dod: &[&str]) -> Task {
             tasks::create(
                 &self.repo,
@@ -6476,6 +6524,33 @@ mod command_tests {
                 None,
             )
             .unwrap()
+        }
+
+        /// Two tasks whose names share `load-test`; the second is in hand.
+        fn two_tasks(&self) -> (Task, Task) {
+            let checkout = self.new_task("Load-test the checkout", &["x"]);
+            let search = self.new_task("Load-test the search", &["x"]);
+            tasks::set_focus(&search.id).unwrap();
+            (checkout, search)
+        }
+
+        /// Another engineer on this machine has the task now.
+        fn hand_on(&mut self, task: &Task) {
+            let grace = machine::engineer_home("grace");
+            fs::create_dir_all(&grace).unwrap();
+            fs::write(
+                grace.join("engineer.toml"),
+                "[engineer]\nid = \"grace-sre\"\n",
+            )
+            .unwrap();
+            util::atomic_write(&machine::roster_path(), "default = \"default\"\n", 0o644).unwrap();
+            self.ok("task transfer", &[&task.id, "--to", "grace"]);
+        }
+
+        /// The task of every run kept here, oldest first.
+        fn recorded_for(&self) -> Vec<String> {
+            let runs = evidence::entries(&self.project(), 0, "");
+            runs.iter().map(|run| text_of(run, "task")).collect()
         }
 
         fn commit(&self, message: &str) {
@@ -6591,10 +6666,21 @@ mod command_tests {
 
     #[test]
     fn approval_preflight_prepares_one_question_spent_only_by_the_real_gate() {
+        check_pinned_approval(PINNED_MERGE);
+    }
+
+    #[test]
+    fn approval_preflight_binds_reordered_options_to_the_original_literal_only() {
+        check_pinned_approval(
+            &PINNED_MERGE.replace("--repo acme/shop --squash", "--squash --repo acme/shop"),
+        );
+    }
+
+    fn check_pinned_approval(command: &str) {
         let mut sandbox = Sandbox::new("merge-preparation-");
         sandbox.home.set_more("HARNESS_DISTILL", "on");
         sandbox.policy("[defaults]\nauto_after = 0\n");
-        agent_merge(&mut sandbox, PINNED_MERGE).ends_with("pending", auth::EXIT_ASK);
+        agent_merge(&mut sandbox, command).ends_with("pending", auth::EXIT_ASK);
         let project = sandbox.project();
         let gate = |command: &str| {
             auth::gate(
@@ -6617,7 +6703,7 @@ mod command_tests {
             .as_str()
             .unwrap()
             .to_owned();
-        let waiting = gate(PINNED_MERGE);
+        let waiting = gate(command);
         assert_eq!(waiting.action, auth::ASK);
         assert_eq!(waiting.request["id"], id);
         assert_eq!(
@@ -6632,19 +6718,143 @@ mod command_tests {
         sandbox
             .human("auth approve", &[&id, "--once"])
             .ends_with("yes", EXIT_OK);
-        agent_merge(&mut sandbox, PINNED_MERGE)
+        agent_merge(&mut sandbox, command)
             .ends_with("still reserved", auth::EXIT_ASK)
             .says("reserved for the tool gate");
         assert_eq!(
-            gate(&PINNED_MERGE.replace("pr merge", "pr  merge")).action,
+            gate(&command.replace("pr merge", "pr  merge")).action,
             auth::ASK
         );
-        let changed = PINNED_MERGE.replace("11111", "22222");
+        let changed = command.replace("11111", "22222");
         assert_eq!(gate(&changed).action, auth::ASK);
+        if command != PINNED_MERGE {
+            assert_eq!(gate(PINNED_MERGE).action, auth::ASK);
+        }
         assert_eq!(auth::get_request(&id).unwrap()["state"], "approved");
-        assert_eq!(gate(PINNED_MERGE).action, auth::ALLOW);
+        assert_eq!(gate(command).action, auth::ALLOW);
         assert_eq!(auth::get_request(&id).unwrap()["state"], "used");
-        assert_ne!(gate(PINNED_MERGE).action, auth::ALLOW);
+        assert_ne!(gate(command).action, auth::ALLOW);
+    }
+
+    #[test]
+    fn approval_preflight_spent_merge_rechecks_the_result_once_at_the_original_bar() {
+        for (layer, review, refusal, retry) in [
+            ("task", "standard", None, "09:02:00"),
+            ("task", "standard", None, "09:16:59"),
+            ("task", "standard", None, "09:17:00"),
+            ("task", "standard", None, "09:17:01"),
+            ("system", "high", None, "09:02:00"),
+            ("task", "standard", Some(false), "09:02:00"),
+            ("task", "standard", Some(true), "09:02:00"),
+        ] {
+            let mut sandbox = Sandbox::new("merge-observe-");
+            sandbox.home.set_more("HARNESS_DISTILL", "on");
+            sandbox.policy("[defaults]\nauto_after = 0\n");
+            sandbox.at("2026-12-18T09:00:00Z");
+            sandbox.ok(
+                "task new",
+                &[
+                    "Check delivery",
+                    "--layer",
+                    layer,
+                    "--dod",
+                    "Check the result",
+                ],
+            );
+            let project = sandbox.project();
+            let log = sandbox.repo.join("delivered");
+            config::set_value(
+                &paths::engineer_config(),
+                "notify",
+                "command",
+                &json!(format!("cat >> {}", shell::quote(&log.to_string_lossy()))),
+            )
+            .unwrap();
+            agent_merge(&mut sandbox, PINNED_MERGE).ends_with("pending", auth::EXIT_ASK);
+            let row = auth::pending(Some(&project)).unwrap().remove(0);
+            assert!(!text_of(&row, "task").is_empty());
+            sandbox.at("2026-12-18T09:01:00Z");
+            let id = row["id"].as_str().unwrap();
+            sandbox
+                .human("auth approve", &[id, "--once"])
+                .ends_with("one use", EXIT_OK);
+            let d = auth::gate(
+                Some(&project),
+                "Bash",
+                PINNED_MERGE,
+                "",
+                "test",
+                "",
+                "tool",
+                false,
+                None,
+                "",
+                None,
+                None,
+            )
+            .unwrap();
+            assert_eq!(d.action, auth::ALLOW);
+            assert_eq!(auth::get_request(id).unwrap()["state"], "used");
+            sandbox.at("2026-12-18T09:02:00Z");
+            let before = fs::read(&log).unwrap();
+            let report = crate::distillation::approval::report(&project, false).unwrap();
+            assert_eq!(
+                report["shadow"]["observed"]["settled_by_review"][review]["total"], 1,
+                "{report}"
+            );
+            if let Some(native) = refusal {
+                // Direct gate calls do not consult the preflight cache.
+                let next = auth::gate(
+                    Some(&project),
+                    "Bash",
+                    PINNED_MERGE,
+                    "",
+                    "test",
+                    "",
+                    "tool",
+                    native,
+                    None,
+                    "",
+                    None,
+                    None,
+                )
+                .unwrap();
+                assert_eq!(next.action, auth::ASK);
+                sandbox
+                    .human("auth deny", &[next.request["id"].as_str().unwrap()])
+                    .ends_with("no", EXIT_OK);
+                agent_merge(&mut sandbox, PINNED_MERGE)
+                    .ends_with("same-second refusal wins", auth::EXIT_DENY);
+                assert!(auth::pending(Some(&project)).unwrap().is_empty());
+                continue;
+            }
+            if layer == "task" {
+                agent_merge(&mut sandbox, PINNED_MERGE)
+                    .ends_with("check actual result", auth::EXIT_ASK)
+                    .says("No approval requested");
+                assert_eq!(fs::read(&log).unwrap(), before);
+                assert!(auth::pending(Some(&project)).unwrap().is_empty());
+            }
+            // Suppressing a second agent reminder after the retry window
+            // would send a human notice earlier. Keep the ordinary gate
+            // reachable on the next confirmed attempt.
+            sandbox.at(&format!("2026-12-18T{retry}Z"));
+            if retry >= "09:17:00" {
+                agent_merge(&mut sandbox, PINNED_MERGE)
+                    .ends_with("recheck after the window", auth::EXIT_ASK)
+                    .says("No approval requested");
+                assert_eq!(fs::read(&log).unwrap(), before);
+                assert!(auth::pending(Some(&project)).unwrap().is_empty());
+            }
+            agent_merge(&mut sandbox, PINNED_MERGE)
+                .ends_with("fresh pending", auth::EXIT_ASK)
+                .says("Waiting for the human");
+            assert!(fs::read(&log).unwrap().len() > before.len());
+            let pending = auth::pending(Some(&project)).unwrap();
+            assert_eq!(pending.len(), 1);
+            assert_ne!(pending[0]["id"], id);
+            assert_eq!(auth::get_request(id).unwrap()["state"], "used");
+        }
     }
 
     #[test]
@@ -6855,6 +7065,40 @@ targets = ["pull-request-merge:*"]
     }
 
     #[test]
+    fn approval_command_check_shows_agent_clues_without_filing_or_changing_json() {
+        let mut sandbox = Sandbox::new("check-approval-command-");
+        sandbox.home.set_more("HARNESS_DISTILL", "on");
+        sandbox.policy("[defaults]\nauto_after = 0\n");
+        let command = format!("harness prove -- {PINNED_MERGE}");
+        let agent = &[("HARNESS_DRIVEN", "1")];
+        let argv = ["--", command.as_str()];
+        let machine = ["--json", "--", command.as_str()];
+        let check = |sandbox: &mut Sandbox, args: &[&str], env: &[(&str, &str)]| {
+            sandbox
+                .run("auth check", args, env)
+                .ends_with("normal approval", auth::EXIT_ASK)
+                .out
+                .clone()
+        };
+        let human = check(&mut sandbox, &argv, &[]);
+        assert!(!human.contains("Check the PR state"));
+        assert!(check(&mut sandbox, &argv, agent).contains("Check the PR state"));
+        assert_eq!(
+            check(&mut sandbox, &machine, agent),
+            check(&mut sandbox, &machine, &[])
+        );
+        sandbox.home.set_more("HARNESS_DISTILL", "off");
+        assert_eq!(check(&mut sandbox, &argv, agent), human);
+        sandbox.home.set_more("HARNESS_DISTILL", "on");
+        sandbox.ok(
+            "task new",
+            &["Check result", "--layer", "system", "--dod", "Inspect"],
+        );
+        assert_eq!(check(&mut sandbox, &argv, agent), human);
+        assert!(auth::pending(Some(&sandbox.project())).unwrap().is_empty());
+    }
+
+    #[test]
     fn approval_replay_leaves_authority_and_machine_answers_intact() {
         let mut sandbox = Sandbox::new("gates-approval-replay-");
         sandbox.home.set_more("HARNESS_DISTILL", "on");
@@ -6866,11 +7110,25 @@ targets = ["pull-request-merge:*"]
         let decision: Value = serde_json::from_str(&check.out).unwrap();
         assert_eq!(decision["action"], auth::ASK);
         let project_key = auth::project_key(Some(&project().unwrap()));
+        let checkout = paths::checkout(&sandbox.project().root);
+        let command = "git push --force origin main";
+        let mark = auth::inspect(
+            Some(&sandbox.project()),
+            "",
+            command,
+            "",
+            None,
+            &sandbox.repo.to_string_lossy(),
+            None,
+        )
+        .mark;
+        assert_ne!(mark, auth::fingerprint(command));
         let mut state = json!({"requests": {}, "agents": [], "streaks": {}, "grants": []});
         for minute in [1, 2] {
             let id = format!("R-20261218-{minute:06}");
             state["requests"][&id] = json!({
                 "id": id, "project": project_key, "what": "private example",
+                "checkout": checkout, "command": command, "fingerprint": mark,
                 "scenario": decision["scenario"], "scope": decision["scope"],
                 "origin": "hook", "once": true, "via": "tty", "state": "used",
                 "created": format!("2026-12-18T09:0{minute}:00Z"),
@@ -6902,6 +7160,64 @@ targets = ["pull-request-merge:*"]
             .ends_with("paused", auth::EXIT_ASK);
         assert_eq!(paused.out, human.out);
         assert_eq!(sandbox.run("auth check", &argv, agent).out, check.out);
+        // The family alone is insufficient. Even a whitespace change that
+        // leaves the fingerprint intact is a different literal command.
+        for (field, value) in [
+            ("project", json!("demo@other")),
+            ("checkout", json!("sibling")),
+            (
+                "scope",
+                json!(format!("{}#other", text_of(&decision, "scope"))),
+            ),
+            ("fingerprint", json!("different")),
+            ("command", json!("git  push --force origin main")),
+            ("command", json!("git push --force origin another")),
+            ("command", Value::Null),
+        ] {
+            let mut different = state.clone();
+            different["requests"]["R-20261218-000002"][field] = value;
+            fs::write(paths::auth_state(), serde_json::to_vec(&different).unwrap()).unwrap();
+            let result = sandbox
+                .run("auth check", plain, agent)
+                .ends_with("different action", auth::EXIT_ASK);
+            assert_eq!(result.out, human.out, "{field}");
+        }
+        let mut expired = state.clone();
+        expired["requests"]["R-20261218-000002"]["state"] = json!("expired");
+        let bytes = serde_json::to_vec(&expired).unwrap();
+        fs::write(paths::auth_state(), &bytes).unwrap();
+        let result = sandbox
+            .run("auth check", plain, agent)
+            .ends_with("expired receipt", auth::EXIT_ASK);
+        assert!(result.out.contains("Check the actual result"));
+        assert!(result.out.contains("Do not retry"));
+        assert!(!result.out.contains("Repeated question"));
+        assert_eq!(fs::read(paths::auth_state()).unwrap(), bytes);
+        for text in [
+            "".to_owned(),
+            " ".to_owned(),
+            "x".repeat(2000),
+            "x…".to_owned(),
+        ] {
+            for r in expired["requests"].as_object_mut().unwrap().values_mut() {
+                r["command"] = json!(text);
+                r["fingerprint"] = json!(auth::fingerprint(&text));
+            }
+            fs::write(paths::auth_state(), serde_json::to_vec(&expired).unwrap()).unwrap();
+            assert_eq!(
+                crate::distillation::approval::advice(
+                    &sandbox.project(),
+                    &text_of(&decision, "scenario"),
+                    &text_of(&decision, "scope"),
+                    "",
+                    &text,
+                    &auth::fingerprint(&text),
+                    None,
+                ),
+                None
+            );
+        }
+        fs::write(paths::auth_state(), &before).unwrap();
         sandbox.ok(
             "task new",
             &[
@@ -6919,10 +7235,40 @@ targets = ["pull-request-merge:*"]
             &text_of(&decision, "scenario"),
             &text_of(&decision, "scope"),
             &high.id,
+            command,
+            &mark,
+            None,
         )
         .unwrap();
         assert!(hint.contains("High-bar review"), "{hint}");
         assert_eq!(fs::read(paths::auth_state()).unwrap(), before);
+        let latest = &mut state["requests"]["R-20261218-000002"];
+        latest["state"] = json!("denied");
+        latest["implicit_denial"] = json!(true);
+        fs::write(paths::auth_state(), serde_json::to_vec(&state).unwrap()).unwrap();
+        let advice = || {
+            crate::distillation::approval::advice(
+                &sandbox.project(),
+                &text_of(&decision, "scenario"),
+                &text_of(&decision, "scope"),
+                &high.id,
+                command,
+                &mark,
+                None,
+            )
+        };
+        assert_eq!(advice(), None);
+        state["requests"]["R-20261218-000002"]
+            .as_object_mut()
+            .unwrap()
+            .remove("implicit_denial");
+        fs::write(paths::auth_state(), serde_json::to_vec(&state).unwrap()).unwrap();
+        assert_eq!(advice(), None);
+        let earlier = &mut state["requests"]["R-20261218-000001"];
+        earlier["state"] = json!("denied");
+        earlier["implicit_denial"] = json!(false);
+        fs::write(paths::auth_state(), serde_json::to_vec(&state).unwrap()).unwrap();
+        assert!(advice().unwrap().contains("was refused"));
     }
 
     #[test]
@@ -7321,6 +7667,572 @@ targets = ["pull-request-merge:*"]
         sandbox
             .ok("lease add", &["path", scratch.to_str().unwrap()])
             .says(&format!(" for {}", task.id));
+    }
+
+    // --- the task named with `--task` ----------------------------------------------------------
+
+    /// Names that are no task's: one fits none, one fits both of `Sandbox::two_tasks`.
+    const NO_TASKS: [(&str, &str); 2] = [
+        ("no-such-task", "no task matches"),
+        ("load-test", "matches 2 tasks"),
+    ];
+
+    #[test]
+    fn prove_keeps_a_run_under_the_whole_id_of_its_task_or_does_not_run() {
+        let mut sandbox = Sandbox::new("gates-prove-task-");
+        let (checkout, search) = sandbox.two_tasks();
+        sandbox.ok("prove", &["--task", "checkout", "--", "true"]);
+        sandbox.ok("prove", &["--task", "checkout", "--check", "true"]);
+        sandbox.ok("prove", &["--", "true"]);
+        let kept = [checkout.id.as_str(), &checkout.id, &search.id];
+        assert_eq!(sandbox.recorded_for(), kept);
+        for (name, why) in NO_TASKS {
+            for command in [["--", "touch", "ran"].as_slice(), &["--check", "touch ran"]] {
+                let words = [&["--task", name], command].concat();
+                sandbox
+                    .run("prove", &words, &[])
+                    .ends_with(name, EXIT_ERROR)
+                    .refuses_with(why);
+            }
+        }
+        assert!(!sandbox.repo.join("ran").exists(), "nothing ran");
+        assert_eq!(sandbox.recorded_for(), kept, "and nothing more was kept");
+    }
+
+    #[test]
+    fn verify_refuses_a_name_that_is_no_tasks_and_runs_nothing() {
+        let mut sandbox = Sandbox::new("gates-verify-task-");
+        let (checkout, _) = sandbox.two_tasks();
+        sandbox.ok("verify", &["--task", "checkout"]);
+        assert_eq!(sandbox.recorded_for(), [checkout.id.as_str()]);
+        for (name, why) in NO_TASKS {
+            sandbox
+                .run("verify", &["--task", name], &[])
+                .ends_with(name, EXIT_ERROR)
+                .refuses_with(why);
+        }
+        assert_eq!(
+            sandbox.recorded_for(),
+            [checkout.id.as_str()],
+            "nothing more was kept"
+        );
+    }
+
+    #[test]
+    fn a_request_names_the_whole_id_of_its_task_or_is_not_made() {
+        let mut sandbox = Sandbox::new("gates-request-task-");
+        let (checkout, search) = sandbox.two_tasks();
+        let ask = |scope, task: &[&'static str]| {
+            [&["publish", "--what", "v1", "--scope", scope], task].concat()
+        };
+        sandbox
+            .run("auth request", &ask("one", &["--task", "checkout"]), &[])
+            .ends_with("one", auth::EXIT_ASK);
+        sandbox.at("2026-12-18T10:01:00Z");
+        sandbox
+            .run("auth request", &ask("two", &[]), &[])
+            .ends_with("two", auth::EXIT_ASK);
+        for (name, why) in NO_TASKS {
+            sandbox
+                .run("auth request", &ask(name, &["--task", name]), &[])
+                .ends_with(name, EXIT_ERROR)
+                .refuses_with(why);
+        }
+        let asked = auth::requests(None, &[]).unwrap();
+        let asked: Vec<String> = asked
+            .iter()
+            .map(|request| text_of(request, "task"))
+            .collect();
+        assert_eq!(asked, [checkout.id, search.id]);
+    }
+
+    #[test]
+    fn evidence_is_listed_by_the_whole_id_of_its_task_and_outlives_it() {
+        let mut sandbox = Sandbox::new("gates-evidence-task-");
+        let (checkout, _) = sandbox.two_tasks();
+        sandbox.ok(
+            "prove",
+            &[
+                "--task",
+                &checkout.id,
+                "--label",
+                "the checkout",
+                "--",
+                "true",
+            ],
+        );
+        sandbox.ok("prove", &["--label", "the one in hand", "--", "true"]);
+        for scope in [[].as_slice(), &["--all"]] {
+            let listed = sandbox
+                .ok("evidence list", &[&["--task", "checkout"], scope].concat())
+                .says("the checkout");
+            assert!(!listed.out.contains("the one in hand"), "{}", listed.out);
+            for (name, why) in NO_TASKS {
+                let outcome =
+                    sandbox.run("evidence list", &[&["--task", name], scope].concat(), &[]);
+                outcome.ends_with(name, EXIT_ERROR).refuses_with(why);
+            }
+        }
+        // A task handed to another engineer takes its record along and leaves its evidence here.
+        sandbox.hand_on(&checkout);
+        let note = format!("No task here is {}", checkout.id);
+        for scope in [[].as_slice(), &["--all"]] {
+            let words = [&["--task", checkout.id.as_str()], scope].concat();
+            sandbox
+                .ok("evidence list", &words)
+                .says("the checkout")
+                .says(&note);
+            let listed = sandbox.ok("evidence list", &[words.as_slice(), &["--json"]].concat());
+            let listed: Value = serde_json::from_str(&listed.out).unwrap();
+            assert_eq!(listed["evidence"].as_array().unwrap().len(), 1);
+            assert!(text_of(&listed, "note").starts_with(&note), "{listed}");
+        }
+        // Away from the project that keeps it, the list says how to find it.
+        let elsewhere = sandbox.another_project("elsewhere");
+        let outside = sandbox.tree.path().to_path_buf();
+        let all = format!("`harness evidence list --all --task {}`", checkout.id);
+        for place in [&elsewhere, &outside] {
+            for json in [[].as_slice(), &["--json"]] {
+                let words = [&["--task", checkout.id.as_str()], json].concat();
+                sandbox
+                    .run_in(place, "evidence list", &words, &[])
+                    .ends_with("elsewhere", EXIT_OK)
+                    .says(&note)
+                    .says(&all);
+            }
+            let (name, why) = NO_TASKS[0];
+            sandbox
+                .run_in(place, "evidence list", &["--task", name], &[])
+                .ends_with(name, EXIT_ERROR)
+                .refuses_with(why);
+        }
+    }
+
+    /// `…-ship-it` and `…-ship-it-2` are two tasks, and the first is somebody else's now.
+    #[test]
+    fn the_whole_id_of_a_task_handed_on_does_nothing_for_another_one() {
+        let mut sandbox = Sandbox::new("gates-task-handed-on-");
+        let first = sandbox.new_task("Ship it", &["x"]);
+        let second = sandbox.new_task("Ship it", &["x"]);
+        assert_eq!(second.id, format!("{}-2", first.id));
+        let scratch = sandbox.tree.path().join("scratch-data");
+        let scratch = scratch.to_str().unwrap();
+        fs::create_dir_all(scratch).unwrap();
+        sandbox.ok("lease add", &["path", scratch, "--task", &second.id]);
+        sandbox.hand_on(&first);
+        let why = format!(
+            "no task matches '{}': another engineer on this machine has it",
+            first.id
+        );
+        for (path, words, command) in [
+            ("prove", vec![], vec!["--", "touch", "ran"]),
+            ("auth request", vec!["publish", "--what", "v1"], vec![]),
+            ("lease add", vec!["path", scratch], vec![]),
+            ("gc", vec![], vec![]),
+        ] {
+            let words = [words, vec!["--task", &first.id], command].concat();
+            sandbox
+                .run(path, &words, &[])
+                .ends_with(path, EXIT_ERROR)
+                .refuses_with(&why);
+        }
+        assert!(!sandbox.repo.join("ran").exists(), "nothing ran");
+        assert!(auth::requests(None, &[]).unwrap().is_empty());
+        assert!(Path::new(scratch).exists(), "that is the other task's");
+    }
+
+    #[test]
+    fn archive_finds_a_task_by_a_part_of_its_id() {
+        let mut sandbox = Sandbox::new("gates-archive-task-");
+        let (checkout, _) = sandbox.two_tasks();
+        let by_part = ["--task", "checkout"];
+        sandbox
+            .ok("archive check", &by_part)
+            .says(&format!("No EKB record for {} ", checkout.id));
+        let open = format!("task {} is not closed", checkout.id);
+        sandbox
+            .run("archive publish", &by_part, &[])
+            .ends_with("open", EXIT_ERROR)
+            .refuses_with(&open);
+    }
+
+    #[test]
+    fn the_clock_of_a_named_task_is_told_outside_a_project_too() {
+        let mut sandbox = Sandbox::new("gates-clock-task-");
+        let (checkout, _) = sandbox.two_tasks();
+        let outside = sandbox.tree.path().to_path_buf();
+        let named = format!("Task: {} ({})", checkout.title, checkout.id);
+        sandbox
+            .run_in(&outside, "clock", &["--task", "checkout"], &[])
+            .says(&named);
+        sandbox
+            .run_in(&outside, "clock", &[], &[])
+            .says("Task: none in hand");
+        for (name, why) in NO_TASKS {
+            sandbox
+                .run_in(&outside, "clock", &["--task", name], &[])
+                .ends_with(name, EXIT_ERROR)
+                .refuses_with(why);
+        }
+    }
+
+    /// Every command of the grammar, so that a new one is held to it too: one that keeps the words as typed does
+    /// its work for no task, and nothing says so.
+    #[test]
+    fn every_command_refuses_a_name_that_is_no_tasks() {
+        // They ask for issue forms, a playbook, a skill, a sample, a credential, a provider or the human first, and
+        // there is none here.
+        const ASK_FIRST: [&str; 12] = [
+            "comments replace",
+            "issue draft",
+            "issue publish",
+            "issue review",
+            "playbook share",
+            "secret run",
+            "skill share",
+            "team wake",
+            "testbed act",
+            "testbed claim",
+            "testbed compensate",
+            "testbed unclaim",
+        ];
+        let mut sandbox = Sandbox::new("gates-task-names-");
+        sandbox.two_tasks();
+        sandbox.ok("worker init", &["--org", "demo"]);
+        let calls = crate::cli::calls_with("task");
+        assert!(
+            calls.len() >= 80,
+            "only {} commands take a task",
+            calls.len()
+        );
+        let mut took = Vec::new();
+        for (path, words) in calls {
+            let words: Vec<&str> = match path {
+                "sync" => continue, // does nothing any more
+                "auth request" => vec!["publish", "--what", "v1"],
+                "comments keep" => vec!["app.txt", "1"],
+                "task debt" => vec!["later"],
+                "worker deliver" => vec!["app.txt", "--delivery", "v1"],
+                _ => words.iter().map(String::as_str).collect(),
+            };
+            let command: &[&str] = match path {
+                "prove" | "resource run" => &["--", "touch", "ran"],
+                "secret run" => &["--use", "db", "--", "touch", "ran"],
+                _ => &[],
+            };
+            let words = [words.as_slice(), &["--task", "no-such-task"], command].concat();
+            let outcome = sandbox.run(path, &words, &[]);
+            let refused = outcome.err.contains("no task matches") || ASK_FIRST.contains(&path);
+            if outcome.code == EXIT_OK || !refused {
+                took.push(format!(
+                    "{path} {}: exit {}, {}",
+                    words.join(" "),
+                    outcome.code,
+                    outcome.err.trim()
+                ));
+            }
+        }
+        assert!(took.is_empty(), "taken as typed:\n  {}", took.join("\n  "));
+        assert!(
+            !sandbox.repo.join("ran").exists(),
+            "a command ran for no task"
+        );
+    }
+
+    #[test]
+    fn where_there_is_no_project_what_a_task_started_is_seen_and_given_back_too() {
+        let mut sandbox = Sandbox::new("gates-lease-no-project-");
+        let outside = sandbox.tree.path().join("outside");
+        let not_adopted = sandbox.tree.path().join("not-adopted");
+        testutil::repository(&not_adopted);
+        for place in [outside, not_adopted] {
+            fs::create_dir_all(&place).unwrap();
+            let title = "Load-test the checkout";
+            let task = tasks::create(
+                &place,
+                None,
+                title,
+                "",
+                "",
+                None,
+                true,
+                &["x"],
+                &[],
+                &[],
+                Some(true),
+            )
+            .unwrap();
+            let for_it = ["--task", task.id.as_str()];
+            // For the task named, and for the one in hand there.
+            let started = [place.join("one"), place.join("two")];
+            for (path, named) in started.iter().zip([for_it.as_slice(), &[]]) {
+                fs::create_dir_all(path).unwrap();
+                let words = [&["path", path.to_str().unwrap()], named].concat();
+                sandbox
+                    .run_in(&place, "lease add", &words, &[])
+                    .says(&format!(" for {}", task.id));
+            }
+            sandbox
+                .run_in(&place, "dod check", &for_it, &[])
+                .says("FAIL  leases");
+            sandbox
+                .run_in(&place, "gc", &for_it, &[])
+                .ends_with("gc", EXIT_OK);
+            assert!(
+                !started.iter().any(|path| path.exists()),
+                "{}: they were given back",
+                place.display()
+            );
+            sandbox
+                .run_in(&place, "dod check", &for_it, &[])
+                .says("PASS  leases");
+        }
+    }
+
+    #[test]
+    fn a_lease_from_another_project_or_from_none_holds_its_task_open_until_it_is_given_back() {
+        let mut sandbox = Sandbox::new("gates-lease-place-");
+        let task = sandbox.new_task("Load-test the checkout", &["x"]);
+        let another = sandbox.new_task("Load-test the search", &["x"]);
+        let for_it = ["--task", task.id.as_str()];
+        let outside = sandbox.tree.path().to_path_buf();
+        let [its_own, anothers, nobodys] =
+            ["its-own", "anothers", "nobodys"].map(|name| outside.join(name));
+        for (from, place) in [
+            ("another project", sandbox.another_project("elsewhere")),
+            ("no project", outside),
+        ] {
+            for (path, whose) in [
+                (&its_own, &*task.id),
+                (&anothers, &*another.id),
+                (&nobodys, ""),
+            ] {
+                fs::create_dir_all(path).unwrap();
+                let words = [
+                    "path",
+                    path.to_str().unwrap(),
+                    "--ttl",
+                    "1m",
+                    "--task",
+                    whose,
+                ];
+                sandbox
+                    .run_in(&place, "lease add", &words, &[])
+                    .ends_with(from, EXIT_OK);
+            }
+            // Their time runs out, and they are still not this project's to give back unasked.
+            sandbox.at("2026-12-18T12:00:00Z");
+            sandbox.ok("gc", &[]);
+            assert!(its_own.exists(), "{from}: `gc` alone keeps to this project");
+            sandbox
+                .run("dod check", &for_it, &[])
+                .says("FAIL  leases")
+                .says(&format!("`harness gc --task {}`", task.id));
+            sandbox.ok("gc", &for_it).says("released");
+            assert!(!its_own.exists(), "{from}: it was given back");
+            assert!(anothers.exists(), "{from}: that is another task's");
+            assert!(
+                nobodys.exists(),
+                "{from}: nobody said that it is this task's"
+            );
+            sandbox.run("dod check", &for_it, &[]).says("PASS  leases");
+            sandbox.at(NOW);
+        }
+    }
+
+    #[test]
+    fn a_cleanup_command_runs_where_its_lease_was_registered() {
+        let mut sandbox = Sandbox::new("gates-lease-cleanup-");
+        let task = sandbox.new_task("Load-test the checkout", &["x"]);
+        let ours = sandbox.repo.join("build");
+        fs::create_dir_all(&ours).unwrap();
+        let outside = sandbox.tree.path().join("outside");
+        let places = [
+            sandbox.another_project("elsewhere"),
+            sandbox.other_repo(),
+            outside,
+        ];
+        for (with, place) in ["lease release", "gc", "gc"].into_iter().zip(places) {
+            let theirs = place.join("build");
+            fs::create_dir_all(&theirs).unwrap();
+            let words = [
+                "other",
+                "a build",
+                "--cleanup",
+                "rm -r build",
+                "--task",
+                &task.id,
+            ];
+            sandbox
+                .run_in(&place, "lease add", &words, &[])
+                .ends_with(with, EXIT_OK);
+            let id = leases::all_leases(None, "").unwrap()[0].id.clone();
+            let words = if with == "gc" {
+                vec!["--task", task.id.as_str()]
+            } else {
+                vec![id.as_str()]
+            };
+            sandbox.ok(with, &words);
+            assert!(ours.exists(), "{with}, {}: it ran here", place.display());
+            assert!(
+                !theirs.exists(),
+                "{with}, {}: it did not run there",
+                place.display()
+            );
+        }
+    }
+
+    /// Nobody can say what `rm -r build` hits where it does not belong.
+    #[test]
+    fn a_cleanup_command_whose_directory_is_gone_runs_in_an_empty_one() {
+        let mut sandbox = Sandbox::new("gates-lease-gone-");
+        let task = sandbox.new_task("Load-test the checkout", &["x"]);
+        let for_it = ["--task", task.id.as_str()];
+        let hold = |sandbox: &mut Sandbox, place: &Path, command: &str| {
+            let words = ["other", "a build", "--cleanup", command];
+            sandbox
+                .run_in(place, "lease add", &[&words, &for_it[..]].concat(), &[])
+                .ends_with(command, EXIT_OK);
+            leases::all_leases(None, "").unwrap()[0].id.clone()
+        };
+        let build = |place: &Path| {
+            let build = place.join("build");
+            fs::create_dir_all(&build).unwrap();
+            build
+        };
+        let repo = sandbox.repo.clone();
+        let outside = sandbox.tree.path().join("outside");
+        let (ours, outsides) = (build(&repo), build(&outside));
+
+        // Where somebody happens to ask is no place for it, and neither is another checkout of its own project.
+        for (at, all, sibling) in [
+            (&repo, false, false),
+            (&repo, true, false),
+            (&outside, false, false),
+            (&repo, false, true),
+            (&repo, true, true),
+        ] {
+            let gone = if sibling {
+                sandbox.sibling_worktree(if all { "worktree-two" } else { "worktree-one" })
+            } else {
+                sandbox.another_project("gone")
+            };
+            hold(&mut sandbox, &gone, "rm -rf build");
+            fs::remove_dir_all(&gone).unwrap();
+            let words = [&for_it[..], if all { &["--all"] } else { &[] }].concat();
+            sandbox
+                .run_in(at, "gc", &words, &[])
+                .says("ran in an empty directory, as the one it was registered in is gone");
+        }
+        // An older harness did not write the directory down.
+        hold(&mut sandbox, &outside, "rm -rf build");
+        let forget = |leases: &mut Value| {
+            for lease in leases.as_object_mut().unwrap().values_mut() {
+                lease["root"] = json!("");
+            }
+            Ok(())
+        };
+        util::update_json(&paths::leases_file(), json!({}), util::DEFAULT_MODE, forget).unwrap();
+        sandbox
+            .run_in(&outside, "gc", &for_it, &[])
+            .says("ran in an empty directory, as the one it was registered in is not known");
+        assert!(ours.exists() && outsides.exists(), "it ran where they are");
+
+        // What needs a place of its own fails there, and whoever knows one names the lease and runs it there: in that
+        // very directory, not at the top of the project it is in.
+        let below = repo.join("services/api");
+        for (here, there) in [(&outside, outsides), (&below, build(&below))] {
+            let gone = sandbox.another_project("gone");
+            let id = hold(&mut sandbox, &gone, "rmdir build");
+            fs::remove_dir_all(&gone).unwrap();
+            let hint = format!("`harness lease release {id}` runs it where you are");
+            sandbox
+                .run("gc", &for_it, &[])
+                .ends_with("gc", EXIT_ERROR)
+                .says("KEPT other a build: cleanup `rmdir build` failed in an empty directory")
+                .says(&hint);
+            sandbox
+                .run_in(here, "lease release", &[&id], &[])
+                .ends_with("lease release", EXIT_OK);
+            assert!(!there.exists() && ours.exists(), "{}", here.display());
+        }
+    }
+
+    #[test]
+    fn a_look_at_a_task_leaves_what_ended_in_another_project_to_its_cleanup_command() {
+        let mut sandbox = Sandbox::new("gates-lease-ended-");
+        let task = sandbox.new_task("Load-test the checkout", &["x"]);
+        let for_it = ["--task", task.id.as_str()];
+        let elsewhere = sandbox.another_project("elsewhere");
+        let mut server = std::process::Command::new("sleep")
+            .arg("3600")
+            .spawn()
+            .unwrap();
+        let pid = server.id().to_string();
+        let words = ["process", &pid, "--cleanup", "touch given-back"];
+        sandbox
+            .run_in(
+                &elsewhere,
+                "lease add",
+                &[&words, &for_it[..]].concat(),
+                &[],
+            )
+            .ends_with("lease add", EXIT_OK);
+        server.kill().unwrap();
+        server.wait().unwrap();
+        sandbox.run("dod check", &for_it, &[]).says("PASS  leases");
+        sandbox
+            .ok("gc", &for_it)
+            .says("cleanup `touch given-back` ran");
+        assert!(elsewhere.join("given-back").exists());
+    }
+
+    #[test]
+    fn what_a_hook_found_in_a_project_is_not_given_back_from_outside_it() {
+        let mut sandbox = Sandbox::new("gates-lease-found-");
+        let task = sandbox.new_task("Load-test the checkout", &["x"]);
+        let for_it = ["--task", task.id.as_str()];
+        let found = sandbox.tree.path().join("found-data");
+        fs::create_dir_all(&found).unwrap();
+        let path = found.to_str().unwrap();
+        leases::add_found(
+            &sandbox.project(),
+            "path",
+            path,
+            &task.id,
+            "",
+            "S1",
+            "",
+            None,
+            None,
+        )
+        .unwrap();
+        let outside = sandbox.tree.path().join("outside");
+        let not_adopted = sandbox.tree.path().join("not-adopted");
+        fs::create_dir_all(&outside).unwrap();
+        testutil::repository(&not_adopted);
+        for place in [outside, not_adopted] {
+            sandbox
+                .run_in(&place, "gc", &for_it, &[])
+                .says("Nothing to reclaim");
+            assert!(found.exists(), "{}", place.display());
+        }
+        sandbox.ok("gc", &for_it).says("released");
+        assert!(!found.exists());
+    }
+
+    #[test]
+    fn a_lease_is_registered_from_a_directory_that_is_gone() {
+        let mut sandbox = Sandbox::new("gates-lease-from-gone-");
+        let gone = sandbox.tree.path().join("gone");
+        fs::create_dir_all(&gone).unwrap();
+        std::env::set_current_dir(&gone).unwrap();
+        fs::remove_dir_all(&gone).unwrap();
+        let words = ["other", "a build", "--cleanup", "true"];
+        let outcome = sandbox.run("lease add", &words, &[]);
+        std::env::set_current_dir(&sandbox.repo).unwrap();
+        outcome.ends_with("lease add", EXIT_OK);
+        assert_eq!(leases::all_leases(None, "").unwrap().len(), 1);
     }
 
     #[test]

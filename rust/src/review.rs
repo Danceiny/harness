@@ -825,30 +825,48 @@ fn task_on(root: &Path, tip: &Side) -> Option<Task> {
 
 // --- a task ------------------------------------------------------------------------------------------------
 
-/// The last recorded run of each command of the task, the latest first.
+/// Show each command once per project. Keep earlier failures visible even
+/// when the latest run passed, without claiming that a failure is unresolved.
 fn runs(task: &Task) -> Vec<String> {
-    let mut seen = BTreeSet::new();
-    let rows = crate::claims::projects(task)
-        .into_iter()
-        .flat_map(|project| crate::evidence::entries(&project, 0, &task.id));
-    let rows: Vec<Value> = rows.collect();
-    rows.iter()
-        .rev()
-        .filter_map(|row| {
-            let text = |field: &str| row.get(field).and_then(Value::as_str).unwrap_or("");
-            let passed = row.get("exit_code").and_then(Value::as_i64) == Some(0);
-            seen.insert(text("command")).then(|| {
-                format!(
-                    "{} {}: `{}`",
-                    text("id"),
-                    if passed { "passed" } else { "FAILED" },
-                    plain(text("command"), 100)
-                )
-            })
-        })
-        .collect()
+    let mut lines = Vec::new();
+    for project in crate::claims::projects(task) {
+        let rows = crate::evidence::entries(&project, 0, &task.id);
+        let mut seen = BTreeSet::new();
+        let mut failures = BTreeMap::<&str, Vec<&str>>::new();
+        for row in &rows {
+            if row["exit_code"].as_i64().is_some_and(|n| n != 0) {
+                if let (Some(cmd), Some(id)) = (row["command"].as_str(), row["id"].as_str()) {
+                    failures.entry(cmd).or_default().push(id);
+                }
+            }
+        }
+        for row in rows.iter().rev() {
+            let cmd = row["command"].as_str().unwrap_or("");
+            if !seen.insert(cmd) {
+                continue;
+            }
+            let id = row["id"].as_str().unwrap_or("");
+            let status = match row["exit_code"].as_i64() {
+                Some(0) => "passed",
+                Some(_) => "FAILED",
+                None => "unknown",
+            };
+            let mut line = format!("{} {}: `{}`", plain(id, 80), status, plain(cmd, 100));
+            if let Some(prior) = failures.get_mut(cmd) {
+                prior.retain(|failed| *failed != id);
+                if let Some(last) = prior.last() {
+                    line.push_str(&format!(
+                        " ({} earlier failed, latest failure {})",
+                        prior.len(),
+                        plain(last, 80)
+                    ));
+                }
+            }
+            lines.push(line)
+        }
+    }
+    lines
 }
-
 /// `harness review -t <task>`: the same page for a task here, its work not yet committed included, and how to sign.
 pub fn of_task(task: &Task) -> Result<String> {
     if matches!(task.state.as_str(), "done" | "cancelled" | "integrated") {

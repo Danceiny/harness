@@ -1,7 +1,9 @@
 //! Read-only observations supplied by the operator. A business delivery can span
 //! tasks, projects, failed runs and several closures of the same task.
+mod capabilities;
 mod compare;
 mod cost;
+pub(crate) mod live;
 mod outcome;
 
 use chrono::{DateTime, Utc};
@@ -72,6 +74,10 @@ struct Attempt {
     evidence: String,
     #[serde(default, skip_serializing)]
     cost: cost::Cost,
+    // Missing inventory remains unknown even when a capability is recorded on another attempt.
+    capabilities: Option<BTreeSet<capabilities::Use>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    no_capability_evidence: Option<String>,
     #[serde(
         skip_deserializing,
         skip_serializing_if = "BTreeSet::is_empty",
@@ -236,6 +242,7 @@ fn report(input: Input) -> Result<Report, String> {
         for e in &row.events {
             if instant(&e.at)? <= as_of {
                 check(&e.id)?;
+                check(&e.evidence)?;
                 owners.claim("event", &e.id, owner)?;
                 if !linked {
                     unlinked_events.insert(e.id.clone());
@@ -288,6 +295,18 @@ fn report(input: Input) -> Result<Report, String> {
             }
             a.cost.check_context(&stratum.model, as_of)?;
             owners.claim("attempt", &a.id, owner)?;
+            if let Some(receipt) = &a.no_capability_evidence {
+                check(receipt)?;
+                if !a.capabilities.as_ref().is_some_and(BTreeSet::is_empty)
+                    || outcome::ci_evidence(receipt)
+                {
+                    return Err("expected empty inventory with non-CI receipt".into());
+                }
+            }
+            for used in a.capabilities.iter().flatten() {
+                used.validate()?;
+                owners.claim("capability receipt", &used.evidence, owner)?;
+            }
             for (kind, key) in a.cost.ids() {
                 owners.claim(kind, key, owner)?;
             }
@@ -372,7 +391,10 @@ pub(crate) fn render(path: &str, json: bool) -> Result<String, String> {
     let bytes = std::fs::read(path).map_err(|e| format!("cannot read delivery file: {e}"))?;
     let input =
         serde_json::from_slice(&bytes).map_err(|e| format!("invalid delivery file: {e}"))?;
-    let r = report(input)?;
+    display(&report(input)?, json)
+}
+
+fn display(r: &Report, json: bool) -> Result<String, String> {
     if json {
         return serde_json::to_string_pretty(&r).map_err(|e| e.to_string());
     }
@@ -385,10 +407,10 @@ pub(crate) fn render(path: &str, json: bool) -> Result<String, String> {
         r.unlinked_events.len(),
         r.unlinked_closures.len()
     )];
-    for g in r.groups {
+    for g in &r.groups {
         lines.push(g.line());
     }
-    for c in r.comparisons {
+    for c in &r.comparisons {
         lines.push(c.line());
     }
     Ok(lines.join("\n"))

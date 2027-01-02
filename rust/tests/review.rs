@@ -311,6 +311,16 @@ fn a_task_ends_with_how_to_sign_and_its_own_session_still_cannot() {
 
     world.git(&["checkout", "-q", "-b", "keep"]);
     world.write("db/migrate/1_refund.sql", "create table refund;\n");
+    let check = ["prove", "--", "test", "-f", "retry-marker"];
+    let (failed, code) = world.told("worker", &check);
+    assert_ne!(code, Some(0));
+    let first = failed
+        .split_whitespace()
+        .find(|w| w.contains("E-"))
+        .unwrap()
+        .trim_matches(|c: char| !c.is_alphanumeric());
+    world.write("retry-marker", "ok");
+    world.run("worker", &check);
     world.run("worker", &["prove", "--", "true"]);
     let page = world.run("reviewer", &["review", "-t", &task]);
     assert!(
@@ -322,6 +332,7 @@ fn a_task_ends_with_how_to_sign_and_its_own_session_still_cannot() {
         "changes the structure of data",
         "Runs harness recorded",
         "passed: `true`",
+        &format!("passed: `test -f retry-marker` (1 earlier failed, latest failure {first})"),
         "Still open on the task\n- acceptance",
         "\n\nSigning: ",
         "harness dod add \"<finding>\" -t ",

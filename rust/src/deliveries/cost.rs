@@ -9,6 +9,9 @@ use std::collections::{BTreeMap, BTreeSet};
 pub(super) struct Cost {
     usage: Option<Vec<Call>>,
     decisions: Option<Vec<Decision>>,
+    // Legacy files supplied the whole list. Live measurements start partial.
+    decisions_complete: Option<bool>,
+    zero_evidence: Option<String>,
 }
 
 /// Also accept the exact shape written by usage::keep_call, including unknown usage.
@@ -79,6 +82,8 @@ struct Usage<E = String> {
 #[derive(Debug, Clone, Default, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct Decision<E = String> {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    activity: Option<String>,
     id: String,
     human_minutes: Option<f64>,
     wait_minutes: Option<f64>,
@@ -240,6 +245,18 @@ pub(super) fn summarize<'a>(costs: impl Iterator<Item = &'a Cost>) -> Result<Sum
             all_usage = false;
             missing.push(format!("attempt {attempts}: missing usage"));
         }
+        if cost.decisions_complete == Some(false) {
+            all_decisions = false;
+            missing.push(format!("attempt {attempts}: partial effort"));
+        }
+        if let Some(reference) = &cost.zero_evidence {
+            if !cost.decisions.as_ref().is_some_and(Vec::is_empty)
+                || reference.trim().is_empty()
+                || super::outcome::ci_evidence(reference)
+            {
+                return Err("zero effort receipt requires an explicit empty list".into());
+            }
+        }
         if let Some(asks) = &cost.decisions {
             if asks.is_empty() {
                 known.interventions = Some(0);
@@ -249,9 +266,13 @@ pub(super) fn summarize<'a>(costs: impl Iterator<Item = &'a Cost>) -> Result<Sum
             for ask in asks {
                 let id = ask.id.as_str();
                 validate(id, &ask.evidence)?;
+                if super::outcome::ci_evidence(&ask.evidence) {
+                    return Err("CI does not measure human effort".into());
+                }
                 let row = decisions.entry(id).or_default();
                 row.id.clone_from(&ask.id);
                 row.evidence.insert(ask.evidence.clone());
+                merge(id, "activity", &mut row.activity, ask.activity.clone())?;
                 merge(
                     id,
                     "human_minutes",

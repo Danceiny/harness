@@ -1,4 +1,5 @@
 //! Compare matched inputs. Cost is paid even for work that never qualifies.
+use super::capabilities::{Inventory, Version};
 use super::{cost, Arm, Delivery, Stratum};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
@@ -40,6 +41,8 @@ pub(super) struct Group {
     arm: Arm,
     deliveries: Vec<String>,
     cases: BTreeMap<String, Quality>,
+    #[serde(flatten)]
+    inventory: Inventory,
     n: usize,
     qualified: usize,
     reworked: usize,
@@ -108,6 +111,7 @@ impl Group {
         Ok(Self {
             stratum: stratum.clone(),
             arm,
+            inventory: Inventory::new(rows),
             deliveries: rows.iter().map(|d| d.id.clone()).collect(),
             cases: rows
                 .iter()
@@ -144,9 +148,9 @@ impl Group {
     }
 
     pub(super) fn line(&self) -> String {
-        format!("{} / {} / {} {:?}: n={} qualified={} unknown={} reworked={} rework-unknown={} median={} min; per qualified: {} human min, {} wait min, {} input / {} output tokens, USD {} {}",
+        format!("{} / {} / {} {:?}: n={} qualified={} unknown={} reworked={} rework-unknown={} capabilities-unknown={}{} median={} min; per qualified: {} human min, {} wait min, {} input / {} output tokens, USD {} {}",
             self.stratum.kind,self.stratum.complexity,self.stratum.model,self.arm,self.n,self.qualified,
-            self.unknown,self.reworked,self.rework_unknown,display(self.median_elapsed_minutes),
+            self.unknown,self.reworked,self.rework_unknown,self.inventory.capabilities_unknown,self.inventory.line(),display(self.median_elapsed_minutes),
             display(self.per_qualified.human_minutes),display(self.per_qualified.wait_minutes),
             display(self.per_qualified.input_tokens),display(self.per_qualified.output_tokens),
             display(self.per_qualified.cost_usd),self.reasons.join(", "))
@@ -158,6 +162,7 @@ pub(super) struct Comparison {
     #[serde(flatten)]
     stratum: Stratum,
     verdict: &'static str,
+    intervention: Option<BTreeSet<Version>>,
     reasons: BTreeSet<&'static str>,
     saved_human_minutes: Option<f64>,
     repeat_difference: Option<f64>,
@@ -180,11 +185,17 @@ fn compare(stratum: &Stratum, groups: &[Group], incomplete: bool) -> Comparison 
     if incomplete {
         reasons.insert("unlinked_facts");
     }
-    if ["unknown", "unspecified", "?"]
-        .iter()
-        .any(|label| stratum.model.eq_ignore_ascii_case(label))
-    {
-        reasons.insert("unknown_model");
+    for (value, reason) in [
+        (&stratum.model, "unknown_model"),
+        (&stratum.kind, "unknown_kind"),
+        (&stratum.complexity, "unknown_complexity"),
+    ] {
+        if ["unknown", "unspecified", "unrated", "?"]
+            .iter()
+            .any(|label| value.eq_ignore_ascii_case(label))
+        {
+            reasons.insert(reason);
+        }
     }
     let find = |arm| {
         groups
@@ -217,6 +228,9 @@ fn compare(stratum: &Stratum, groups: &[Group], incomplete: bool) -> Comparison 
         if g.cases.len() != g.n || base.is_some_and(|b| b.cases.keys().ne(g.cases.keys())) {
             reasons.insert("unmatched_cases");
         }
+        if g.inventory.capabilities_unknown > 0 {
+            reasons.insert("missing_capability_inventory");
+        }
         if g.incomplete > 0 {
             reasons.insert("incomplete_window");
         }
@@ -230,10 +244,20 @@ fn compare(stratum: &Stratum, groups: &[Group], incomplete: bool) -> Comparison 
             reasons.insert("unauthorized");
         }
     }
+    let mut intervention = None;
     let mut saved_human_minutes = None;
     let mut repeat_difference = None;
     let mut verdict = "inconclusive";
     if let (Some(b), Some(r), Some(c)) = (base, repeat, candidate) {
+        if !reasons.contains("unmatched_cases") && !reasons.contains("missing_capability_inventory")
+        {
+            match b.inventory.intervention(&r.inventory, &c.inventory) {
+                Ok(added) => intervention = Some(added),
+                Err(reason) => {
+                    reasons.insert(reason);
+                }
+            }
+        }
         if b.cases.iter().any(|(case, before)| {
             c.cases
                 .get(case)
@@ -267,6 +291,7 @@ fn compare(stratum: &Stratum, groups: &[Group], incomplete: bool) -> Comparison 
     Comparison {
         stratum: stratum.clone(),
         verdict,
+        intervention,
         reasons,
         saved_human_minutes,
         repeat_difference,
@@ -314,15 +339,20 @@ mod tests {
                 } else {
                     "2026-12-20T09:00:00Z"
                 };
+                let capabilities = if arm == "candidate" {
+                    json!([{"id":"review","version":"v2","evidence":format!("use-{id}")}])
+                } else {
+                    json!([])
+                };
                 rows.push(json!({
                     "id":id, "link":format!("ticket-{id}"),"case":case,"arm":arm,
                     "kind":"bug","complexity":"S","model":"m1",
                     "attempts":[{"id":id,"project":"store","task":id,"status":"merged",
-                        "started_at":start,"ended_at":"2026-12-20T10:00:00Z","evidence":"merge",
+                        "capabilities":capabilities,"started_at":start,"ended_at":"2026-12-20T10:00:00Z","evidence":"merge",
                         "cost":{"decisions":[{"id":id,"human_minutes":minutes,"wait_minutes":0,"evidence":"time"}],"usage":[]}}],
                     "events":[
                         {"id":format!("receipt-{id}"),"at":"2026-12-20T10:00:00Z","kind":"delivered","evidence":"receipt"},
-                        {"id":format!("ok-{id}"),"at":"2026-12-20T10:00:00Z","kind":"accepted","evidence":"acceptance"}]
+                        {"id":format!("ok-{id}"),"at":"2026-12-20T10:00:00Z","kind":"accepted","source":"recipient","evidence":"acceptance"}]
                 }));
             }
         }
@@ -343,6 +373,117 @@ mod tests {
             .reasons
             .contains("within_repeat_variation"));
         assert_eq!(run(matched(12))[0].verdict, "higher_human_minutes");
+    }
+
+    #[test]
+    fn only_recorded_versioned_use_counts_and_only_once_per_delivery() {
+        let mut input = matched(1);
+        let attempt = &mut input["deliveries"][6]["attempts"][0];
+        let used = attempt["capabilities"][0].clone();
+        attempt["capabilities"] = json!([used, used]);
+        let mut retry = attempt.clone();
+        retry["id"] = json!("retry");
+        input["deliveries"][6]["attempts"]
+            .as_array_mut()
+            .unwrap()
+            .push(retry);
+        let report = report(serde_json::from_value(input).unwrap()).unwrap();
+        assert!(report.groups[2].line().contains("review@v2=3"));
+        let value = serde_json::to_value(report).unwrap();
+        let candidate = &value["groups"][2];
+        assert_eq!(candidate["capabilities_unknown"], 0);
+        assert_eq!(
+            candidate["capabilities"],
+            json!([{
+                "id":"review","version":"v2","deliveries":["candidate-one","candidate-three","candidate-two"]
+            }])
+        );
+        assert_eq!(
+            value["comparisons"][0]["intervention"],
+            json!([{"id":"review","version":"v2"}])
+        );
+        assert_eq!(value["comparisons"][0]["saved_human_minutes"], 9.0);
+    }
+
+    #[test]
+    fn missing_inventory_or_a_changed_control_cannot_credit_a_tool() {
+        for (i, inventory, reason) in [
+            (0, Value::Null, "missing_capability_inventory"),
+            (
+                3,
+                json!([{"id":"review","version":"v1","evidence":"E-control"}]),
+                "unstable_baseline_capabilities",
+            ),
+            (6, json!([]), "missing_intervention"),
+            (
+                6,
+                json!([{"id":"review","version":"v3","evidence":"E-version"}]),
+                "inconsistent_intervention",
+            ),
+        ] {
+            let mut input = matched(1);
+            input["deliveries"][i]["attempts"][0]["capabilities"] = inventory;
+            let r = &run(input)[0];
+            assert_eq!(r.verdict, "inconclusive");
+            assert!(r.reasons.contains(reason), "{:?}", r.reasons);
+            assert!(r.intervention.is_none() && r.saved_human_minutes.is_none());
+        }
+
+        let mut input = matched(1);
+        let mut repair = input["deliveries"][6]["attempts"][0].clone();
+        repair["id"] = json!("repair");
+        repair.as_object_mut().unwrap().remove("capabilities");
+        input["deliveries"][6]["attempts"]
+            .as_array_mut()
+            .unwrap()
+            .push(repair);
+        let r = report(serde_json::from_value(input).unwrap()).unwrap();
+        assert_eq!(r.groups[2].inventory.capabilities_unknown, 1);
+        assert_eq!(r.comparisons[0].verdict, "inconclusive");
+    }
+
+    #[test]
+    fn a_consistent_upgrade_may_replace_a_version_but_not_an_unrelated_tool() {
+        let mut input = matched(1);
+        for i in 0..6 {
+            input["deliveries"][i]["attempts"][0]["capabilities"] =
+                json!([{"id":"review","version":"v1","evidence":format!("prior-{i}")}]);
+        }
+        assert_eq!(run(input.clone())[0].verdict, "lower_human_minutes");
+        for i in 0..6 {
+            input["deliveries"][i]["attempts"][0]["capabilities"][0]["id"] = json!("different");
+        }
+        assert!(run(input)[0]
+            .reasons
+            .contains("unrelated_capability_removed"));
+    }
+
+    #[test]
+    fn reject_ci_placeholders_and_double_spent_receipts() {
+        for (key, value) in [
+            ("version", "unknown"),
+            ("evidence", " "),
+            (
+                "evidence",
+                "https://github.com/org/project/actions/runs/123",
+            ),
+            ("evidence", "use-candidate-two"),
+        ] {
+            let mut input = matched(1);
+            input["deliveries"][6]["attempts"][0]["capabilities"][0][key] = json!(value);
+            assert!(report(serde_json::from_value(input).unwrap()).is_err());
+        }
+    }
+
+    #[test]
+    fn unrated_cases_cannot_be_matched_by_absence_of_a_rating() {
+        let mut input = matched(1);
+        for row in input["deliveries"].as_array_mut().unwrap() {
+            row["complexity"] = json!("unrated");
+        }
+        let result = run(input);
+        assert!(result[0].reasons.contains("unknown_complexity"));
+        assert!(result[0].saved_human_minutes.is_none());
     }
     #[test]
     fn faster_does_not_excuse_a_miss_or_lost_followup() {

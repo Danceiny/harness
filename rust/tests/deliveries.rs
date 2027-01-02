@@ -80,6 +80,35 @@ fn two_repos_and_a_failed_try_make_one_delivery_and_keep_all_costs() {
 }
 
 #[test]
+fn legacy_acceptance_needs_attribution_and_a_rollback_counts_as_rework() {
+    let mut input = fixture();
+    input["deliveries"][0]["events"][1]
+        .as_object_mut()
+        .unwrap()
+        .remove("source");
+    input["deliveries"][1]["events"][2]["kind"] = json!("rollback");
+    let r = report(&input);
+    let a = &r["deliveries"][0]["outcome"];
+    assert_eq!(a["ignored_acceptance"]["A2"], "missing_acceptance_source");
+    assert_eq!(a["accepted"], false);
+    assert_eq!(a.get("qualified"), Some(&Value::Null));
+    let b = &r["deliveries"][1]["outcome"];
+    assert_eq!(b["accepted"], true);
+    assert_eq!(b["rollback"], true);
+    assert_eq!(b["reworked"], true);
+    assert_eq!(b["qualified"], false);
+    assert_eq!(b["event_ids"]["rollback"], json!(["B3"]));
+    let group = &r["groups"][0];
+    assert_eq!(group["reworked"], 1);
+    assert_eq!(group["qualified"], 0);
+    assert_eq!(group["unknown"], 1);
+    assert_eq!(
+        group.get("per_qualified").unwrap()["human_minutes"],
+        Value::Null
+    );
+}
+
+#[test]
 fn splitting_by_repo_reordering_and_replaying_whole_rows_changes_nothing() {
     let mut input = fixture();
     let expected = report(&input);

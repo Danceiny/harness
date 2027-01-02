@@ -58,7 +58,7 @@
       ],
       "events": [
         {"id": "A1", "at": "2026-12-21T10:00:00Z", "kind": "delivered", "evidence": "receipt-1"},
-        {"id": "A2", "at": "2026-12-21T12:00:00Z", "kind": "accepted", "evidence": "signoff-1"},
+        {"id": "A2", "at": "2026-12-21T12:00:00Z", "kind": "accepted", "source": "recipient", "evidence": "signoff-1"},
         {"id": "A3", "at": "2026-12-22T12:00:00Z", "kind": "adopted", "evidence": "use-1"},
         {"id": "A4", "at": "2026-12-25T12:00:00Z", "kind": "recommissioned", "evidence": "ticket-3"}
       ]
@@ -78,7 +78,7 @@
       ],
       "events": [
         {"id": "B1", "at": "2026-12-22T10:00:00Z", "kind": "delivered", "evidence": "receipt-2"},
-        {"id": "B2", "at": "2026-12-22T12:00:00Z", "kind": "accepted", "evidence": "signoff-2"},
+        {"id": "B2", "at": "2026-12-22T12:00:00Z", "kind": "accepted", "source": "owner", "evidence": "signoff-2"},
         {"id": "B3", "at": "2026-12-24T12:00:00Z", "kind": "reopened", "evidence": "same-defect-2"}
       ]
     }

@@ -5875,6 +5875,8 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
         "retro" => cmd_retro,
         "growth" => cmd_growth,
         "estimate" => cmd_estimate,
+        "delivery review" | "delivery track" | "delivery effort" | "delivery use"
+        | "delivery outcome" | "delivery report" => crate::deliveries::live::command,
         "record" => cmd_record,
         "economics score" => cmd_economics,
         "economics diff" => cmd_economics_diff,

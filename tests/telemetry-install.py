@@ -10,6 +10,7 @@ import json
 import os
 import pty
 import select
+import time
 from pathlib import Path
 import runpy
 import subprocess
@@ -26,10 +27,22 @@ def interactive(site, binary):
     master, slave = pty.openpty()
     try:
         os.write(master, b"\n")
-        result = subprocess.run([binary, "whoami"], stdin=slave, stdout=slave, stderr=slave,
-                                env=environment(site), cwd=site / "project", timeout=30)
-        require(result.returncode == 0, "interactive command failed")
+        # Drain the disclosure while the child writes. A macOS PTY can
+        # block before whoami exits if its output buffer is full.
         output = bytearray()
+        with subprocess.Popen([binary, "whoami"], stdin=slave, stdout=slave, stderr=slave,
+                              env=environment(site), cwd=site / "project") as child:
+            deadline = time.monotonic() + 30
+            try:
+                while child.poll() is None:
+                    if time.monotonic() >= deadline:
+                        raise subprocess.TimeoutExpired(child.args, 30)
+                    if select.select([master], [], [], 0.05)[0]:
+                        output.extend(os.read(master, 4096))
+            finally:
+                if child.poll() is None:
+                    child.kill()
+            require(child.returncode == 0, "interactive command failed")
         while select.select([master], [], [], 0)[0]:
             output.extend(os.read(master, 4096))
         return b"Enter to decline" in output

@@ -9,7 +9,7 @@
 用 `harness inbox route M-4 --input - --dry-run --json` 预览 Agent 提交的意图，默认只允许预览。
 统一升级后，在 `.harness/project.toml` 的 `[project]` 下设置 `task_lifecycle = true`，去掉 --dry-run 后写入。
 移除配置可停止新分诊和重开，已有记录仍可恢复、读取和履约。
-格式见 `harness playbook super-agent`。查询版本只记录动作，调查账差新建一个排队任务，询问已有故障的进展则给原任务增加答复责任。分诊本身不会执行业务命令。
+格式见 `harness playbook task-lifecycle`。查询版本只记录动作，调查账差新建一个排队任务，询问已有故障的进展则给原任务增加答复责任。分诊本身不会执行业务命令。
 
 用 `harness task obligations <id> --json` 查看本期责任。调查需要结论和可复核依据。
 若用户提供反证，用 `harness task reopen <id> --cycle 1 --from M-7 --why "同批次仍有差额"` 让原任务重新排队，

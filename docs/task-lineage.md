@@ -11,7 +11,7 @@ models that without forcing either "one giant task" or "unrelated new tasks".
 Use `harness inbox route M-4 --input - --dry-run --json` to preview the agent's proposed intent batch.
 Writing is opt-in. Set `task_lifecycle = true` under `[project]` in `.harness/project.toml`
 after upgrading every writer. Omit --dry-run to record it. Remove the setting to stop new routing
-and reopening. Recovery, reading and settling existing obligations remain available. See `harness playbook super-agent` for the JSON format. A version query
+and reopening. Recovery, reading and settling existing obligations remain available. See `harness playbook task-lifecycle` for the JSON format. A version query
 is a step. A discrepancy investigation creates one queued task. A progress question for an existing
 incident adds an obligation to that task. No command execution is implied by a route.
 

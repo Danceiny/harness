@@ -3381,9 +3381,17 @@ fn stop(run: &mut Run) -> Result<()> {
         }
         let waiting = crate::obligations::waiting(task)
             && crate::claims::claims(message).is_empty()
-            && open_items
-                .iter()
-                .all(|item| item.id.starts_with("O-") || item.id.starts_with('D'));
+            && open_items.iter().all(|item| {
+                item.id.starts_with("O-")
+                    || (item.id == "D1"
+                        && task.dod.iter().any(|d| {
+                            d.id == "D1"
+                                && d.rest.contains_key("route_source")
+                                && d.check.is_empty()
+                                && d.signer.is_empty()
+                                && d.text == util::one_line(&task.goal, 240)
+                        }))
+            });
         if !open_items.is_empty() && !choice && !waiting {
             marks.extend(open_items.iter().map(|item| item.id.clone()));
             let mut lines = vec![format!(

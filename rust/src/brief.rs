@@ -1693,7 +1693,15 @@ pub fn prompt_line_for(
             format!("Untriaged from the human: {}.", ids.join(", "))
         };
         let wording = if ids.len() == 1 { "it is" } else { "each is" };
-        let new_work = if task.is_none() {
+        let routing = project
+            .config()
+            .is_ok_and(|cfg| cfg.project.task_lifecycle == Some(true));
+        let new_work = if routing
+            && !current.is_empty()
+            && !message.is_some_and(|m| m.rule_candidate)
+        {
+            format!(" — For requests, split by outcome with `harness inbox route {current} --input - --json` (see task-lifecycle). A direct operation is a step. Reuse the same incident; create a task only for an independent responsibility.")
+        } else if task.is_none() {
             format!(
                 " — new work: `harness task new \"<title>\" --from {} --due <when> --dod \"<acceptance>\"`",
                 waiting.last().map(|item| item.id.as_str()).unwrap_or("")
@@ -2681,6 +2689,24 @@ mod tests {
         let project = world.project();
         let line = prompt_line(&project, None, &[], false, "S1").unwrap();
         assert!(line.contains("no task in hand"), "{}", line);
+    }
+
+    #[test]
+    fn lifecycle_prompt_routes_operations_without_demanding_a_task() {
+        let world = world();
+        let project = world.project();
+        fs::create_dir_all(project.dir()).unwrap();
+        fs::write(
+            project.dir().join("project.toml"),
+            "[project]\nid = \"demo\"\ntask_lifecycle = true\n",
+        )
+        .unwrap();
+        let msg = inbox::add(&project, "Run git status", "S1", "prompt")
+            .unwrap()
+            .unwrap();
+        let line = prompt_line(&project, Some(&msg), &[], false, "S1").unwrap();
+        assert!(line.contains("harness inbox route M-1"), "{line}");
+        assert!(!line.contains("harness task new"), "{line}");
     }
 
     #[test]

@@ -2132,6 +2132,16 @@ pub fn cmd_task_show(args: &Args) -> Result<i32> {
         return Ok(EXIT_OK);
     }
     say(&task.named());
+    if task.rest.contains_key("obligations") {
+        say(&format!(
+            "Cycle {} · responsibility revision {}",
+            crate::cycle::number(&task),
+            crate::obligations::revision(&task)
+        ));
+        for (id, reason) in crate::obligations::gaps(&task) {
+            say(&format!("  {id} {reason}"));
+        }
+    }
     if !task.archived_into.is_empty() {
         say(&format!("Archived in {} (read-only)", task.archived_into));
     }

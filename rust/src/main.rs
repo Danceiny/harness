@@ -17,6 +17,9 @@ fn main() {
     if let Some(code) = harness::verify_audit::worker() {
         std::process::exit(code);
     }
+    if let Some(code) = harness::commands::cache_recovery_worker() {
+        std::process::exit(code);
+    }
     let argv: Vec<String> = std::env::args().skip(1).collect();
     // Using harness keeps it current: a detached check, at most hourly, that nothing here waits for.
     if !argv.iter().any(|word| word == "uninstall") {

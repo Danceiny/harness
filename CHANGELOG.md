@@ -31,6 +31,7 @@ All notable changes to this project are recorded here. The format follows
   `harness resource run` selects Go, TypeScript, Rust, Gradle, PHPUnit or Python from the tool
   invoked and collects rebuildable entries unmodified for seven days while idle.
   Set HARNESS_RESOURCE_AUTOCLEAN=off to disable. [Scope and preview](docs/host-resources.md).
+- Recover cold workspace caches automatically when disk space runs low. Active builds take priority. <!-- cli feature cache-pressure-recovery -->
 - **Preview build caches across worktrees in one command.** <!-- cli feature workspace-cache-reclamation -->
   `harness resource prune --under ~/work` discovers nested caches and reports bytes by root.
   Add --apply to collect in batches. [Scope and limits](docs/host-resources.md).

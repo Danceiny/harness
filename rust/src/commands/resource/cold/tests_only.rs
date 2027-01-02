@@ -10,7 +10,13 @@ pub(super) fn retired(root: &Path) -> bool {
     let git = |args: &[&str]| {
         Command::new(crate::util::git_program())
             .current_dir(root)
-            .arg("--no-optional-locks")
+            .args([
+                "--no-optional-locks",
+                "-c",
+                "core.fsmonitor=false",
+                "-c",
+                "core.hooksPath=/dev/null",
+            ])
             .args(args)
             .output()
             .ok()
@@ -34,6 +40,23 @@ pub(super) fn retired(root: &Path) -> bool {
         .iter()
         .any(|name| !matches!(dir.join(name).try_exists(), Ok(false)))
     {
+        return false;
+    }
+    // Status may otherwise run an external clean filter from an unattended checkout.
+    let Ok(filters) = Command::new(crate::util::git_program())
+        .current_dir(root)
+        .args([
+            "config",
+            "--local",
+            "--includes",
+            "--get-regexp",
+            r"^filter\..*\.(process|clean)$",
+        ])
+        .output()
+    else {
+        return false;
+    };
+    if filters.status.code() != Some(1) || !filters.stderr.is_empty() {
         return false;
     }
     if !git(&["status", "--porcelain", "--untracked-files=normal"])

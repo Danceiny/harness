@@ -18,6 +18,7 @@ pub mod poteto;
 pub mod project;
 mod relations;
 pub(crate) mod resource;
+pub use resource::recovery::worker as cache_recovery_worker;
 pub mod route;
 pub mod secret;
 pub mod session;

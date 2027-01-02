@@ -2,6 +2,7 @@
 //! Loose file discovery runs outside the admission lock. Rust sessions also
 //! need profile locks and are inspected under admission. Commit checks
 //! every slot under that same lock so no cooperating build can start mid-unlink.
+pub(crate) mod recovery;
 pub(super) mod workspace;
 use super::{directory, open_lock, queue_path, slot_busy};
 use crate::util::{self, HarnessError, Result};
@@ -364,7 +365,7 @@ pub(super) fn idle(root: &Path) -> Result<bool> {
 }
 
 pub(super) fn sweep(runtime: &Path, kinds: &[&str], apply: bool, auto: bool) -> Result<Value> {
-    sweep_at(runtime, kinds, apply, auto, None)
+    sweep_at(runtime, kinds, apply, auto, None, None)
 }
 fn check_context() -> Result<()> {
     if ["GIT_INDEX_FILE", "GIT_WORK_TREE", "GIT_DIR"]
@@ -384,6 +385,7 @@ fn sweep_at(
     apply: bool,
     auto: bool,
     at: Option<&Path>,
+    policy: Option<&recovery::Recovery>,
 ) -> Result<Value> {
     check_context()?;
     let go = if kinds.contains(&"go") {
@@ -464,9 +466,17 @@ fn sweep_at(
     if let Some(root) = &go {
         go_entries(root, &mut plan)?
     }
+    // An external compiler can start during inventory. Never hold admission
+    // while looking for open files, then recheck slots under the queue lock.
+    if policy.is_some()
+        && (!plan.is_empty() || kinds.contains(&"rust"))
+        && !at.is_some_and(super::cold::unused)
+    {
+        return Ok(json!({"state":"busy","removed":0}));
+    }
     let _guard = if apply {
         let guard = util::locked(&queue_path(runtime), Duration::from_secs(1))?;
-        if !idle(runtime)? {
+        if !idle(runtime)? || policy.is_some_and(|p| !p.proceed(runtime)) {
             return Ok(json!({"state":"busy","removed":0}));
         }
         Some(guard)

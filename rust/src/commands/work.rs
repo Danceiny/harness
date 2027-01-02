@@ -734,6 +734,27 @@ pub fn cmd_clock(args: &Args) -> Result<i32> {
 
 pub fn cmd_board(args: &Args) -> Result<i32> {
     let runtime = args.opt("runtime");
+    let feedback=args.opt("feedback");
+    if !feedback.is_empty() && !args.flag("evolve") {bail!("--feedback requires --evolve")}
+    if args.flag("evolve") || args.flag("rollback") {
+        if !args.flag("goals")
+            || !args.flag("json")
+            || args.flag("team")
+            || args.flag("evolve") == args.flag("rollback")
+            || if args.flag("rollback") {
+                !runtime.is_empty()
+            } else {
+                !matches!(runtime, "auto" | "claude" | "codex")
+            }
+        {
+            bail!(
+                "use --goals --json with either --evolve --runtime auto|claude|codex or --rollback"
+            )
+        }
+        let report = crate::portfolio::program::update(runtime, args.flag("rollback"),feedback)?;
+        say(&util::json_text(&report)?);
+        return Ok(EXIT_OK);
+    }
     if !runtime.is_empty()
         && (!args.flag("goals")
             || !args.flag("json")

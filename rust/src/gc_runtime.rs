@@ -219,6 +219,25 @@ fn invoke(mut cmd: Command, input: Vec<u8>, timeout: Duration) -> Result<Vec<u8>
         .map_err(|_| "unreadable reply")
 }
 
+/// The portfolio interpreter validates the proposed program independently.
+pub(crate) fn rewrite(
+    runtime: &str,
+    prompt: String,
+) -> Result<(&'static str, Vec<u8>), &'static str> {
+    if prompt.len() > LIMIT {
+        return Err("training input too large");
+    }
+    let (name, mut cmd) = choose(runtime).ok_or("runtime unavailable")?;
+    if name == "codex" {
+        cmd.args(["-c", "model_reasoning_effort='low'"]);
+    }
+    let bytes = invoke(cmd, prompt.into_bytes(), Duration::from_secs(420))?;
+    if bytes.len() > LIMIT {
+        return Err("oversize reply");
+    }
+    Ok((name, bytes))
+}
+
 /// Supply an array of tasks. Omitted IDs retain the caller's deterministic grouping.
 pub fn suggest(runtime: Option<&str>, candidates: &Value) -> Suggestions {
     let request = runtime.unwrap_or("auto");

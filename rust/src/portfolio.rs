@@ -1,4 +1,5 @@
 mod policy;
+pub(crate) mod program;
 use crate::{
     gc_runtime, paths,
     tasks::{self, Task},
@@ -793,6 +794,8 @@ fn refreshed(pool: &Pool, saved: &Value) -> Value {
         .map(str::to_owned)
         .collect();
     let mut decisions = json!({});
+    let learned = program::load(saved, &profiles);
+    let mut learned_hits = json!({});
     let router = if pool.len() > assigned.len() {
         policy::Router::fit(pool, &profiles, &assigned, &unverified)
     } else {
@@ -858,11 +861,20 @@ fn refreshed(pool: &Pool, saved: &Value) -> Value {
                     .collect();
                 if let Some(n) = match hits.len() {
                     1 => hits.first().copied(),
-                    0 => classify(t, &profiles).or_else(|| {
-                        let (n, trace) = router.predict(t, &profiles)?;
-                        decisions[id] = trace;
-                        Some(n)
-                    }),
+                    0 => classify(t, &profiles)
+                        .or_else(|| {
+                            let (n, trace) = router.predict(t, &profiles)?;
+                            decisions[id] = trace;
+                            Some(n)
+                        })
+                        .or_else(|| {
+                            let (n, lines) = learned.as_ref()?.predict(t, &profiles)?;
+                            if saved["corrections"][id] == profiles[n]["goal"] {
+                                return None;
+                            }
+                            learned_hits[id] = json!({"goal":profiles[n]["goal"],"lines":lines});
+                            Some(n)
+                        }),
                     _ => None,
                 } {
                     groups[n].0.push(id.clone());
@@ -891,6 +903,10 @@ fn refreshed(pool: &Pool, saved: &Value) -> Value {
     }
     if saved["corrections"].is_object() {
         board["corrections"] = saved["corrections"].clone();
+    }
+    if saved["goal_program"].is_object() {
+        board["goal_program"] = saved["goal_program"].clone();
+        board["program_decisions"] = learned_hits;
     }
     board["routing_policy"] = json!({"projects":router.audit,"decisions":decisions});
     board["unverified"] = json!(unverified);

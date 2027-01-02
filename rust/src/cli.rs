@@ -711,6 +711,9 @@ fn specs() -> &'static Vec<CmdSpec> {
             vec![
                 opt("runtime","review overdue tasks with --goals --json: auto, claude, codex or none"),
                 flag("goals","show personal goals, decisions, risks and acceptance milestones"),
+                flag("evolve","learn and validate a local goal program from saved examples"),
+                opt("feedback","JSON map of reviewed task IDs to goal names for --evolve"),
+                flag("rollback","restore the preceding local goal program"),
                 flag("team", "every engineer on this machine, read-only"),
                 flag("json", "one snapshot for another program: tasks, requests and asks of this engineer"),
             ],

@@ -128,3 +128,41 @@ Inspect `routing_policy` in `harness board --goals --json --runtime none` for th
 selected settings, rejected candidate count and supporting families for new assignments.
 The policy cannot override an explicit conflict, move a saved member, resolve an
 approval or make an archive eligible. A suggested assignment stays unverified.
+
+### Learning an offline goal program
+
+After saving a board with reviewed goal memberships, run
+`harness board --goals --json --evolve --runtime codex` or
+`harness board --goals --json --evolve --runtime claude`. Use
+`harness board --goals --json --evolve --runtime auto` to select an available CLI.
+This explicitly sends the goal catalog, shortened task titles and intent from training
+misses, prior clauses and training counterexamples to the selected runtime.
+The agent can propose up to three rounds of new instructions. Each instruction combines
+required groups of alternative phrases with an optional exclusion and a destination.
+Only the local interpreter runs these instructions. A conflict leaves the task unassigned.
+
+The board withholds families of related tasks from the prompt. It rejects instructions
+that misroute a reference example, and runs the resulting program against the whole
+routing pipeline with the withheld memberships removed. To replace the current program
+it must recover at least two withheld families without any regression. These internal
+checks select a program. Measure future performance separately with untouched examples.
+
+A passing program and its predecessor are saved locally with the board. An unavailable
+runtime cannot supply a new candidate. Inspect the audit in `goal_program` and the
+matched instructions in `program_decisions` with
+`harness board --goals --json --runtime none`. Use
+`harness board --goals --json --rollback` to revert the last promotion once. This
+does not change existing task memberships, reminders, approvals or archive eligibility.
+
+### Repairing a reviewed misclassification
+
+Use `harness board --goals --json --evolve --runtime codex --feedback reviewed.json`
+with a JSON object mapping task IDs to reviewed goal names in their own projects.
+The review pass temporarily hides the supplied memberships. It tries removing
+the matching positive keyword or the matching learned instructions and checks
+whether the wrong prediction changes. It sends the responsible rules, reviewed
+mistakes and affected positive examples to the runtime for replacement.
+A repair must correct the mistakes without losing existing correct answers or
+adding errors. No task-specific override is installed. The regular program
+rollback also restores keywords removed by the repair. If the keyword list has
+changed since then, rollback stops to preserve the newer edits.

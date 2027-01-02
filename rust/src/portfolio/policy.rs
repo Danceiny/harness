@@ -133,6 +133,41 @@ impl Index {
     }
 }
 
+pub(super) fn families(examples: &[(&Task, usize)]) -> Vec<usize> {
+    let mut branches = BTreeMap::new();
+    // Connected components prevent sibling, repeated-title and shared-branch leakage.
+    let mut roots: Vec<_> = (0..examples.len()).collect();
+    fn root(roots: &[usize], mut i: usize) -> usize {
+        while roots[i] != i {
+            i = roots[i];
+        }
+        i
+    }
+    for (i, (t, _)) in examples.iter().enumerate() {
+        let mut keys = vec![format!("id:{}", t.id)];
+        if let Some(p) = &t.parent {
+            keys.push(format!("id:{p}"));
+        }
+        if !matches!(
+            t.branch.trim(),
+            "" | "main" | "master" | "trunk" | "HEAD" | "develop"
+        ) {
+            keys.push(format!("branch:{}", t.branch.trim()));
+        }
+        if !t.title.trim().is_empty() {
+            keys.push(format!("title:{}", deliverable(t)));
+        }
+        for key in keys {
+            if let Some(j) = branches.insert(key, i) {
+                let a = root(&roots, i);
+                let b = root(&roots, j);
+                roots[a] = b;
+            }
+        }
+    }
+    (0..examples.len()).map(|i| root(&roots, i)).collect()
+}
+
 struct Selected {
     index: Index,
     policy: Policy,
@@ -164,41 +199,11 @@ impl Router {
                 words: BTreeMap::new(),
             };
             let mut samples = Vec::new();
-            let mut branches = BTreeMap::new();
-            // Connected components prevent sibling, repeated-title and shared-branch leakage.
-            let mut roots: Vec<_> = (0..examples.len()).collect();
-            fn root(roots: &[usize], mut i: usize) -> usize {
-                while roots[i] != i {
-                    i = roots[i];
-                }
-                i
-            }
-            for (i, (t, _)) in examples.iter().enumerate() {
-                let mut keys = vec![format!("id:{}", t.id)];
-                if let Some(p) = &t.parent {
-                    keys.push(format!("id:{p}"));
-                }
-                if !matches!(
-                    t.branch.trim(),
-                    "" | "main" | "master" | "trunk" | "HEAD" | "develop"
-                ) {
-                    keys.push(format!("branch:{}", t.branch.trim()));
-                }
-                if !t.title.trim().is_empty() {
-                    keys.push(format!("title:{}", deliverable(t)));
-                }
-                for key in keys {
-                    if let Some(j) = branches.insert(key, i) {
-                        let a = root(&roots, i);
-                        let b = root(&roots, j);
-                        roots[a] = b;
-                    }
-                }
-            }
+            let families = families(&examples);
             for (i, (t, group)) in examples.iter().enumerate() {
                 let title = terms(&deliverable(t));
                 let context = terms(&t.goal);
-                let family = root(&roots, i);
+                let family = families[i];
                 for word in title.union(&context) {
                     index
                         .words

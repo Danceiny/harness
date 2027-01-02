@@ -4980,6 +4980,7 @@ fn record_told(request: &mut Value, notified: bool, through: &str) -> Result<()>
         }
     };
     record(request);
+    let mut late = None;
     util::update_json(
         &paths::auth_state(),
         empty_state(),
@@ -4988,6 +4989,14 @@ fn record_told(request: &mut Value, notified: bool, through: &str) -> Result<()>
             if let Some(requests) = state.get_mut("requests").and_then(Value::as_object_mut) {
                 if let Some(current) = requests.get_mut(&ident) {
                     record(current);
+                    // Withdrawal won the ledger race. This card arrived
+                    // too late to represent even a freshly filed sibling.
+                    if notified
+                        && state_of(current) == "withdrawn"
+                        && same_question(current, request)
+                    {
+                        late = Some(current.clone());
+                    }
                     // A sibling may withdraw without ever looking at its request again.
                     // Keep its cancellation addressed to the replacement notification.
                     if notified && state_of(current) == PENDING && shared(current) {
@@ -5004,8 +5013,11 @@ fn record_told(request: &mut Value, notified: bool, through: &str) -> Result<()>
             }
             Ok(())
         },
-    )
-    .map(|_| ())
+    )?;
+    if let Some(closed) = late {
+        tell_withdrawal(&closed, &ident, text_field(&closed, "note"))?;
+    }
+    Ok(())
 }
 
 // --- a red line's plan ------------------------------------------------------------------------
@@ -5945,7 +5957,11 @@ pub fn withdraw(request_id: &str, why: &str) -> Result<Value> {
                 record["decided"] = Value::String(util::iso(util::now()));
                 record["via"] = Value::String("asker".into());
                 record["note"] = Value::String(why);
-                request = Some(record.clone());
+                let closed = record.clone();
+                if was_asked && shared(&closed) {
+                    was_asked = last_contract_notice(state, &closed);
+                }
+                request = Some(closed);
                 Ok(())
             },
         )?;
@@ -5987,37 +6003,60 @@ pub fn withdraw(request_id: &str, why: &str) -> Result<Value> {
             ("why", Value::String(why.clone())),
         ],
     );
-    if was_asked
-        && !pending(None)?
-            .iter()
-            .any(|other| same_question(other, &request))
-    {
+    if was_asked {
         // the human was asked: tell them the question is gone, so nobody approves a stale one. They know it by the
         // request it was told through.
         let known = Some(text_field(&request, TOLD_WITH))
             .filter(|through| !through.is_empty())
             .unwrap_or(request_id);
-        let told = notify::send(
-            "approval",
-            &format!("No longer needed: {}", known),
-            &format!(
-                "{}\n\n{}Withdrawn — {}",
-                request.get("what").and_then(Value::as_str).unwrap_or(""),
-                crate::waits::after(&request),
-                why
-            ),
-            None,
-            &request
-                .get("task")
-                .and_then(Value::as_str)
-                .unwrap_or_default()
-                .to_string(),
-            known,
-            false,
-        )?;
+        let told = tell_withdrawal(&request, known, &why)?;
         request["told"] = Value::Bool(told);
     }
     Ok(request)
+}
+
+/// Elect the last withdrawer in the ledger transaction. No channel receipt
+/// means no cancellation here. A late delivery cancels its own card.
+fn last_contract_notice(state: &mut Value, closed: &Value) -> bool {
+    let known = if closed["notified"] == true {
+        text_field(closed, "id")
+    } else {
+        text_field(closed, TOLD_WITH)
+    };
+    if known.is_empty() {
+        return false;
+    }
+    let mut last = true;
+    if let Some(requests) = state["requests"].as_object_mut() {
+        for other in requests.values_mut() {
+            if state_of(other) == PENDING && same_question(other, closed) {
+                last = false;
+                // A sibling can file between the receipt and this withdrawal,
+                // before it checks for a carrier.
+                if other["notified"] != true && text_field(other, TOLD_WITH).is_empty() {
+                    other[TOLD_WITH] = json!(known);
+                }
+            }
+        }
+    }
+    last
+}
+
+fn tell_withdrawal(request: &Value, known: &str, why: &str) -> Result<bool> {
+    notify::send(
+        "approval",
+        &format!("No longer needed: {}", known),
+        &format!(
+            "{}\n\n{}Withdrawn — {}",
+            request.get("what").and_then(Value::as_str).unwrap_or(""),
+            crate::waits::after(request),
+            why
+        ),
+        None,
+        text_field(request, "task"),
+        known,
+        false,
+    )
 }
 
 /// The tool ran after a native prompt: the human said yes there.

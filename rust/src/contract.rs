@@ -3750,15 +3750,29 @@ mod tests {
 
     #[test]
     fn concurrent_contract_filings_share_a_delivery_only_after_the_channel_accepts_it() {
-        concurrent_contract_notices(false);
+        concurrent_contract_notices(InFlight::Wait);
     }
 
     #[test]
     fn an_answer_during_delivery_stops_both_checkouts_from_asking_again() {
-        concurrent_contract_notices(true);
+        concurrent_contract_notices(InFlight::Refuse);
     }
 
-    fn concurrent_contract_notices(refuse: bool) {
+    #[test]
+    fn withdrawals_during_delivery_cancel_only_a_card_that_arrives() {
+        concurrent_contract_notices(InFlight::Withdraw);
+        concurrent_contract_notices(InFlight::WithdrawOffline);
+    }
+
+    #[derive(Clone, Copy)]
+    enum InFlight {
+        Wait,
+        Refuse,
+        Withdraw,
+        WithdrawOffline,
+    }
+
+    fn concurrent_contract_notices(action: InFlight) {
         let mut home = Home::new("contract-in-flight-");
         let messages = messages(&home);
         let (_dir, roots) = place_with(&mut home, "contract-in-flight-", &["second"]);
@@ -3769,7 +3783,7 @@ mod tests {
         let started = home.engineer().join("sending");
         let resume = home.engineer().join("resume");
         fs::write(&script, format!(
-            "touch '{}'\ni=0\nwhile test ! -f '{}' && test $i -lt 500; do sleep 0.02; i=$((i+1)); done\n{original}",
+            "case \"$HARNESS_EVENT_TITLE\" in No*) ;; *)\ntouch '{}'\ni=0\nwhile test ! -f '{}' && test $i -lt 500; do sleep 0.02; i=$((i+1)); done\n;; esac\n{original}",
             started.display(), resume.display()
         )).unwrap();
         let until = |condition: &dyn Fn() -> bool| {
@@ -3784,25 +3798,49 @@ mod tests {
             until(&|| started.exists());
             let two = scope.spawn(|| wants(&roots[1], "true"));
             until(&|| waiting() == 2);
-            if refuse {
-                let pending = auth::pending(None).unwrap();
-                let id = pending[0]["id"].as_str().unwrap();
-                auth::decide(id, false, "tty", false, "", false, "").unwrap();
+            let pending = auth::pending(None).unwrap();
+            match action {
+                InFlight::Wait => {}
+                InFlight::Refuse => {
+                    let id = pending[0]["id"].as_str().unwrap();
+                    auth::decide(id, false, "tty", false, "", false, "").unwrap();
+                }
+                InFlight::Withdraw | InFlight::WithdrawOffline => {
+                    for r in pending {
+                        auth::withdraw(r["id"].as_str().unwrap(), "reverted").unwrap();
+                    }
+                    if matches!(action, InFlight::WithdrawOffline) {
+                        fs::write(home.engineer().join("down"), "").unwrap();
+                    }
+                }
             }
             fs::write(&resume, "").unwrap();
             (one.join().unwrap(), two.join().unwrap())
         });
         let (a, b) = (request_of(&first), request_of(&second));
         assert_ne!(a, b);
-        assert_eq!(messages(), [format!("Approval needed: {a}")]);
-        if refuse {
+        let mut expected = vec![format!("Approval needed: {a}")];
+        let state = match action {
+            InFlight::Wait => "pending",
+            InFlight::Refuse => "denied",
+            InFlight::Withdraw => {
+                expected.push(format!("No longer needed: {a}"));
+                "withdrawn"
+            }
+            InFlight::WithdrawOffline => {
+                expected.clear();
+                "withdrawn"
+            }
+        };
+        assert_eq!(messages(), expected);
+        if state != "pending" {
             assert_eq!(waiting(), 0);
             for (root, verdict) in roots.iter().zip([first, second]) {
                 assert!(describe(&verdict).contains("Do not ask again"));
                 assert!(!describe(&verdict).contains("present_request"));
                 assert_eq!(
                     auth::get_request(&request_of(&verdict)).unwrap()["state"],
-                    "denied"
+                    state
                 );
                 assert_eq!(gate_of(root), "test -f app.txt");
             }

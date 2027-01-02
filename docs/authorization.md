@@ -230,6 +230,8 @@ that takes longer than an approval holds.
 If several checkouts file the same ordinary contract change while a channel is still
 accepting the first notification, they wait for its receipt before sending another.
 Filing and answering remain available. If delivery fails, another checkout can try.
+Withdrawing also stays available. If all requests are withdrawn during delivery,
+a late card gets one cancellation under its own ID. A failed delivery gets none.
 If the notification lock is unavailable, a repeat is possible. Red lines and active
 freezes keep separate notices.
 

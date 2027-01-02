@@ -5,6 +5,8 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+
+## [0.2.31] - 2027-01-02
 - 文件系统报告删除后文件仍存在，或读取被忽略的依赖元数据失败时，LayerFS 会要求重新核验。 <!-- cli fix layerfs-unreadable-dependency -->
 - 同一次任务复核只查找一次嵌套仓库，基本功检查与测试检查共用本次结果。再次打开时会重新查找。 <!-- cli fix review-shared-roots -->
 - 遇到读不到的目录或仓库查找达到上限，复核会明确报错，避免漏掉改动。 <!-- cli fix review-incomplete-roots -->
@@ -2272,7 +2274,9 @@
 - **集成。** Claude Code（hook、skill、插件）、Codex CLI、ZCode、Qoder、MiniMax Code、dsh 及任何读取 `AGENTS.md` 的工具；通往 LoopX 和 OpenViking 的桥；与 Orca 和 CC Switch 共存；Key 渠道。
 - **一条命令安装与卸载**（`install.sh`），以及 `harness doctor`。
 
-[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.29...HEAD
+[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.31...HEAD
+[0.2.31]: https://github.com/Danceiny/harness/compare/v0.2.30...v0.2.31
+[0.2.30]: https://github.com/Danceiny/harness/compare/v0.2.29...v0.2.30
 [0.2.29]: https://github.com/Danceiny/harness/compare/v0.2.28...v0.2.29
 [0.2.28]: https://github.com/Danceiny/harness/compare/v0.2.27...v0.2.28
 [0.2.27]: https://github.com/Danceiny/harness/compare/v0.2.26...v0.2.27

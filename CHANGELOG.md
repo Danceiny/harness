@@ -7,6 +7,8 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+
+## [0.2.31] - 2027-01-02
 - LayerFS now invalidates standing checks when metadata for ignored dependencies is unreadable or a reported deletion has reappeared. <!-- cli fix layerfs-unreadable-dependency -->
 - A task review now discovers nested repositories once, including in the engineering and test checks. Reopening it discovers current repositories again. <!-- cli fix review-shared-roots -->
 - An unreadable directory or exhausted repository search budget stops a review that could otherwise miss work. <!-- cli fix review-incomplete-roots -->
@@ -3665,7 +3667,9 @@ The first release: the engineer kernel.
   `AGENTS.md` reader; bridges to LoopX and OpenViking; coexistence with Orca and CC Switch; a Key channel.
 - **One-command install** and uninstall (`install.sh`), and `harness doctor`.
 
-[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.29...HEAD
+[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.31...HEAD
+[0.2.31]: https://github.com/Danceiny/harness/compare/v0.2.30...v0.2.31
+[0.2.30]: https://github.com/Danceiny/harness/compare/v0.2.29...v0.2.30
 [0.2.29]: https://github.com/Danceiny/harness/compare/v0.2.28...v0.2.29
 [0.2.28]: https://github.com/Danceiny/harness/compare/v0.2.27...v0.2.28
 [0.2.27]: https://github.com/Danceiny/harness/compare/v0.2.26...v0.2.27

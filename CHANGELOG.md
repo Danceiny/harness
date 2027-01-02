@@ -9,6 +9,16 @@ All notable changes to this project are recorded here. The format follows
 ## [Unreleased]
 - **Measure effort per qualified delivery across repositories.** <!-- cli feature delivery-cost -->
   `harness record --deliveries FILE --json` reads an explicit local cohort, counts failed attempts, keeps missing costs unknown and checks follow-up evidence before comparing matched runs.
+- Show a native placeholder before WebKit paints and keep a loading view until tasks arrive. <!-- desktop fix desktop-startup-first-paint -->
+- Inspect or copy startup timings from the Mac menu bar, even if the workbench is unavailable. <!-- desktop feature desktop-startup-diagnostics -->
+- After a WebKit content process crash, the window reloads automatically. Repeated crashes stop at a manual retry. <!-- desktop fix desktop-renderer-recovery -->
+- A failed workbench module now offers an immediate retry inside the window. <!-- desktop fix desktop-module-retry -->
+- See the last sync time and read-only task counts during startup when a recent summary belongs to the selected account. <!-- desktop feature desktop-count-snapshot -->
+- Paired phones and the desktop share in-flight reads without locking the desk during a CLI call. <!-- desktop fix desktop-phone-reader -->
+- A change made while tasks are loading invalidates the older result before it can replace the new task state. <!-- desktop fix desktop-stale-write -->
+- Unchanged background polls no longer refresh the task view merely because the clock advanced. <!-- desktop fix desktop-unchanged-poll -->
+- A missing governance module no longer blocks other pages. Retry it from Task governance. <!-- desktop fix desktop-lazy-governance -->
+- Reload a stalled window from the Mac menu bar without quitting the app or stopping phone access. <!-- desktop fix desktop-manual-reload -->
 - **What a task started is found and given back from any directory.** <!-- cli fix leases-by-task -->
   A lease registered for a task from another project, or from outside any project, was invisible to the task's `leases`
   item and to `harness gc --task`: the server still ran, the item said `PASS` and the task could be finished. Both now go

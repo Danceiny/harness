@@ -40,7 +40,20 @@ Enrolled organizations can send eligible aggregates immediately with `harness te
 
 ## Extended counters and review
 
-Voluntary upgrades retain their sharing scope. Upgrade the collector first, then use `harness telemetry enable` in the workspace to opt in again. Check extended_sharing in `harness telemetry status`. Local mode shows the expanded counters. Managed deployments must update internal notice before rollout. Withdrawal clears outgoing batches. Historical local counts are never backfilled. Small team aggregates may reveal work patterns.
+Choose once per destination. Future metrics in a selected category inherit the choice across upgrades. Sharing defaults to off. For an organization enter `team` and check the destination first. Enter `send` for all listed categories or `send basic,operations` for just those two. Change via `harness telemetry enable`. Enter preserves prior sharing. Stop sending with `harness telemetry disable` to retain local counters.
+
+|Category|Scope|
+|---|---|
+|basic|Command totals, timing, cache, repeat use and permitted coarse environment details. Required for sending|
+|operations|Individual operations, request results and diagnostic failures|
+|mission|Tasks, acceptance, delivery checks, approvals, feedback and token bands|
+|surfaces|Desktop, Orca and plugin actions|
+|business|Declared ideas, deliveries, trials, sales and applied feedback|
+|effort|Reported human time bands|
+
+Basic agreements stay basic. Earlier extended agreements retain operations and task counts without newly declared feedback. Full agreements continue unchanged. Older partial grants get one optional review in a human terminal. Off, declined, local-only and automated sessions receive no migration question. Narrowing filters queued rows. Expanding never backfills local history. A narrower organization limit takes effect at the next successful profile check. Widening it again requires explicit renewal. Verification failure prevents sending.
+
+Inspect consent_categories, effective_categories and the last known category_limit with `harness telemetry status`. See [administrator limits](../telemetry/category-policy.md). The coverage denominator is deduplicated batches accepted since the collector upgrade. Missing signals can reflect inactivity, consent, sampling or batch splitting. Never interpret them as a member participation rate.
 
 Operations use fixed names without arguments. Extended counts include UTC observation day, request outcomes, approvals, handoff checks, joint task scores, decision counts and coarse token bands for explicit task usage reports. No extra transcript reads are required. Decision and nudge counts cannot measure actual hours. Token bands count reports and cannot reconstruct a bill. Legacy batches use receipt dates. New batches allow seven days of late delivery.
 
@@ -48,7 +61,7 @@ Check missing data, delays and sampling before comparing completed weeks and mon
 
 ### Surface actions and declared outcomes
 
-Desktop, Orca and plugin actions count separately from their underlying CLI operations. A successful action describes its handler, not completed development work. The private operations view excludes low samples. After an upgrade, existing voluntary destinations do not receive new UI or declared outcome counts until renewed consent. Inspect `surface_sharing` with `harness telemetry status`. Managed policy and device prohibitions apply.
+Desktop, Orca and plugin actions count separately from commands. Handler success does not establish task completion. Small samples are hidden.
 
 A person or authorized local integration may record one observed event with `harness telemetry outcome --kind trial`. Use only the fixed values below. No customer IDs, transaction amounts, project labels, durations or free text are accepted as values. As with other counters, recording is best effort and inactive when telemetry is off. The source must check evidence and deduplicate before reporting. Do not retry an ambiguous submission.
 

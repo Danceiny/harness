@@ -168,3 +168,103 @@ impl State {
         });
     }
 }
+
+// A pre-category desktop or plugin can still serialize the shared state, dropping
+// unknown fields. Keep the small choice separately, never the counters or token.
+// Old clients already rotate generation on withdrawal or destination changes.
+#[derive(Serialize, Deserialize)]
+struct Choice {
+    generation: String,
+    organization_url: Option<String>,
+    consent_categories: Option<Vec<String>>,
+    org_categories: Option<Vec<String>>,
+    reviewed: bool,
+}
+pub(super) fn remember(file: &Path, s: &State) -> util::Result<()> {
+    let path = file.with_extension("choice");
+    if s.mode != "send" {
+        return match fs::remove_file(path) {
+            Ok(()) => Ok(()),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+            Err(e) => Err(e.into()),
+        };
+    }
+    if s.generation.is_empty() {
+        return Ok(());
+    }
+    let record = Choice {
+        generation: s.generation.clone(),
+        organization_url: s.organization_url.clone(),
+        consent_categories: s.consent_categories.clone(),
+        org_categories: s.org_categories.clone(),
+        reviewed: s.category_reviewed,
+    };
+    util::atomic_replace(
+        &path,
+        &serde_json::to_string(&record)
+            .map_err(|_| HarnessError::new("cannot encode category choice"))?,
+        0o600,
+    )
+}
+pub(super) fn restore(file: &Path, s: &mut State) {
+    if s.mode != "send"
+        || s.generation.is_empty()
+        || s.category_reviewed
+        || s.consent_categories.is_some()
+    {
+        return;
+    }
+    let Ok(bytes) = fs::read(file.with_extension("choice")) else {
+        return;
+    };
+    let Ok(c) = serde_json::from_slice::<Choice>(&bytes) else {
+        return;
+    };
+    if c.generation != s.generation
+        || c.organization_url != s.organization_url
+        || c.consent_categories
+            .as_ref()
+            .is_some_and(|v| !valid_categories(v))
+        || c.org_categories
+            .as_ref()
+            .is_some_and(|v| !valid_categories(v))
+    {
+        return;
+    }
+    s.category_reviewed = c.reviewed;
+    s.consent_categories = c.consent_categories;
+    if s.org_categories.is_none() {
+        s.org_categories = c.org_categories;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn mixed_versions_preserve_choices_but_never_revive_a_withdrawal() {
+        let home = crate::testutil::Home::new("mixed-telemetry-choice");
+        let _keep = home;
+        let dir = crate::machine::machine_home().join("telemetry");
+        fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("mixed.json");
+        let mut s = State {
+            mode: "send".into(),
+            generation: "first".into(),
+            ..Default::default()
+        };
+        s.apply_grant(vec!["basic".into(), "effort".into()]);
+        remember(&file, &s).unwrap();
+        s.forget_grant();
+        restore(&file, &mut s);
+        assert!(s.permit("mission", "outcome_human_0m"));
+        assert!(!s.permit("mission", "outcome_sale"));
+        s.forget_grant();
+        s.generation = "new".into();
+        restore(&file, &mut s);
+        assert!(!s.permit("mission", "outcome_human_0m"));
+        s.mode = "local".into();
+        remember(&file, &s).unwrap();
+        assert!(!file.with_extension("choice").exists());
+    }
+}

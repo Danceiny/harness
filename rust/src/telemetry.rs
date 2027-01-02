@@ -88,8 +88,12 @@ fn path(p: &Policy) -> PathBuf {
 }
 fn load(file: &Path) -> util::Result<State> {
     match fs::read(file) {
-        Ok(b) => serde_json::from_slice(&b)
-            .map_err(|_| HarnessError::new("invalid telemetry state; purge to reset")),
+        Ok(b) => {
+            let mut state: State = serde_json::from_slice(&b)
+                .map_err(|_| HarnessError::new("invalid telemetry state; purge to reset"))?;
+            consent::restore(file, &mut state);
+            Ok(state)
+        }
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(State::default()),
         Err(e) => Err(e.into()),
     }
@@ -161,6 +165,7 @@ fn review(p: &Policy, file: &Path) -> util::Result<()> {
     let ceiling = s.ceiling(p);
     s.category_reviewed = true;
     save(file, &s)?;
+    consent::remember(file, &s)?;
     drop(guard);
     eprintln!("Optional category review for {url}. Currently sharing: {}. Press Enter to keep these settings. Daily 90 days, monthly 24 months. Network providers may see IPs. Merged totals cannot be withdrawn.",s.grants().join(","));
     consent::explain(&ceiling);
@@ -190,6 +195,7 @@ fn review(p: &Policy, file: &Path) -> util::Result<()> {
     latest.restrict(&current);
     latest.generation = util::random_hex(16)?;
     save(file, &latest)?;
+    consent::remember(file, &latest)?;
     eprintln!("Sharing: {}", latest.effective(&current).join(","));
     Ok(())
 }
@@ -221,6 +227,7 @@ fn organization_settings(disconnect: bool) -> util::Result<i32> {
                 s.organization_url = None;
                 s.generation = util::random_hex(16)?;
                 save(&file, &s)?;
+                consent::remember(&file, &s)?;
             }
             settings.insert(name.to_owned(),json!({"mode":s.mode,"destination":s.organization_url,"pending":s.pending.len(),"last_ack_at":s.last_ack}));
         }
@@ -419,6 +426,7 @@ pub fn manage(cmd: &str) -> util::Result<i32> {
             }
             s.generation = util::random_hex(16)?;
             save(&file, &s)?;
+            consent::remember(&file, &s)?;
             crate::commands::say(&format!("Telemetry: {}", s.mode));
             return Ok(0);
         }
@@ -426,6 +434,7 @@ pub fn manage(cmd: &str) -> util::Result<i32> {
     }
     s.generation = util::random_hex(16)?;
     save(&file, &s)?;
+    consent::remember(&file, &s)?;
     crate::commands::say(&format!("Telemetry: {}", s.mode));
     Ok(0)
 }
@@ -1021,7 +1030,10 @@ fn flush(p: &Policy, include_today: bool) -> util::Result<i32> {
         }
         let mut limit = s.ceiling(p);
         limit.retain(|c| profile.categories.contains(c));
-        s.org_categories = Some(limit);
+        if s.org_categories.as_ref() != Some(&limit) {
+            s.org_categories = Some(limit);
+            consent::remember(&file, &s)?;
+        }
     }
     s.restrict(p);
     let t = now();

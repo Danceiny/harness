@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """A file watcher stand-in: records which paths under --root it would watch,
 excluding generated trees (--exclude), then sleeps. Standard library only.
+Exits when --root or the directory of --state is gone, so a killed test does
+not leave a watcher behind.
 """
 
 import argparse
@@ -8,8 +10,9 @@ import json
 import os
 import signal
 import sys
-import time
 from pathlib import Path
+
+from lifetime import sleep_while_present
 
 
 def main():
@@ -39,8 +42,7 @@ def main():
     os.replace(tmp, target)
 
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
-    while True:
-        time.sleep(0.2)
+    sleep_while_present(root, target.parent)
 
 
 if __name__ == "__main__":

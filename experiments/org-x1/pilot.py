@@ -311,6 +311,18 @@ def prune_conditional_runtime(machine):
             if path.is_file():
                 removed.append(path.relative_to(machine).as_posix())
                 path.unlink()
+    # Gate slots and queue state depend on host capacity. The pilot owns this
+    # scratch home and its setup commands have exited before export.
+    resources = machine / "resources-v1"
+    if resources.is_dir() and not resources.is_symlink():
+        paths = [resources / name for name in
+                 ("queue.json", "queue.json.lock", "pressure.json", "pressure.json.lock")]
+        paths.extend(slot / "lock" for slot in sorted(resources.iterdir())
+                     if slot.name.isdecimal() and slot.is_dir() and not slot.is_symlink())
+        for path in paths:
+            if path.is_file():
+                removed.append(path.relative_to(machine).as_posix())
+                path.unlink()
     return removed
 
 

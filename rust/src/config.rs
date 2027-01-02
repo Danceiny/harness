@@ -782,6 +782,9 @@ impl Default for EngineerConfig {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ProjectIdentity {
+    /// Set false to keep new intent batches in preview mode during a rolling upgrade.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub task_lifecycle: Option<bool>,
     /// ``owner-repo``; empty derives it from the origin URL.
     pub id: String,
     pub name: String,
@@ -792,6 +795,7 @@ pub struct ProjectIdentity {
 impl Default for ProjectIdentity {
     fn default() -> Self {
         Self {
+            task_lifecycle: None,
             id: String::new(),
             name: String::new(),
             base: String::new(),

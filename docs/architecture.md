@@ -372,7 +372,9 @@ The default is two, so `harness verify` stays parallel across checkouts. The pro
 takes a slot when it actually runs; a cached pass does not. `make verify` in this repository enters the same
 queue through `harness queue run`, and a nested call that already holds the slot runs the tests directly.
 `harness queue status` shows the limit, each holder (pid, process group, checkout) and each waiter. A waiter
-prints that it is waiting. The queue is per place, not machine-wide. `HARNESS_PLACE_SLOTS` sets the count.
+prints that it is waiting. The place queue is per place, not machine-wide. `HARNESS_PLACE_SLOTS` sets the count.
+A gate that actually runs also takes a machine-wide heavy slot from the same engineer home,
+before the place slot, so two repositories cannot pile heavy gates onto one machine.
 
 A gate stops with the run that started it. When `harness prove` or `harness verify` is out of time, or when one of
 them or `harness queue run` is told to stop by Ctrl-C, `kill` or a closed terminal, the command and everything it

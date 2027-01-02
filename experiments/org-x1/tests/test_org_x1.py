@@ -627,6 +627,18 @@ class PlatformIndependenceTest(unittest.TestCase):
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
 
+    def test_prune_machine_slots_and_queue_only(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            resources = home / "resources-v1"
+            (resources / "12").mkdir(parents=True)
+            names = ["queue.json", "queue.json.lock", "pressure.json", "pressure.json.lock", "12/lock"]
+            for name in names + ["12/keep", "lock"]:
+                (resources / name).touch()
+            removed = orgpilot.prune_conditional_runtime(home)
+            self.assertCountEqual(removed, ["resources-v1/" + name for name in names])
+            self.assertEqual(sorted(p.name for p in resources.rglob("*") if p.is_file()), ["keep", "lock"])
+
     def test_prune_leaves_other_files_alone(self):
         tmp = Path(tempfile.mkdtemp(prefix="orgx1-platform-"))
         try:

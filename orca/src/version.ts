@@ -1,1 +1,1 @@
-export const revision = 'v0.2.31'
+export const revision = 'v0.2.32'

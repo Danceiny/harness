@@ -33,10 +33,10 @@ harness resource disk --path web/node_modules --path web/dist
 harness resource disk --apply
 ```
 
-仅包装重型前台阶段。短检查、交互命令、常驻服务直接运行。可在现有验证命令内显式接入，普通 shell、验证和委派不会自动被拦截。Cargo、Go 和 Rust 测试默认设置 CARGO_BUILD_JOBS、GOMAXPROCS、RUST_TEST_THREADS，保留已有环境覆盖和命令参数。Node 构建工具需要自行将 HARNESS_RESOURCE_JOBS 映射到线程设置。这里没有内核级 CPU 或内存硬限额。
+仅包装重型前台阶段。短检查、交互命令、常驻服务直接运行。`harness verify` 和 `harness queue run` 在门禁真正运行时先占一个整机重型槽位，再占位置槽位；缓存的通过两者都不占。已经持有槽位的嵌套调用不再占第二次。委派和普通 agent shell 不会自动被拦截，未包装的 `cargo test` 仍在这条队列之外。未接入 harness 的仓库也不会在这里排队。Cargo、Go 和 Rust 测试默认设置 CARGO_BUILD_JOBS、GOMAXPROCS、RUST_TEST_THREADS，保留已有环境覆盖和命令参数。Node 构建工具需要自行将 HARNESS_RESOURCE_JOBS 映射到线程设置。这里没有内核级 CPU 或内存硬限额。
 
 - **准入。** 谁持有编号文件的排他 flock，谁就占有该槽位。排队的任务每 20 毫秒看一次，只有需要写入时才拿队列的锁（[原因](architecture.zh-CN.md#排队等主机槽位的任务看队列时不加锁)）。监督进程和子进程共同持有文件描述符，最后关闭时由内核释放。后代进程继承描述符会延迟释放。如果子进程主动关闭继承的描述符且监督进程退出，保护会失效。取消时应终止整个前台进程组。同一目录拒绝嵌套包装。P1-2 下重型等待者按优先级与等待时间排队，但仍拒绝同一主目录的嵌套包装。
-- **观察。** JSON 列出 CPU 并行度、内存、文件系统、槽位、工程师、任务、目录、程序名、等待时间、开始时间和进程号。ps 仅采样直接子进程的 CPU 百分比和 RSS（KiB）。采样时进程可能退出，缺失值为 null。避免记录完整参数和环境变量，保护本地元数据。Linux procfs 可能显示宿主机数据，Mac 已用交换空间不能反映实时压力。`pressure`、`waiters`、`interactive_slots`、`parent_slots`、`aging_per_sec` 与 `heavy_limit` 是下文 P1-2 新增字段；原有键名与结构不变。
+- **观察。** JSON 列出 CPU 并行度、内存、文件系统、槽位、工程师、任务、目录、程序名、等待时间、开始时间和进程号。ps 仅采样直接子进程的 CPU 百分比和 RSS（KiB）。采样时进程可能退出，缺失值为 null。避免记录完整参数和环境变量，保护本地元数据。Linux procfs 可能显示宿主机数据，Mac 已用交换空间不能反映实时压力，交换区耗尽可以。`pressure`、`waiters`、`interactive_slots`、`parent_slots`、`aging_per_sec` 与 `heavy_limit` 是下文 P1-2 新增字段；原有键名与结构不变。
 - **磁盘。** 每次提供独立的 HARNESS_RESOURCE_SCRATCH，仅放可丢弃数据。工具需显式使用此目录。普通源码和产物位置不变。du -sk 逐目录统计，可能较慢。额外指定的路径仅作测量。清理尝试获取调度锁，跳过忙碌槽位，校验真实目录和归属记录，仅在显式执行时删除闲置的托管临时目录。无保留期，不可撤销。预览是瞬时快照，任务结束后应重新查看。登记前崩溃的目录保留供人工检查。同一账户恶意篡改不在信任模型内。已有租约继续管理工作区和服务。
 
 ## 使用 P1-2：压力、优先级与父预算
@@ -48,7 +48,7 @@ harness resource disk --apply
 压力快照取值为 `ok`、`elevated`、`critical`，或不可用（信号为 `null` 且 `available: false`）。缺失数据按 `ok` 处理，绝不阻塞准入。
 
 * **Linux。** 读取 `/proc/pressure/{cpu,memory,io}` 的 PSI（`some`/`full` 的 avg10、avg60、avg300，以及相对上次采样的 `delta_total`），再读取进程自身 cgroup v2（`/sys/fs/cgroup` 拼接 `/proc/self/cgroup`：`memory.max`、`memory.current`、`cpu.max`、`cpu.stat`、`memory.events`、`memory.pressure` 及 `memory_ratio`）。阈值：内存 `avg10` ≥ 20 为 elevated、≥ 60 为 critical；CPU ≥ 60 / ≥ 85；I/O ≥ 50 / ≥ 80；cgroup 内存占比 ≥ 0.85 为 elevated、≥ 0.95 为 critical；`memory.events` 新增 `max` 为 elevated，新增 `oom`/`oom_kill` 为 critical。VPS 上 `/proc/pressure` 可能描述宿主机而 cgroup 描述容器，两者分别上报。
-* **macOS。** 读取 `memory_pressure` 的 “System-wide memory free percentage”（≤ 20% 为 elevated、≤ 10% 为 critical）、`sysctl -n vm.swapusage` 的已用字节及两次采样间的增量（增 ≥ 128 MiB 为 elevated、≥ 1 GiB 为 critical），以及 `vm_stat` 的压缩页与 swapout 增量（页数 × 页大小，同一阈值）。**仅凭已用交换空间不能反映当前压力**：机器可能在交换很高时仍有健康的空闲比例，因此以空闲比例为主，增量只用于上调级别。
+* **macOS。** 读取 `memory_pressure` 的 “System-wide memory free percentage”（≤ 20% 为 elevated、≤ 10% 为 critical）、`sysctl -n vm.swapusage` 的已用字节及两次采样间的增量（增 ≥ 128 MiB 为 elevated、≥ 1 GiB 为 critical），以及 `vm_stat` 的压缩页与 swapout 增量（页数 × 页大小，同一阈值）。**仅凭已用交换空间不能反映当前压力**：机器可能在交换很高时仍有健康的空闲比例，因此以空闲比例为主，增量只用于上调级别。交换区接近耗尽则是当前压力：剩余不足 1 GiB，或已用达到 95%，即使空闲比例看起来还健康，也判为 critical。
 * **覆盖（测试与运维）。** `HARNESS_RESOURCE_PRESSURE_FILE` 指向一个 JSON 快照，如 `{"level":"elevated"}`（可选原始数值原样作为 `signals` 透传）。文件缺失或不可读时报告不可用并按 `ok` 处理。测试只通过这一方式让压力确定可复现，此时不读取真实主机传感器。
 
 **迟滞。** 报告的级别只在连续 `HARNESS_RESOURCE_PRESSURE_SAMPLES`（默认 2）次采样都等于新原始级别、且距上次变化至少 `HARNESS_RESOURCE_PRESSURE_COOLDOWN_MS`（默认 2000 ms，0 关闭冷却）时才变化。采样状态保存在 `$HARNESS_HOME/resources-v1/pressure.json`，含 `changed_at`、`changed_ms`、`changes` 与当前 `pending` 目标，便于重放断言单次尖峰没有翻转级别。`HARNESS_RESOURCE_PRESSURE_INTERVAL_MS`（默认 250 ms）限制重采样频率：准入探测与 `harness resource status` 复用尚未过期的采样；状态文件缺失时每次调用采样一次。一次只有一个进程采样；在繁忙的机器上这可能要几秒，期间排队的任务沿用上次记录的级别。压力**只会减少重型任务准入**，绝不终止或暂停正在运行的任务。
@@ -85,7 +85,7 @@ harness resource disk --apply
 
 ### 局限与重放证明
 
-本地元数据属于隐私且仅作参考：探测与 exec 之间仍可能发生竞态（flock 才是事实），同一账户的恶意进程不在信任模型内。压力是对主机的观测，不是内核限额。macOS 仅凭交换空间不能反映当前压力；容器内的 Linux `/proc/pressure` 可能描述宿主机。
+本地元数据属于隐私且仅作参考：探测与 exec 之间仍可能发生竞态（flock 才是事实），同一账户的恶意进程不在信任模型内。压力是对主机的观测，不是内核限额。macOS 仅凭已用交换空间不能反映当前压力，交换区耗尽可以。容器内的 Linux `/proc/pressure` 可能描述宿主机。
 
 `experiments/host-103/sim.py` 镜像上述规则，把五条竞争轨迹与同轨迹的 FIFO/无策略基线对比重放。在突发轨迹（2 个重型槽位 + 1 个交互保留槽位，10 个重型任务 + 6 个交互探测）上，策略下交互 p95 为 **10 ms**，基线为 **950 ms**；所有任务都被准入（16/16）。压力尖峰轨迹恰好变化 **2** 次级别（`ok → critical → ok`），忽略单次尖峰。饥饿轨迹中低优先级任务在老化下等待 **2600 ms**，关闭老化则为 **4000 ms**。扇出轨迹把父限制在 2 个重型持有者，而另一个父的任务只等待 **10 ms**。死亡等待者轨迹丢弃死亡等待者并准入其后的任务。`rust/tests/resources.rs` 中的 Rust 测试用夹具压力文件通过真实二进制验证同样行为。
 

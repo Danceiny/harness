@@ -29,7 +29,7 @@ function install(source: boolean) {
 const replay = demo.replaceAll('\\', '\\\\').replaceAll('\n', '\\n').replaceAll("'", "'\\''")
 // Keep this source pin immutable. The private CLI takes precedence over the
 // global one, so its package version must match the plugin even on an upgrade.
-const workbenchRevision = '45c9bdadd25b068efaa11815b2d1009986429fc7'
+const workbenchRevision = 'de9b6a41ec72d426f7c327a8a51160b6b0212323'
 export const commands = {
   workbench: shell([
     'cd "$HOME"',

@@ -69,10 +69,19 @@ pub(crate) fn valid_batch(v: &Value, today: i64) -> bool {
                 | ("version", "0.2" | "other")
         );
         allowed
+            && (!matches!(
+                r.metric,
+                "closures"
+                    | "with_checks"
+                    | "checks"
+                    | "failed_checks"
+                    | "recovered_commands"
+                    | "reviews"
+            ) || (r.feature == "delivery" && b.schema == 2))
             && (r.dimension == "all"
                 || (b.detail_rate != 0
                     && !r.feature.starts_with("op_")
-                    && !matches!(r.feature, "mission" | "quality")
+                    && !matches!(r.feature, "mission" | "quality" | "delivery")
                     && *detail.get_or_insert(r.dimension) == r.dimension))
             && (1..=1_000_000).contains(&r.count)
             && valid("features", r.feature)
@@ -97,6 +106,21 @@ mod tests {
         })
     }
 
+    #[test]
+    fn delivery_signals_require_aggregate_v2_and_their_own_feature() {
+        let mut b = fixture();
+        b["rows"] = json!([{"feature":"delivery","metric":"closures","count":1,"dimension":"all","value":"all"}]);
+        assert!(!valid_batch(&b, 100));
+        b["schema"] = json!(2);
+        b["day"] = json!(100);
+        assert!(valid_batch(&b, 100));
+        b["rows"][0]["feature"] = json!("task");
+        assert!(!valid_batch(&b, 100));
+        b["rows"][0]["feature"] = json!("delivery");
+        b["rows"][0]["dimension"] = json!("host");
+        b["rows"][0]["value"] = json!("cli");
+        assert!(!valid_batch(&b, 100));
+    }
     #[test]
     fn only_registered_fields_and_bounded_counts_leave_the_client() {
         assert!(valid_batch(&fixture(), 100));

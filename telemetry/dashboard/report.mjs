@@ -154,6 +154,19 @@ function coveragePanel({ batches, days, counts }) {
     ) + `<p>仅统计启用批次汇总后收到的去重批次，不按采样率放大。同一批次可包含多类信号。若一侧只有 1 至 4 个批次，两侧均隐藏。</p>
     <p>未出现可能源于未触发、未授权、旧版、采样或拆包。无法据此判断用户授权率、团队参与率或实际丢失率。</p></article>`;
 }
+function delivery(g) {
+    if (!g || (!g.raw.closures && !g.raw.reviews)) return '';
+    const value = k => g.raw[k] >= threshold ? number(g.selected[k]) : '—';
+    return `<article><h2>自动整理复核材料</h2>
+ ${grid([
+     card('带检查记录的关单占比', ratio(g, 'with_checks', 'closures'), '含无记录的关单共 ' + value('closures') + ' 次'),
+     card('检查非零退出占比', ratio(g, 'failed_checks', 'checks'), '关单时共记录 ' + value('checks') + ' 次检查'),
+     card('重试后通过的命令', value('recovered_commands'), '每次关单按命令去重'),
+     card('日常复核展示次数', value('reviews'), '只计实际展示检查记录的复核'),
+ ])}
+ <p>重复复核会重复计数。非零退出含超时和中止。上述计数无法确定使用方是否验收，也无法换算节省的人工时间。</p></article>`;
+}
+
 function mission(g) {
     const { selected: m, raw } = g;
     const reported = (keys) => keys.split(' ').map((k) => {
@@ -422,7 +435,7 @@ export function render(rows, today, opts = windowFor(today)) {
  <main><h1>${opts.ops ? '操作使用情况' : '交付与使用情况'}</h1><p>${opts.start} 至 ${opts.end} · ${windows[opts.period]}</p>
  ${navigation(opts)}<div class="summary">${overview}</div>
  <p>${opts.weighted ? '调用量和比率按采样概率倒数加权，缺少权重时沿用原始计数。样本量和报告数始终为原始观测。' : '仅显示实际收到的观测。若各批次采样率不同，请同时查看采样估算。'} 明细和比率至少需要 5 个原始样本，P95 至少需要 20 个耗时样本。— 表示样本不足、缺测或不可计算。</p>
- ${opts.ops ? '' : coveragePanel(data.coverage) + mission(g) + trend(days, daily) + followup(features.get('followup') || record(), features.get('mcp') || record())}
+ ${opts.ops ? '' : coveragePanel(data.coverage) + mission(g) + delivery(features.get('delivery')) + trend(days, daily) + followup(features.get('followup') || record(), features.get('mcp') || record())}
  ${ranking(data, opts.ops)}${completeness}
  <p>页面每小时刷新，汇总可能缓存 10 分钟。仅含组织汇总，不展示用户、项目或命令参数。</p></main></body></html>`;
 }

@@ -19,7 +19,7 @@ fn category(f: &str, m: &str) -> &'static str {
     if m.starts_with("outcome_human_") {
         return "effort";
     }
-    if f == "mission" || m.starts_with("outcome_") {
+    if matches!(f, "mission" | "delivery") || m.starts_with("outcome_") {
         return "mission";
     }
     if f.starts_with("op_") || f == "quality" || matches!(m, "request_ok" | "request_error") {
@@ -47,7 +47,7 @@ pub(super) fn select(answer: &str, allowed: &[String]) -> util::Result<Vec<Strin
     Ok(chosen)
 }
 pub(super) fn explain(allowed: &[String]) {
-    eprintln!("Choose once for this destination. Future actions in selected categories inherit this choice. New categories stay off. basic = command counts, timing, cache and repeat use, UTC day and permitted coarse breakdowns; operations = individual commands, requests and diagnostic failures; mission = task outcomes, approvals, explicit feedback and token bands; surfaces = Desktop, Orca and plugin actions; business = declared milestones including trial and sale; effort = reported human time bands. No text, accounts or persistent IDs.");
+    eprintln!("Choose once for this destination. Future actions in selected categories inherit this choice. New categories stay off. basic = command counts, timing, cache and repeat use, UTC day and permitted coarse breakdowns; operations = individual commands, requests and diagnostic failures; mission = delivery checks, retries, reviews, task outcomes, approvals, explicit feedback and token bands; surfaces = Desktop, Orca and plugin actions; business = declared milestones including trial and sale; effort = reported human time bands. No text, accounts or persistent IDs.");
     eprintln!("Available: {}. Type send for all listed, or send basic,operations for a subset including basic. Change via telemetry enable. Stop with telemetry disable.",allowed.join(","));
 }
 impl State {

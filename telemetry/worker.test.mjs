@@ -423,3 +423,21 @@ test('organization coverage consumes the same quota and claim, with no extra ord
     assert.equal(org.env.DB.prepare("SELECT reports FROM totals WHERE feature='_coverage'").first().reports, 1);
     assert.equal(org.env.DB.prepare('SELECT COUNT(*) AS n FROM receipts').first().n, 1);
 });
+
+test('automatic delivery aggregates remain private, dated and idempotent', async t => {
+    const { env, call } = organization(t);
+    const counts = {
+        closures: 5, with_checks: 4, checks: 7, failed_checks: 3, recovered_commands: 2, reviews: 1,
+    };
+    const rows = Object.entries(counts).map(([metric, count]) => ({ ...row, feature: 'delivery', metric, count }));
+    const body = { ...sample, schema: 2, day: Math.floor(Date.now()/86400000), rows };
+    assert.equal(groups({ ...sample, rows }), null);
+    for (const patch of [{ feature: 'task' }, { dimension: 'host', value: 'cli' }, { task: 'private' }]) {
+        assert.equal(groups({ ...body, rows: [{ ...rows[0], ...patch }] }), null);
+    }
+    for (let i = 0; i < 2; i++) assert.equal((await call(path, env.INGEST_KEY, body)).status, 200);
+    const stats = (await (await call('/admin/summary', env.ADMIN_TOKEN)).json()).rolling_30_days;
+    const coverage = env.DB.prepare("SELECT metrics FROM totals WHERE feature='_coverage'").first();
+    assert.deepEqual(JSON.parse(coverage.metrics), { mission: 1, sampled: 1, protocol_2: 1 });
+    assert.deepEqual(stats.features, [{ feature: 'delivery', reports: 1, days_with_data: 1, counts }]);
+});

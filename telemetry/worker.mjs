@@ -44,7 +44,7 @@ function signal({ feature, metric }) {
     if (feature.startsWith('ui_')) return 'surfaces';
     if (business.has(metric)) return 'business';
     if (metric.startsWith('outcome_human_')) return 'effort';
-    if (feature === 'mission' || metric.startsWith('outcome_')) return 'mission';
+    if (feature === 'delivery' || feature === 'mission' || metric.startsWith('outcome_')) return 'mission';
     if (feature.startsWith('op_') || feature === 'quality' ||
         metric === 'request_ok' || metric === 'request_error') return 'operations';
     return 'basic';
@@ -55,7 +55,8 @@ function batchCoverage(data) {
     for (const row of data.rows) metrics[signal(row)] = 1;
     return { feature: coverageKey, dimension: 'all', value: 'all', metrics };
 }
-const privateFeature = (f) => f === coverageKey || f.startsWith('op_') || f.startsWith('ui_') || f === 'mission' || f === 'quality';
+const privateFeature = (f) => f === coverageKey || f.startsWith('op_') || f.startsWith('ui_') || f === 'mission' || f === 'quality' || f === 'delivery';
+const deliverySignals = new Set(['closures', 'with_checks', 'checks', 'failed_checks', 'recovered_commands', 'reviews']);
 const fields = ['schema', 'batch', 'rate', 'detail_rate', 'rows'];
 export function groups(data) {
     if (
@@ -77,6 +78,7 @@ export function groups(data) {
         if (
             feature === coverageKey || !registry.features.includes(feature) ||
             !registry.metrics.includes(metric) ||
+            (deliverySignals.has(metric) && (feature !== 'delivery' || data.schema !== 2)) ||
             !categories.get(dimension)?.includes(value) ||
             !integer(count, 1, 1000000)
         )

@@ -1969,6 +1969,13 @@ pub const ONLY_HUMAN: &str =
     "Only the human decides an authorization: they type `approve <request id>` in the chat, \
 or run `harness auth approve <request id>` in their own terminal.";
 
+/// Keep the decision and any context about an interpreter intact. Never
+/// hand an agent a generic terminal example to relay as an approval request.
+pub(crate) fn agent_guard_guidance(reason: &str) -> Option<String> {
+    let suffix = reason.strip_prefix(ONLY_HUMAN)?;
+    Some(format!("Only the human decides an authorization. This tool call created no request. Do not ask the human to run it. Check for a matching pending request for the original action before prompting.{suffix}"))
+}
+
 /// The checkout this binary was built from: where its `install.sh` lives.
 fn install_sh() -> String {
     let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));

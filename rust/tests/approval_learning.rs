@@ -236,6 +236,7 @@ fn replay_uses_only_answers_known_at_request_time_and_leaves_authority_untouched
     }
     assert_eq!(report["exact"]["false_positive"], 1);
     assert!(report["policy_blocks"].is_null());
+    assert!(report["self_approval_details"].is_null());
     assert_eq!(
         report["expirations"],
         json!({"after_approval":1, "without_answer_evidence":1, "unknown":0})
@@ -251,6 +252,10 @@ fn replay_uses_only_answers_known_at_request_time_and_leaves_authority_untouched
     );
     let combined: Value = serde_json::from_slice(&all).unwrap();
     assert_eq!(
+        combined["self_approval_details"],
+        json!({"human_decision":0,"other":0,"unclassified":1})
+    );
+    assert_eq!(
         combined["policy_blocks"],
         json!({"events":3, "self_approval_guard":1, "protected_push":1, "other":1})
     );
@@ -259,6 +264,26 @@ fn replay_uses_only_answers_known_at_request_time_and_leaves_authority_untouched
     assert_eq!(combined["wrong"], 1);
     assert_eq!(combined["correct"], 1);
     assert_eq!(combined["abstained"], 5);
+    let mut tagged = entries.to_vec();
+    for guard in ["human_decision", "other", "unknown-future-kind"] {
+        tagged.push(
+            json!({"kind":"auth.deny","ts":at(4),"rule":"self-approval","guard":guard}).to_string(),
+        );
+    }
+    fs::write(journal.join("2027-01.jsonl"), tagged.join("\n") + "\n").unwrap();
+    let tagged: Value = serde_json::from_slice(&home.run(
+        env!("CARGO_BIN_EXE_harness"),
+        &["auth", "replay", "--everywhere"],
+    ))
+    .unwrap();
+    assert_eq!(
+        tagged["self_approval_details"],
+        json!({"human_decision":1,"other":1,"unclassified":2})
+    );
+    assert_eq!(tagged["policy_blocks"]["events"], 6);
+    for key in ["total", "denied", "labeled", "adaptive", "holdout"] {
+        assert_eq!(tagged[key], combined[key], "{key}");
+    }
     assert_eq!(fs::read(path).unwrap(), bytes);
 }
 

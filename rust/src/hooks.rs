@@ -2188,6 +2188,33 @@ fn refuse_direct_issue(
     false
 }
 
+/// A stop before filing cannot supply a request for the human to decide.
+fn refuse_tampering(run: &mut Run, reason: &str, command: &str, path: &str, tool: &str) {
+    let what = [command, path, tool]
+        .into_iter()
+        .find(|s| !s.is_empty())
+        .unwrap_or("");
+    let guidance = auth::agent_guard_guidance(reason);
+    let guard = if guidance.is_some() {
+        "human_decision"
+    } else {
+        "other"
+    };
+    journal::log(
+        "auth.deny",
+        None,
+        vec![
+            ("rule", json!("self-approval")),
+            ("guard", json!(guard)),
+            ("what", Value::String(util::one_line(what, 200))),
+        ],
+    );
+    run.refuse(&format!(
+        "{MARK} Not run: {}",
+        guidance.as_deref().unwrap_or(reason)
+    ));
+}
+
 fn pre_tool(run: &mut Run) -> Result<()> {
     // Every tool call waits for this, and it decides before the call has done anything.
     let _reading = util::Reading::begin();
@@ -2204,25 +2231,7 @@ fn pre_tool(run: &mut Run) -> Result<()> {
     let project = project_at(&landing);
     run.home = Some(crate::gate_home::for_hook(&project, &run.session));
     if let Some(reason) = auth::tamper_reason(&tool, &segments, &path, tool_input.as_ref()) {
-        journal::log(
-            "auth.deny",
-            None,
-            vec![
-                ("rule", Value::String("self-approval".to_string())),
-                (
-                    "what",
-                    Value::String(util::one_line(
-                        &[command.as_str(), path.as_str(), tool.as_str()]
-                            .iter()
-                            .find(|text| !text.is_empty())
-                            .copied()
-                            .unwrap_or(""),
-                        200,
-                    )),
-                ),
-            ],
-        );
-        run.refuse(&format!("{} Not run: {}", MARK, reason));
+        refuse_tampering(run, &reason, &command, &path, &tool);
         return Ok(());
     }
     let told = settled(&landing, &project);
@@ -4335,25 +4344,7 @@ fn permission_request(run: &mut Run) -> Result<()> {
     let project = project_at(&landing);
     run.home = Some(crate::gate_home::for_hook(&project, &run.session));
     if let Some(reason) = auth::tamper_reason(&tool, &segments, &path, tool_input.as_ref()) {
-        journal::log(
-            "auth.deny",
-            None,
-            vec![
-                ("rule", Value::String("self-approval".to_string())),
-                (
-                    "what",
-                    Value::String(util::one_line(
-                        &[command.as_str(), path.as_str(), tool.as_str()]
-                            .iter()
-                            .find(|text| !text.is_empty())
-                            .copied()
-                            .unwrap_or(""),
-                        200,
-                    )),
-                ),
-            ],
-        );
-        run.refuse(&format!("{} Not run: {}", MARK, reason));
+        refuse_tampering(run, &reason, &command, &path, &tool);
         return Ok(());
     }
     settled(&landing, &project)?;
@@ -9452,7 +9443,9 @@ mod tests {
         );
         assert_eq!(outcome.code, 2);
         assert!(
-            outcome.stderr.contains("Only the human"),
+            outcome.stderr.contains("Only the human")
+                && outcome.stderr.contains("created no request")
+                && !outcome.stderr.contains("own terminal"),
             "{}",
             outcome.stderr
         );

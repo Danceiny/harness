@@ -898,6 +898,11 @@ Three counts explain why an action can stop without a human refusal.
 - `harness auth replay --everywhere` reports retained policy stop events in `policy_blocks`.
   The self-approval guard also protects authority files and hooks. Some stops have no project,
   so this field is null in project-only reports. Retried tool calls can produce multiple events.
+  Within this guard, `self_approval_details` counts hooks that blocked a human-only
+  decision (`human_decision`), other guard stops and unclassified events. Older or
+  unknown tags stay unclassified. A hook blocking a human-only decision tells the
+  agent that it filed no request. Check the original action for an existing pending
+  request before asking the human. No stop counts as an answer.
 - `over_budget` counts retained requests that outlasted their task's wait budget. A person can
   still approve them. Only approvals strictly after the marker count as later. Same-second
   outcomes are ambiguous. Invalid timing is reported separately.

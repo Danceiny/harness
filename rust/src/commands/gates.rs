@@ -2006,7 +2006,13 @@ pub fn cmd_auth_check(args: &Args) -> Result<i32> {
             }
         }
     } else {
-        say(&format!("deny — {}", decision.reason));
+        let guidance = (decision.rule == "self-approval" && approval_agent())
+            .then(|| auth::agent_guard_guidance(&decision.reason))
+            .flatten();
+        say(&format!(
+            "deny — {}",
+            guidance.as_deref().unwrap_or(&decision.reason)
+        ));
     }
     Ok(match decision.action.as_str() {
         action if action == auth::ALLOW => auth::EXIT_ALLOW,

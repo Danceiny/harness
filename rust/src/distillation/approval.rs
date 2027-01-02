@@ -396,8 +396,9 @@ fn observed(rows: &[Value], events: &[Value], now: util::Moment) -> Value {
 
 // A policy stop happens before filing, so it may have neither a project
 // nor a request. Keep these events separate from all answer denominators.
-fn policy_blocks(events: &[Value], now: util::Moment) -> Value {
+fn policy_blocks(events: &[Value], now: util::Moment) -> (Value, Value) {
     let (mut guard, mut push, mut other) = (0usize, 0usize, 0usize);
+    let (mut human, mut protected) = (0usize, 0usize);
     for event in events {
         if event["kind"] != "auth.deny"
             || !util::parse_iso(field(event, "ts")).is_ok_and(|t| t <= now)
@@ -405,12 +406,24 @@ fn policy_blocks(events: &[Value], now: util::Moment) -> Value {
             continue;
         }
         match field(event, "rule") {
-            "self-approval" => guard += 1,
+            "self-approval" => {
+                guard += 1;
+                // Never try to reconstruct the guard from a truncated
+                // command or interpret a stop as a person's decision.
+                match field(event, "guard") {
+                    "human_decision" => human += 1,
+                    "other" => protected += 1,
+                    _ => {}
+                }
+            }
             "shared-change.protected-push" => push += 1,
             _ => other += 1,
         }
     }
-    json!({"events":guard+push+other,"self_approval_guard":guard,"protected_push":push,"other":other})
+    (
+        json!({"events":guard+push+other,"self_approval_guard":guard,"protected_push":push,"other":other}),
+        json!({"human_decision":human,"other":protected,"unclassified":guard-human-protected}),
+    )
 }
 
 // Request counts, including sibling checkouts. An overrun only marks the
@@ -483,11 +496,13 @@ pub(crate) fn report(project: &Project, everywhere: bool) -> util::Result<Value>
         kinds.push("auth.deny");
     }
     let events = crate::journal::tail(usize::MAX, &kinds, "");
-    result["policy_blocks"] = if everywhere {
+    let (blocks, guards) = if everywhere {
         policy_blocks(&events, now)
     } else {
-        Value::Null
+        (Value::Null, Value::Null)
     };
+    result["policy_blocks"] = blocks;
+    result["self_approval_details"] = guards;
     let (expirations, over_budget) = wait_outcomes(&rows, now);
     result["expirations"] = expirations;
     result["over_budget"] = over_budget;

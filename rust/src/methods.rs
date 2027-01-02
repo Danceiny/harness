@@ -5,6 +5,10 @@
 //! shows whether anybody opens it: a page nobody reads changes nothing.
 use std::path::{Path, PathBuf};
 
+mod catalog;
+mod library;
+pub(crate) use library::{context, project_context, run, suggest};
+
 use serde_json::Value;
 
 use crate::bail;

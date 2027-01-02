@@ -514,22 +514,20 @@ Only known cache files are unlinked. The next edit may compile more slowly. Carg
 dependencies, binaries, Go modules, package stores and arbitrary paths are never collected
 by this operation. No automatic adoption of old build directories.
 
-## Automatic Go and TypeScript cache reclamation
+## Automatic cold cache reclamation
 
-Preview existing entries first. Select either compiler or both. The explicit apply
-rescans before removal. It never needs a prior inventory or a managed scratch marker.
-
-```sh
-harness resource prune --go --ts
-harness resource prune --go --ts --apply
-```
-
-To enable automatic collection, set HARNESS_RESOURCE_AUTOCLEAN to go, ts or go,ts
-on the outer resource run process. Leave it unset to disable it. For example:
+By default, `harness resource run` collects existing caches for the directly invoked tool.
+It recognizes go, tsc/npm/pnpm/yarn/bun/npx, cargo/rustc, gradle/gradlew,
+php/phpunit/composer and python/python3/pytest/py.test. Shells and make do not imply
+any tool. Set HARNESS_RESOURCE_AUTOCLEAN=off to disable or auto to restore the default.
+A comma-separated selection of go, ts, rust, java, php and python overrides detection.
+Select one or more tools to preview manually. Adding --apply rescans and removes eligible entries.
 
 ```sh
-HARNESS_RESOURCE_AUTOCLEAN=go harness resource run -- go test ./...
-HARNESS_RESOURCE_AUTOCLEAN=ts harness resource run -- tsc --build
+harness resource prune --go --ts --rust --java --php --python
+harness resource prune --rust --java --apply
+HARNESS_RESOURCE_AUTOCLEAN=off harness resource run -- cargo test
+HARNESS_RESOURCE_AUTOCLEAN=go,ts harness resource run -- make test
 ```
 
 Only successful foreground jobs trigger a scan. Allow one completed sweep per selection
@@ -546,9 +544,21 @@ off for caches used by independent writers. Stop such writers before manual appl
 * TypeScript considers ignored, untracked .tsbuildinfo files in the current Git checkout.
   Check compiler metadata and skip files above 16 MiB, node_modules, vendor, dist and
   release directories. No package manager prune, dependency uninstall or output cleanup.
-* Both use a seven-day modification age. Go refreshes timestamps on use, while TypeScript
+* Rust checks completed incremental sessions in ignored, untracked target or rust/target
+  directories. Require Cargo and session locks and only known cold files in each session.
+  Keep binaries, dependencies and lock files. An object also linked in the same
+  profile's deps as a .rcgu.o keeps that copy. Other hard links block removal.
+* Java checks Gradle task cache keys under GRADLE_USER_HOME (default ~/.gradle) in
+  caches/build-cache-1 and takes a file lock before removal. Keep project outputs,
+  Gradle dependencies and Maven repositories.
+* PHP checks ignored, untracked PHPUnit result JSON in .phpunit.result.cache or
+  .phpunit.cache/test-results. Test ordering by failure or duration may change.
+  Keep vendor and application caches.
+* Python checks ignored, untracked CPython bytecode in __pycache__ with corresponding
+  sources. Skip .venv, venv, site-packages and external caches.
+* All use a seven-day modification age. Go refreshes timestamps on use, while TypeScript
   metadata may be read without being rewritten. The next build may rebuild metadata.
-  Skip links and recheck file identity and timestamps before unlinking individual files.
+  Skip other links and recheck file identity and timestamps before unlinking individual files.
   Report logical bytes, which may differ from free-space changes. Rerun after interruption.
 
 Run tests/go-ts-stock.sh from the repository root after building the debug binary.

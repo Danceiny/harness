@@ -1793,8 +1793,30 @@ const AUTHORITY_FILES: [&str; 9] = [
     "phones.json",
     "exchange.json",
 ];
-const AUTHORITY_DIRS: [&str; 6] = ["journal", "evidence", "contracts", "audit", "peers", "team"];
-const HUMAN_VERBS: [(&str, &str); 11] = [
+const AUTHORITY_DIRS: [&str; 8] = [
+    "journal",
+    "evidence",
+    "contracts",
+    "audit",
+    "peers",
+    "team",
+    "methods",
+    "field",
+];
+const HUMAN_VERBS: [(&str, &str); 24] = [
+    ("field", "transfer"),
+    ("methods", "init"),
+    ("methods", "member"),
+    ("methods", "bind"),
+    ("methods", "discard"),
+    ("methods", "submit"),
+    ("methods", "approve"),
+    ("methods", "reject"),
+    ("methods", "disable"),
+    ("methods", "sync"),
+    ("methods", "adopt"),
+    ("methods", "withdraw"),
+    ("methods", "publish"),
     ("decision", "choose"),
     ("auth", "approve"),
     ("auth", "channel"),
@@ -2009,10 +2031,11 @@ fn authority() -> Authority {
         .map(|name| format!("{}/{}", home, name))
         .collect();
     files.insert(format!("{}/{}", machine_home, machine::ROSTER));
-    let directories: Vec<String> = AUTHORITY_DIRS
+    let mut directories: Vec<String> = AUTHORITY_DIRS
         .iter()
         .map(|name| format!("{}/{}", home, name))
         .collect();
+    directories.push(format!("{machine_home}/method-orgs"));
     let mut whole = vec![home.clone()];
     for root in [engineers.clone(), machine_home.clone()] {
         if !whole.contains(&root) {
@@ -2228,7 +2251,12 @@ fn human_only(segment: &Segment) -> Option<String> {
         .collect();
     let first = verbs.first().copied().unwrap_or("");
     let second = verbs.get(1).copied().unwrap_or("");
-    if HUMAN_VERBS.contains(&(first, second))
+    if (HUMAN_VERBS.contains(&(first, second))
+        && !(first == "methods"
+            && second == "publish"
+            && !words
+                .iter()
+                .any(|w| w == "--digest" || w.starts_with("--digest="))))
         || (first == "auth" && second == "policy" && in_words(&words, "--edit"))
     {
         return Some(ONLY_HUMAN.to_string());
@@ -4824,11 +4852,52 @@ fn tell_human(policy: &Policy, request: &mut Value, project: Option<&Project>) -
     Ok(())
 }
 
+/// A request can keep its id while moving to a red line. Bind the receipt
+/// to what actually went to the channel, including the plan and target.
+fn notice_terms(r: &Value) -> String {
+    util::digest(
+        &json!([
+            r["id"],
+            r["created"],
+            r["project"],
+            r["checkout"],
+            r["task"],
+            r["origin"],
+            r["level"],
+            r["scenario"],
+            r["scope"],
+            r["what"],
+            r["command"],
+            r["facts"],
+            r["rule"],
+            r["fingerprint"],
+            r["freeze"],
+            r["remote"],
+            r["plan"],
+            r["asked"]
+        ])
+        .to_string(),
+        32,
+    )
+}
+
+pub(crate) fn current_notice(r: &Value) -> bool {
+    r["notified"] == true && r["notice_terms"] == notice_terms(r)
+}
+
 /// Write down how the human was told of a request: by a message of its own, or `through` another one.
 fn record_told(request: &mut Value, notified: bool, through: &str) -> Result<()> {
     let ident = text_field(request, "id").to_string();
+    // Compute before reloading the ledger. It may have changed during delivery.
+    let terms =
+        (notified && !text_field(request, "task").is_empty()).then(|| notice_terms(request));
     let record = |request: &mut Value| {
         request["notified"] = Value::Bool(notified);
+        if let Some(terms) = &terms {
+            request["notice_terms"] = json!(terms);
+        } else if let Some(fields) = request.as_object_mut() {
+            fields.remove("notice_terms");
+        }
         if !through.is_empty() {
             request[TOLD_WITH] = Value::String(through.to_string());
         } else if let Some(fields) = request.as_object_mut() {
@@ -10025,6 +10094,36 @@ mod tests {
             "screen -ls",
         ] {
             assert_eq!(self_case(command).action, ALLOW, "{}", command);
+        }
+    }
+
+    #[test]
+    fn organization_authority_and_confirmed_transfers_are_human_decisions() {
+        let home = Home::new("auth-org-review-");
+        for command in [
+            "harness methods submit lesson --org studio",
+            "harness methods member sam --org studio --role desk",
+            "harness methods publish lesson --digest=abc",
+            "harness methods approve lesson --org studio --digest abc --role desk",
+            "harness field transfer report --org studio --material S1 --goal review",
+        ] {
+            assert_eq!(self_case(command).action, DENY, "{command}");
+        }
+        for command in [
+            "harness methods list",
+            "harness methods publish lesson --org studio",
+        ] {
+            assert_eq!(self_case(command).action, ALLOW, "{command}");
+        }
+        for path in [
+            home.engineer().join("methods/library.json"),
+            home.engineer().join("field/record.json"),
+            machine::machine_home().join("method-orgs/studio.json"),
+        ] {
+            assert_eq!(
+                self_case(&format!("echo '{{}}' > {}", path.display())).action,
+                DENY
+            );
         }
     }
 

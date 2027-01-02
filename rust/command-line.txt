@@ -115,6 +115,11 @@ exchange join	--as --from
 exchange leave	
 exchange list	
 exchange sync	
+field	
+field show	--org
+field start	--material --org
+field submit	--org --result
+field transfer	--goal --material --org
 followup	
 followup request	
 followup serve	
@@ -194,6 +199,23 @@ memory share	--from --to
 memory shared	
 memory show	
 memory withdraw	
+methods	
+methods adopt	--digest --negative --org --positive --role
+methods approve	--digest --org --role
+methods bind	
+methods disable	--digest --org
+methods discard	--digest
+methods find	--org
+methods init	
+methods list	--org
+methods member	--org --remove --role --transfer
+methods publish	--book --digest --dir --org --scope --to
+methods reject	--digest --org
+methods show	--org
+methods submit	--org
+methods suggest	
+methods sync	--issuer --org
+methods withdraw	--digest --dir --org
 packs	
 packs check	--json
 packs list	--dir --json
@@ -250,7 +272,7 @@ resource archive	--apply --restore
 resource costs	--json
 resource disk	--apply --path
 resource mcp	--apply --grace --json --service
-resource prune	--apply --go --ts
+resource prune	--apply --go --java --php --python --rust --ts
 resource reclaim	--apply --cold-deps --cold-project --cold-tests --path
 resource run	--adaptive --interactive --parent --priority --task -t
 resource status	
@@ -377,6 +399,7 @@ telemetry surface	--action --result
 template	
 testbed	
 testbed act	--param --task -t
+testbed check	--task -t
 testbed claim	--key --task -t
 testbed compensate	--task -t
 testbed conform	
@@ -409,4 +432,9 @@ worker init	--force --id --org --owner --round
 worker migrate	--force --from --org --owner --round --write
 worker show	--json --worker
 worker use	--evidence --model --note --round --task --version -t
+workflow	--task -t
+workflow prompt	--task -t
+workflow resume	--task -t
+workflow run	--planner --task -t
+workflow status	--task -t
 x	--dry-run

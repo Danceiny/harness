@@ -314,21 +314,20 @@ target 或 rust/target。仅回收 debug 或 release 下已完成的 rustc 增�
 未知内容和链接目录会阻止相应范围的回收。仅移除已识别的缓存文件，下次编辑可能增加编译耗时。
 该操作保留 Cargo 锁、依赖、二进制、Go 模块、共享包存储和任意外部路径。旧构建目录不会自动纳管。
 
-## 自动回收 Go 和 TypeScript 缓存
+## 默认回收冷缓存
 
-先预览已有条目。可以只选一种编译器，也可同时选择。显式执行会重新扫描，无需先登记旧缓存。
-
-```sh
-harness resource prune --go --ts
-harness resource prune --go --ts --apply
-```
-
-在最外层 resource run 进程上设置 HARNESS_RESOURCE_AUTOCLEAN 为 go、ts 或 go,ts 即可启用。
-不设置时关闭。例如：
+`harness resource run` 默认只为直接运行的工具回收已有缓存。Go 对应 go，TypeScript 对应
+tsc、npm、pnpm、yarn、bun、npx，Rust 对应 cargo、rustc，Java 对应 gradle、gradlew，
+PHP 对应 php、phpunit、composer，Python 对应 python、python3、pytest、py.test。
+普通 shell 和 make 不推断内部命令。用 HARNESS_RESOURCE_AUTOCLEAN=off 关闭，
+设为 auto 恢复默认。也可指定逗号分隔的 go、ts、rust、java、php、python，覆盖自动识别。
+手动命令可任选一种或多种，默认预览，加 --apply 后重新检查并执行。
 
 ```sh
-HARNESS_RESOURCE_AUTOCLEAN=go harness resource run -- go test ./...
-HARNESS_RESOURCE_AUTOCLEAN=ts harness resource run -- tsc --build
+harness resource prune --go --ts --rust --java --php --python
+harness resource prune --rust --java --apply
+HARNESS_RESOURCE_AUTOCLEAN=off harness resource run -- cargo test
+HARNESS_RESOURCE_AUTOCLEAN=go,ts harness resource run -- make test
 ```
 
 仅前台任务成功退出后尝试自动扫描。按选择项与实际根目录组合，每 24 小时完成一轮。
@@ -342,7 +341,16 @@ HARNESS_RESOURCE_AUTOCLEAN=ts harness resource run -- tsc --build
 * TypeScript 仅处理当前 Git 工作树中已忽略、未跟踪的 .tsbuildinfo。校验编译元数据，
   跳过超过 16 MiB 的文件以及 node_modules、vendor、dist 和 release 目录。不清理包管理器存储、
   已安装依赖或输出文件。
-* 两者以七天未修改为准。Go 使用缓存时会刷新时间戳，TypeScript 读取元数据时可能不改写，
+* Rust 只回收 Git 忽略且无跟踪文件的 target 或 rust/target 中已完成的增量会话。
+  需要 Cargo 和会话锁可用、全部文件可识别且都已冷却。保留二进制、依赖和锁。
+  若对象另有一个硬链接且能核对到同一 profile 的 deps 内的 .rcgu.o，保留那一份。其他硬链接会阻止回收。
+* Java 仅处理 GRADLE_USER_HOME（默认 ~/.gradle）下 caches/build-cache-1 中能核对缓存键的
+  Gradle 任务缓存，执行前尝试获取文件锁。保留项目构建目录、Gradle 依赖和 Maven 仓库。
+* PHP 仅处理 Git 忽略且未跟踪的 PHPUnit 结果 JSON（.phpunit.result.cache 或
+  .phpunit.cache/test-results）。下一次按失败或耗时排序可能变化。保留 vendor 和应用缓存。
+* Python 仅处理 Git 忽略且未跟踪、仍有对应源码的 __pycache__ 下 CPython 字节码。
+  跳过 .venv、venv、site-packages 和仓库外的缓存。
+* 以上均以七天未修改为准。Go 使用缓存时会刷新时间戳，TypeScript 读取元数据时可能不改写，
   下次构建可能需要重建元数据。跳过链接，逐文件删除前复核身份和时间戳。
   输出逻辑字节数，实际释放空间可能不同。中断后可重跑。
 

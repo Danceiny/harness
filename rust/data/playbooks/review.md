@@ -20,6 +20,9 @@ Ask first whether it is the right thing, then whether it holds, then whether it 
    - **Question**: you do not know. Ask it as one; do not dress a guess as a fault.
 8. **Close it.** Say what you read, what you did not, and whether anything must change. For a task here each finding becomes an item, `harness dod add "<finding>" -t <task>`; when none is open, sign as the page shows. The session that did the work cannot sign. Produces: the signature, or open items.
 
+## Handoff after a retry
+For a local task, `harness delivery review -t TASK` lists revision drift and failed attempts alongside the evidence for each item. Inspect the failure even after a passing retry. Check whether the change addresses the same cause. A passing run, CI signal or merge cannot establish recipient acceptance. For a tracked request, record the actual receipt and use `harness delivery report` to find follow-ups.
+
 ## A design
 Read it before the code exists: a changed sentence is cheaper than a changed system. Look for the problem with its number, the options that lost and why, what happens when each dependency fails, how it goes out and comes back, what it costs to run, and what would show that it was wrong. A design with one option has not been compared with anything. The commonest gap is what is not written: ask what was left out on purpose.
 

@@ -10,6 +10,36 @@ cargo run --manifest-path rust/Cargo.toml -- record --deliveries rust/tests/fixt
 
 With a version that includes this option, run `harness record --deliveries FILE --json`. Omit `--json` for a summary. Plain `harness record` still compares task closures. The file supplies the projects and window. Leave out `--project` and `--period`. This mode reads an explicit local export. It never contacts a customer, uploads history or infers a business relationship.
 
+## Prepare a review and track the delivery
+
+Run `harness delivery review -t TASK` on an existing local task. It lists intact run IDs, failed attempts, revision drift, dirty files as a flag, missing checks and the evidence cited by each completion item. It runs no tests and grants no approval. Review other repositories separately. Use `--json` for a machine-readable handoff. No enrollment is required.
+
+For ongoing work, link each task once. The example below uses synthetic references. Replace them with short references you can verify locally. Use the task in hand or add `-t TASK`, including after closure.
+
+```sh
+harness delivery track --id order-9 --link request-9 --kind portal --complexity small --model m1
+harness delivery review --record-use
+harness delivery use --capability portal-probe --version abc123 --evidence probe-run-91
+harness delivery effort --entry person-91 --activity review --minutes 4 --wait 45 --evidence note-91
+harness delivery effort --entry person-92 --activity repair --minutes 2 --evidence note-92 --complete
+harness delivery outcome --entry ship-9 --event delivered --source operator --evidence release-9
+harness delivery outcome --entry accepted-9 --event accepted --source recipient --evidence receipt-9
+harness delivery report
+harness delivery report --export > cohort.json
+harness record --deliveries cohort.json --json
+```
+
+- Use stable entry IDs across retries. Replaying the same observation is safe. Contradictory values fail. The start is task creation. Count earlier work on its own linked task. Give every attempt for a request the same delivery labels. Use `--case` and `--arm` only for actual matched experiments.
+- Record active minutes for a decision, review, repair, maintenance or other work. Track waiting separately. With partial coverage only the known subtotal is available. Add `--complete` to the final entry or repeat that entry with it. Further work reopens coverage. Only after confirming zero use `harness delivery effort --none --evidence receipt-0`. A missing minute value stays unknown.
+- `--record-use` attaches a receipt for preparing the review with this version of the tool. It proves preparation only. For external capabilities record the actual execution, its version and a receipt per delivery. Use `harness delivery use --none --evidence inventory-0` for a checked empty inventory. A missing inventory remains unknown.
+- Date events with `--at` (RFC3339) or let the command use now. The default follow-up window is seven days. Use `harness delivery report --window 14` for fourteen. The report lists requests needing feedback. Record a rollback with `--event rollback`, a recurrence with `--event reopened` and lost contact with `--event lost_followup`. Keep adverse outcomes in the denominator.
+- Only explicit recipient or authorized owner receipts count for acceptance. A technical check, CI run, merge, elapsed time or silent customer provides no such evidence. The operator verifies identity and authority. The command can filter common CI references and source labels, but cannot authenticate a signer.
+- Records live in the current engineer's project state. The report reads the linked local task files and never contacts recipients. Export before task cleanup. Use the same business ID across repositories and combine the exported delivery rows at a common cutoff. Inspect references before sharing. No raw command text or conversation is needed.
+
+An acceptance event needs an explicit `source` of `recipient` or `owner`. Earlier files remain readable. Unattributed acceptance stays in `ignored_acceptance` with a reason and cannot qualify a delivery. A `rollback` in the window counts as rework and disqualifies the delivery. A partial `cost.decisions` list must set `decisions_complete` to false.
+
+Each attempt's `capabilities` is an array of objects with `id`, `version` and `evidence`. An empty list means confirmed none. A missing list blocks attribution. Each case needs the same inventory on both baseline runs. The candidate must consistently add or upgrade the same versions across cases without removing unrelated capabilities. Unknown difficulty, type or model blocks the comparison. A receipt is evidence of use, separate from the recipient's later reuse of the result.
+
 ## Check the arithmetic
 
 | Delivery | Attempts | Human min | Wait min | Input / output tokens | USD | Time to delivery | At seven days |

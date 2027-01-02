@@ -7,8 +7,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
-use serde_json::Value;
-
 use crate::config::OwnersConfig;
 use crate::fundamentals::{self, Weight};
 use crate::own_change::{self, Piece};

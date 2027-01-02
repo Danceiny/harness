@@ -10,6 +10,36 @@ cargo run --manifest-path rust/Cargo.toml -- record --deliveries rust/tests/fixt
 
 安装支持该选项的版本后可以用 `harness record --deliveries FILE --json`，去掉 `--json` 看摘要。单独运行 `harness record` 仍按任务关单对比。交付报告的项目和时间来自文件，不要混用 `--project` 或 `--period`。这个命令只读本地导出，不会自行认定两条需求相同、联系客户或上传历史。
 
+## 直接从任务准备复核材料
+
+已有本地任务可以直接执行 `harness delivery review -t TASK`。它按任务整理成功和失败的运行、版本变化、工作区是否有未提交改动、完成条件及其凭据，标出需要独立核查的缺口。可以用 `--json` 交给下一个会话。无需先登记，不会重跑测试或签字。跨仓任务分别核对各仓。
+
+需要持续跟踪时，每个任务登记一次。下例用的是示意编号，请换成可回查的短引用。默认作用于手头任务，关单后可用 `-t TASK` 补记。
+
+```sh
+harness delivery track --id order-9 --link request-9 --kind portal --complexity small --model m1
+harness delivery review --record-use
+harness delivery use --capability portal-probe --version abc123 --evidence probe-run-91
+harness delivery effort --entry person-91 --activity review --minutes 4 --wait 45 --evidence note-91
+harness delivery effort --entry person-92 --activity repair --minutes 2 --evidence note-92 --complete
+harness delivery outcome --entry ship-9 --event delivered --source operator --evidence release-9
+harness delivery outcome --entry accepted-9 --event accepted --source recipient --evidence receipt-9
+harness delivery report
+harness delivery report --export > cohort.json
+harness record --deliveries cohort.json --json
+```
+
+- 同一交付有多个任务时沿用相同的交付编号和分组，每次尝试从该任务创建时算起。之前的准备工作也要关联进来。重试沿用同一条目编号，重复提交不重复计费，冲突值会报错。只有实际开展配对实验时才用 `--case` 和 `--arm`。
+- 人工活动可填决策、审查、修复、维护或其他，主动分钟与等待分钟分别记录。尚未记全时只给已知小计。最后一笔加 `--complete`，也可原样重放最后一笔并加这个标记。追加新活动重新打开核对。确认全程无人参与才能用 `harness delivery effort --none --evidence receipt-0`。某笔时长缺失时总量仍然未知。
+- `--record-use` 自动记录本次复核材料的生成凭据和工具版本，只能证明材料已生成。外部能力要记录实际调用、版本和该单的凭据。确认没有使用时才用 `harness delivery use --none --evidence inventory-0`。缺少清单时保留未知。
+- 事件默认取当前时间，可用 `--at` 补录 RFC3339 时间。回访默认观察 7 天，可用 `harness delivery report --window 14` 查看 14 天口径。报告列出需要回访的单。发生回滚记 `--event rollback`，原缺陷重开记 `--event reopened`，失访记 `--event lost_followup`。
+- 验收需要接收方或有权验收的负责人明确确认。CI、技术检查、合并、等待时间、用户沉默都不能作为验收。工具能过滤常见 CI 引用和来源标签，签收人的身份与授权由记录者核实。
+- 数据只写入当前工程师的项目目录。报告会读取已关联的本地任务文件，清理任务前先导出。跨仓沿用同一交付编号，在相同截止时间合并各仓导出的交付行。不自动联系用户。无需录入原始命令或对话，共享前检查引用是否可披露。
+
+验收事件的 `source` 需要明确写为 `recipient` 或 `owner`。旧文件仍可读取，来源不明的验收写入 `ignored_acceptance` 并注明原因，不计为合格。观察期内发生 `rollback` 计入返工并否决合格。只记录了部分人工活动时，给 `cost.decisions` 同级的 `decisions_complete` 填 false。
+
+每次尝试的 `capabilities` 数组逐项写 `id`、`version`、`evidence`。空数组代表已确认没有复用，缺少清单则暂停归因。每个案例两次基线的能力清单都要一致，候选组要在全部案例中新增或升级相同的能力版本，并保留无关能力。难度、类型或模型未知时不比较。执行者实际调用能力与接收方后来复用交付物分开记录。
+
 ## 手算一次
 
 | 交付 | 尝试 | 人工分钟 | 等待分钟 | 输入 / 输出 Token | 美元 | 送达耗时 | 七天后 |

@@ -7,6 +7,8 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **Prepare a delivery review with earlier failures and track recipient outcomes.** <!-- cli feature delivery-review -->
+  Record human work, waiting, versioned capability receipts and rollback separately. Ordinary task reviews retain prior failures after a rerun passes.
 - **Measure effort per qualified delivery across repositories.** <!-- cli feature delivery-cost -->
   `harness record --deliveries FILE --json` reads an explicit local cohort, counts failed attempts, keeps missing costs unknown and checks follow-up evidence before comparing matched runs.
 - Show a native placeholder before WebKit paints and keep a loading view until tasks arrive. <!-- desktop fix desktop-startup-first-paint -->

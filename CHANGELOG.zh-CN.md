@@ -5,6 +5,8 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- **从任务整理复核材料，保留重试前的失败，跟踪交付反馈。** <!-- cli feature delivery-review -->
+  分开记录人工、等待、实际使用的能力版本和回滚。已有任务复核页也会提示重试通过前的失败。
 - **按跨仓业务交付计算每笔合格交付的投入。** <!-- cli feature delivery-cost -->
   `harness record --deliveries FILE --json` 读取指定的本地样本，计入失败尝试，分列未知成本，核对回访证据后再比较相同输入的几组结果。
 - WebKit 绘制前先显示原生骨架屏，网页接手后保留加载提示直到任务返回。 <!-- desktop fix desktop-startup-first-paint -->

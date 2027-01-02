@@ -1,5 +1,6 @@
 //! Predict a verifiable outcome, never a person's consent. The journal is
 //! the only consumer at filing time. Nothing here can grant, defer or retry.
+pub(crate) mod probe;
 use super::{family, field, preflight::requester_without_answer_evidence, Review};
 use crate::{auth, distillation::local, paths::Project, util};
 use serde::{Deserialize, Serialize};
@@ -55,6 +56,14 @@ impl Features {
         (usize::from(self.hook) << 3) | (self.operation << 1) | usize::from(self.task)
     }
 
+    fn from_code(input: usize) -> Self {
+        Self {
+            hook: input >= 8,
+            task: input & 1 == 1,
+            operation: (input >> 1) & 3,
+        }
+    }
+
     fn vector(self) -> [f32; 7] {
         let mut x = [0.; 7];
         x[0] = 1.;
@@ -70,6 +79,7 @@ struct Example<'a> {
     opened: i64,
     first_decision: Option<i64>,
     features: Features,
+    probe: Option<probe::Probe>,
     withdrawn: bool,
 }
 
@@ -115,6 +125,9 @@ fn example(row: &Value, features: Features, now: i64) -> Option<Example<'_>> {
         opened,
         first_decision,
         features,
+        // The snapshot worker only needs the seven model inputs. Command
+        // inspection belongs to explicit replay and read-only checks.
+        probe: None,
         withdrawn,
     })
 }
@@ -138,6 +151,38 @@ impl Model {
             *w += delta * value;
         }
         self.counts[usize::from(row.withdrawn)] += 1;
+    }
+
+    // Within one second there is no ordering evidence. Average the gradients
+    // at the pre-batch weights, accumulating in fixed feature order so even
+    // rounding is independent of the request IDs. Keep the singleton path.
+    fn update_batch(&mut self, rows: &[Example]) {
+        if rows.is_empty() {
+            return;
+        }
+        if let [row] = rows {
+            return self.update(row);
+        }
+        let mut bins = [[0u32; 2]; 16];
+        for r in rows {
+            let label = usize::from(r.withdrawn);
+            bins[r.features.code()][label] += 1;
+            self.counts[label] += 1;
+        }
+        let mut gradient = [0.; 7];
+        for (code, [no, yes]) in bins.into_iter().enumerate() {
+            if no + yes == 0 {
+                continue;
+            }
+            let x = Features::from_code(code).vector();
+            let residual = f64::from(yes) - f64::from(no + yes) * f64::from(self.score(x));
+            for (g, value) in gradient.iter_mut().zip(x) {
+                *g += residual * f64::from(value);
+            }
+        }
+        for (w, g) in self.weights.iter_mut().zip(gradient) {
+            *w += (0.25 * g / rows.len() as f64) as f32;
+        }
     }
 
     fn supported(&self) -> bool {
@@ -166,9 +211,9 @@ fn fit(rows: &[Example], at: i64, age: i64) -> (Model, i64) {
     }
     let mut model = Model::default();
     let mut expires = at + 3600;
-    for r in &rows[start..end] {
-        model.update(r);
-        expires = expires.min(r.opened + age);
+    for batch in rows[start..end].chunk_by(|a, b| a.opened == b.opened) {
+        model.update_batch(batch);
+        expires = expires.min(batch[0].opened + age);
     }
     (model, expires)
 }
@@ -260,11 +305,35 @@ pub(crate) fn prediction(project: &Project, request: &Value) -> Option<Value> {
     )
 }
 
+#[derive(Default, Serialize)]
+struct Abstentions {
+    no_history: usize,
+    fewer_than_four: usize,
+    single_class: usize,
+    unknown: usize,
+}
+
+impl Abstentions {
+    // Disjoint reasons: a short single-class history first needs more data.
+    fn observe(&mut self, model: &Model) {
+        let n = model.counts[0].saturating_add(model.counts[1]);
+        match n {
+            0 => self.no_history += 1,
+            1..=3 => self.fewer_than_four += 1,
+            _ if model.counts.contains(&0) => self.single_class += 1,
+            _ => self.unknown += 1,
+        }
+    }
+}
+
 #[derive(Default)]
 struct Metrics {
     total: usize,
     positives: usize,
     scored: usize,
+    positives_unscored: usize,
+    abstentions: Abstentions,
+    positive_abstentions: Abstentions,
     picked: usize,
     hit: usize,
     error: f64,
@@ -275,7 +344,10 @@ impl Metrics {
     fn count(&mut self, row: &Example, prediction: Option<u16>, reference: Option<f64>) {
         self.total += 1;
         self.positives += usize::from(row.withdrawn);
-        let Some(score) = prediction else { return };
+        let Some(score) = prediction else {
+            self.positives_unscored += usize::from(row.withdrawn);
+            return;
+        };
         self.scored += 1;
         self.picked += usize::from(score > 5000);
         self.hit += usize::from(score > 5000 && row.withdrawn);
@@ -288,8 +360,24 @@ impl Metrics {
 
     fn replay(&mut self, row: &Example, model: &Model) {
         let [no, yes] = model.counts;
-        let prior = f64::from(yes + 1) / f64::from(no + yes + 2);
-        self.count(row, model.predict(row.features), Some(prior));
+        let prior = (f64::from(yes) + 1.) / (f64::from(no) + f64::from(yes) + 2.);
+        let score = model.predict(row.features);
+        if score.is_none() {
+            self.abstentions.observe(model);
+            if row.withdrawn {
+                self.positive_abstentions.observe(model);
+            }
+        }
+        self.count(row, score, Some(prior));
+    }
+
+    // The live log only records an absent score. A later replay cannot tell
+    // whether the original snapshot was absent, unsupported or expired.
+    fn replay_report(&self) -> Value {
+        let mut report = self.report();
+        report["abstention_reasons"] = json!(self.abstentions);
+        report["positive_abstention_reasons"] = json!(self.positive_abstentions);
+        report
     }
 
     fn report(&self) -> Value {
@@ -297,6 +385,8 @@ impl Metrics {
         json!({"total":self.total,"positives":self.positives,"scored":self.scored,
             "abstained":self.total-self.scored,"picked":self.picked,"hit":self.hit,
             "false_positive":self.picked-self.hit,"missed":self.positives-self.hit,
+            "positives_unscored":self.positives_unscored,
+            "positives_scored_not_picked":self.positives-self.positives_unscored-self.hit,
             "brier":mean(self.error),"prior_brier":self.baseline.and_then(mean)})
     }
 }
@@ -337,11 +427,7 @@ impl Opening {
     }
 
     fn features(self) -> Features {
-        Features {
-            hook: self.input >= 8,
-            task: self.input & 1 == 1,
-            operation: usize::from((self.input >> 1) & 3),
-        }
+        Features::from_code(usize::from(self.input))
     }
 }
 
@@ -409,7 +495,8 @@ pub(super) fn report(rows: &[Value], events: &[Value], now: util::Moment) -> Val
         else {
             continue;
         };
-        if let Some(row) = example(r, x, now) {
+        if let Some(mut row) = example(r, x, now) {
+            row.probe = probe::Probe::filing(r, x);
             if let Some((at, op)) = live {
                 // Filing and logging are separate writes. Only a log strictly
                 // before the first decision proves a prospective prediction.
@@ -442,20 +529,25 @@ pub(super) fn report(rows: &[Value], events: &[Value], now: util::Moment) -> Val
     let cutoff = times.get(times.len() * 4 / 5).copied();
     let mut rolling = Metrics::default();
     let mut frozen = Metrics::default();
+    let mut probes = probe::Trial::default();
+    let mut fixed_probes = probe::Trial::default();
     if let Some(cut) = cutoff {
         for data in projects.values_mut() {
             data.sort_unstable_by_key(|r| (r.opened, r.id));
             let (fixed, _) = fit(data, cut, WEEK);
             for r in data.iter() {
+                probes.observe(r, data, r.opened);
                 rolling.replay(r, &fit(data, r.opened, WEEK).0);
                 if r.opened >= cut {
+                    fixed_probes.observe(r, data, cut);
                     frozen.replay(r, &fixed);
                 }
             }
         }
     }
     json!({"version": VERSION, "question":"requester_without_answer_evidence", "window_seconds":WINDOW,
-        "cutoff":cutoff, "rolling":rolling.report(), "frozen":frozen.report(),
+        "cutoff":cutoff, "rolling":rolling.replay_report(), "frozen":frozen.replay_report(),
+        "command_check_estimate":{"rolling":probes.report(),"frozen":fixed_probes.report()},
         "legacy":{"version":1,"total":legacy_total,"scored":legacy_scored,
         "abstained":legacy_total-legacy_scored},
         "observed":{"total":total,"scored":scored,"abstained":total-scored,
@@ -478,6 +570,161 @@ mod tests {
             "scope":"pull-request-merge:a/b#test","command":"gh pr merge 1 --match-head-commit abc",
             "created":util::iso(at(i)), "decided":util::iso(at(i+delay)),
             "state":"withdrawn","via":"asker"})
+    }
+
+    fn proof(i: i64, delay: i64) -> Value {
+        let mut r = row(i, delay);
+        r["command"] = json!(format!(
+            "harness prove -t task -- gh pr merge 1 --merge --match-head-commit {}",
+            "a".repeat(40)
+        ));
+        r
+    }
+
+    #[test]
+    fn approval_command_clue_needs_the_nested_action_and_the_right_origin() {
+        let base = proof(0, 10);
+        let command = field(&base, "command");
+        let picked =
+            |r| report(&[r], &[], at(120))["command_check_estimate"]["rolling"]["picked"].clone();
+        assert_eq!(picked(base.clone()), 1);
+        for invalid in [
+            command.replace("harness", "notharness"),
+            command.replace("-- gh", "-- true && gh"),
+            command.replace("prove", "verify"),
+            command.replace(&"a".repeat(40), "abc"),
+            command.replace("merge 1", "merge 0"),
+            format!("echo '{command}'"),
+        ] {
+            let mut r = base.clone();
+            r["command"] = json!(invalid);
+            assert_eq!(picked(r), 0);
+        }
+        let mut r = base.clone();
+        r["origin"] = json!("declared");
+        assert_eq!(picked(r), 0);
+        let mut input = row(0, 1);
+        input["scope"] = json!("protected-push:main");
+        input["command"] = json!("cat <<< data\ngit push origin main");
+        assert_eq!(picked(input.clone()), 0);
+        input["command"] = json!("cat <<EOF\ndata\nEOF\ngit push origin main");
+        assert_eq!(picked(input), 1);
+    }
+
+    #[test]
+    fn approval_command_clue_retires_on_mature_local_counterexamples_only() {
+        let mut other = proof(32, 2);
+        other["project"] = json!("other");
+        let rows = [
+            proof(0, 30),
+            proof(30, 2),
+            proof(31, 2),
+            other,
+            proof(WEEK, 2),
+        ];
+        let estimate = &report(&rows, &[], at(WEEK + 60))["command_check_estimate"]["rolling"];
+        assert_eq!(estimate["picked"], 4);
+        assert_eq!(estimate["hit"], 3);
+        assert_eq!(estimate["false_positive"], 1);
+        assert_eq!(estimate["suppressed_positives"], 1);
+        let mut tail: Vec<_> = (0..8).map(|i| row(i * 60, 60)).collect();
+        tail.extend([proof(480, 30), proof(540, 1)]);
+        let estimates = &report(&tail, &[], at(600))["command_check_estimate"];
+        assert_eq!(estimates["rolling"]["total"], 10);
+        assert_eq!(estimates["rolling"]["picked"], 1);
+        assert_eq!(estimates["rolling"]["missed"], 1);
+        assert_eq!(estimates["frozen"]["total"], 2);
+        assert_eq!(estimates["frozen"]["picked"], 2);
+        assert_eq!(estimates["frozen"]["hit"], 1);
+    }
+
+    #[test]
+    fn approval_shadow_same_second_ids_cannot_flip_the_decision() {
+        let mut rows = [row(0, 10), row(0, 10), row(0, 30), row(0, 30)];
+        for (i, r) in rows.iter_mut().enumerate() {
+            r["id"] = json!(format!("R-20270101-{i:06}"));
+        }
+        let run = |rows: &[Value]| {
+            let mut data: Vec<_> = rows
+                .iter()
+                .filter_map(|r| example(r, Features::read(r)?, at(60).timestamp()))
+                .collect();
+            data.sort_unstable_by_key(|r| (r.opened, r.id));
+            let x = data[0].features;
+            let mut sequential = Model::default();
+            for r in &data {
+                sequential.update(r);
+            }
+            assert_eq!(fit(&data, at(30).timestamp(), WEEK).0.counts, [0, 0]);
+            let model = fit(&data, at(31).timestamp(), WEEK).0;
+            assert_eq!(model.counts, [2, 2]);
+            (sequential.predict(x).unwrap(), model.predict(x).unwrap())
+        };
+        let (positive_first, score) = run(&rows);
+        for (i, r) in rows.iter_mut().enumerate() {
+            r["id"] = json!(format!("R-20270101-{:06}", 3 - i));
+        }
+        let (negative_first, swapped) = run(&rows);
+        assert!(positive_first < 5000 && negative_first > 5000);
+        assert_eq!((score, swapped), (5000, 5000));
+        assert_eq!(action(score), "ordinary");
+        for i in 0..16 {
+            assert_eq!(Features::from_code(i).code(), i);
+        }
+    }
+
+    #[test]
+    fn approval_shadow_distinguishes_abstentions_from_scores_below_or_at_threshold() {
+        let r = row(0, 10);
+        let positive = example(&r, Features::read(&r).unwrap(), at(60).timestamp()).unwrap();
+        let mut metrics = Metrics::default();
+        for counts in [[0, 0], [1, 0], [0, 4]] {
+            metrics.replay(
+                &positive,
+                &Model {
+                    counts,
+                    ..Model::default()
+                },
+            );
+        }
+        let mut unsupported = Model {
+            counts: [2, 2],
+            ..Model::default()
+        };
+        unsupported.weights[0] = f32::NAN;
+        metrics.replay(&positive, &unsupported);
+        for score in [4999, 5000, 5001] {
+            metrics.count(&positive, Some(score), None);
+        }
+        let replay = metrics.replay_report();
+        assert_eq!(replay["positives"], 7);
+        assert_eq!(replay["hit"], 1);
+        assert_eq!(replay["missed"], 6);
+        assert_eq!(replay["positives_unscored"], 4);
+        assert_eq!(replay["positives_scored_not_picked"], 2);
+        assert_eq!(
+            replay["abstention_reasons"],
+            json!({
+                "no_history":1, "fewer_than_four":1, "single_class":1, "unknown":1
+            })
+        );
+        assert_eq!(
+            replay["positive_abstention_reasons"],
+            replay["abstention_reasons"]
+        );
+
+        let mut opening = opening(&r, 0);
+        opening["approval_shadow"]["score_bp"] = Value::Null;
+        opening["approval_shadow"]["action"] = json!("unknown");
+        let result = report(&[r], &[opening], at(60));
+        let live = &result["observed"]["settled"];
+        assert_eq!(live["positives_unscored"], 1);
+        assert_eq!(live["positives_scored_not_picked"], 0);
+        assert!(live.get("abstention_reasons").is_none());
+        assert!(live.get("positive_abstention_reasons").is_none());
+        for mode in ["rolling", "frozen"] {
+            assert_eq!(result[mode]["positive_abstention_reasons"]["no_history"], 1);
+        }
     }
 
     #[test]

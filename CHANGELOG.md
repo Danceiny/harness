@@ -40,6 +40,11 @@ All notable changes to this project are recorded here. The format follows
   waited for it, with its slot and its time limit running, and a run that was stopped had a few seconds for it: a busy Mac
   whose security software looks at every file removes as few as eight in a second. What another user's run left stays, and
   so does what does not say whose it is.
+- **Give agents a specific check before they ask.** <!-- cli fix approval-context-check -->
+  A protected push around an input block or a pinned merge inside a proof can prompt a check.
+  A contrary example in the same project suspends that clue. Replay separates these estimates,
+  repeat checks and missed quick withdrawals. Filings in the same second now train together
+  so request IDs cannot change a prediction.
 - **Keep one approval request for a pinned merge.** <!-- cli fix approval-pinned-order -->
   The method, repository and full head can appear in any order after the PR number.
   The command must match exactly at execution. Manual decision counts exclude unconfirmed

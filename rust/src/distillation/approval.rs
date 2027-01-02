@@ -548,6 +548,7 @@ pub(crate) fn advice(
     task_id: &str,
     command: &str,
     fingerprint: &str,
+    check: Option<&auth::Decision>,
 ) -> Option<String> {
     if !super::permits_local_recall(project) {
         return None;
@@ -579,37 +580,47 @@ pub(crate) fn advice(
     if high && h.related.yes > 0 {
         return Some("High-bar review: challenge the earlier example against the current target and rollback plan. A fresh decision is still required.".into());
     }
-    // A family is useful for finding a refusal, but it can contain unrelated
-    // commands. Fingerprints also collapse whitespace inside quoted arguments.
-    // The ledger's 2000-character truncation can trim spaces before the ellipsis.
-    if h.exact.yes == 0
-        || fingerprint.is_empty()
-        || command.trim().is_empty()
-        || command.ends_with('…')
-        || command.chars().count() >= 2000
-    {
-        return None;
-    }
-    let checkout = crate::paths::checkout(&project.root);
-    let mut exact = answers.iter().rev().filter(|c| {
-        c.yes
-            && c.answered < now
-            && c.row["project"] == key
-            && !checkout.is_empty()
-            && c.row["checkout"] == checkout
-            && c.row["scenario"] == scenario
-            && c.row["scope"] == scope
-            && c.row["command"] == command
-            && c.row["fingerprint"] == fingerprint
-    });
-    let last = exact.next()?;
-    if last.row["state"] == "expired" {
-        return Some("The earlier approval for this exact command expired. Check the actual result before asking again. Do not retry with that receipt.".into());
-    }
-    // Keep the two-answer threshold for repeated questions. This advice
-    // never enters the permission check.
-    let check = Rule::CheckCoverage.decide(false, exact.next().is_some(), false);
-    (check == "check").then(|| "Repeated question. Check the existing receipt and actual result before prompting again. Prior answers give no permission.".into())
+    // Only an agent's read-only check can fall back to a structural clue.
+    // Share this one ledger read and keep actual answer evidence first.
+    let exact_advice = || {
+        // A family is useful for finding a refusal, but it can contain unrelated
+        // commands. Fingerprints also collapse whitespace inside quoted arguments.
+        // The ledger's 2000-character truncation can trim spaces before the ellipsis.
+        if h.exact.yes == 0
+            || fingerprint.is_empty()
+            || command.trim().is_empty()
+            || command.ends_with('…')
+            || command.chars().count() >= 2000
+        {
+            return None;
+        }
+        let checkout = crate::paths::checkout(&project.root);
+        let mut exact = answers.iter().rev().filter(|c| {
+            c.yes
+                && c.answered < now
+                && c.row["project"] == key
+                && !checkout.is_empty()
+                && c.row["checkout"] == checkout
+                && c.row["scenario"] == scenario
+                && c.row["scope"] == scope
+                && c.row["command"] == command
+                && c.row["fingerprint"] == fingerprint
+        });
+        let last = exact.next()?;
+        if last.row["state"] == "expired" {
+            return Some("The earlier approval for this exact command expired. Check the actual result before asking again. Do not retry with that receipt.".into());
+        }
+        // Keep the two-answer threshold for repeated questions. This advice
+        // never enters the permission check.
+        let check = Rule::CheckCoverage.decide(false, exact.next().is_some(), false);
+        (check == "check").then(|| "Repeated question. Check the existing receipt and actual result before prompting again. Prior answers give no permission.".into())
+    };
+    exact_advice().or_else(|| {
+        if high {
+            return None;
+        }
+        shadow::probe::advice(&rows, now.timestamp(), check?, command).map(str::to_owned)
+    })
 }
 
 fn may_wait(request: &Value) -> bool {

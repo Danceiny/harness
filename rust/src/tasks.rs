@@ -8712,16 +8712,20 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
         } else {
             ("fail", "push_missing".into(), how_to_push(&repo.path))
         };
-        let denied = status == "fail"
-            && auth::requests(Some(&repo_project), &["denied"])?
-                .iter()
-                .any(|r| r["task"] == task.id && r["scenario"] == "publish");
-        let (why, detail) = if denied {
-            (
-                "publication_denied".to_string(),
-                "Publication was declined. Reconcile the delivery requirement with the owner."
-                    .to_string(),
-            )
+        let mut stopped = None;
+        if status == "fail" {
+            for r in auth::requests(Some(&repo_project), &["denied"])? {
+                if r["task"] == task.id && r["scenario"] == "publish" {
+                    stopped = Some("Publication stopped without a confirmed refusal. Check the request and its target before proceeding.");
+                    if auth::explicit_denial(&r) {
+                        stopped = Some("Publication was declined. Reconcile the delivery requirement with the owner.");
+                        break;
+                    }
+                }
+            }
+        }
+        let (why, detail) = if let Some(message) = stopped {
+            ("publication_denied".to_string(), message.to_string())
         } else {
             (why, detail)
         };
@@ -11075,6 +11079,15 @@ mod tests {
 
     #[test]
     fn task_scope_denied_publication_does_not_suggest_a_push() {
+        check_stopped_publication(true);
+    }
+
+    #[test]
+    fn task_scope_denied_publication_by_default_is_not_a_refusal() {
+        check_stopped_publication(false);
+    }
+
+    fn check_stopped_publication(explicit: bool) {
         let (_home, root) = sandbox("task-publication-declined-");
         push_to(&root);
         let task = new_task(&root, "Prepare locally", NewTask::default());
@@ -11096,20 +11109,21 @@ mod tests {
             "",
         )
         .unwrap();
-        auth::decide(
-            request["id"].as_str().unwrap(),
-            false,
-            "tty",
-            false,
-            "",
-            false,
-            "",
-        )
-        .unwrap();
+        let id = request["id"].as_str().unwrap();
+        if explicit {
+            auth::decide(id, false, "tty", false, "", false, "").unwrap();
+        } else {
+            auth::decline_at_keyboard(id, "").unwrap();
+        }
         let check = evaluate(&root, &task, false).unwrap();
         let pushed = verdicts(&check, "pushed");
         assert_eq!(pushed.status, "fail");
         assert_eq!(pushed.rest["reason"], "publication_denied");
+        assert_eq!(pushed.detail.contains("was declined"), explicit);
+        assert_eq!(
+            pushed.detail.contains("without a confirmed refusal"),
+            !explicit
+        );
         assert!(!pushed.detail.contains("git push"));
         assert!(!util::git_is_pushed(&root));
     }

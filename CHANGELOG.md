@@ -53,6 +53,21 @@ All notable changes to this project are recorded here. The format follows
   waited for it, with its slot and its time limit running, and a run that was stopped had a few seconds for it: a busy Mac
   whose security software looks at every file removes as few as eight in a second. What another user's run left stays, and
   so does what does not say whose it is.
+- **Keep one approval request for a pinned merge.** <!-- cli fix approval-pinned-order -->
+  The method, repository and full head can appear in any order after the PR number.
+  The command must match exactly at execution. Manual decision counts exclude unconfirmed
+  terminal stops. Withdrawal forecasts separate returned approvals from unanswered requests.
+- **Separate policy stops, timeouts and expired approvals in replay.** <!-- cli fix approval-wait-recovery -->
+  The end of a task's wait budget leaves the request open. Concurrent retries share one form
+  suggestion for five seconds when the initial wait ends.
+- **Keep terminal defaults out of approval training.** <!-- cli fix approval-keyboard-default -->
+  Empty input, EOF and a mistyped target still prevent execution. Only explicit new refusals
+  teach a negative preference. Legacy terminal records alone cannot validate refusal detection.
+- **Check the PR result before repeating a spent merge request.** <!-- cli fix approval-spent-merge-check -->
+  An exact retry on the same task and checkout first checks the outcome. A merge retried outside
+  its original proof command can also prompt a check. A fresh execution still needs
+  authorization. Approval replay separates withdrawals after an answer and excludes late predictions
+  from graded observations. A separate offline comparison tests a cold-start hypothesis for pinned merges.
 - **Work that another session hands out no longer counts as something you said.** <!-- cli fix given-is-not-said -->
   Where one session starts another in Claude's desktop app, and where Orca dispatches work, the instructions stand where a person types. `harness session distill` sent them to the model as your words, so a proposal could quote them as what you want, and `harness govern` counted them among your requests. Both now go by who began the turn and by how such instructions open. The sessions stay in `harness session list` under the same titles; one in which nobody but a program spoke is not read. Where a tool does not say who wrote a message, it still counts as yours ([what is sent](docs/sessions.md#what-they-are-worth-remembering)). Proposals from before keep their mark: read the quote before you keep one. In `harness govern`, sessions with such work come up for review once more: what you decided stays decided, and what was open waits for that review.
 - **What you type while Qoder is at work counts as yours.** <!-- cli fix typed-while-qoder-works -->

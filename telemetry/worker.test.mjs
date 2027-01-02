@@ -373,3 +373,53 @@ test('organization summary distinguishes missing, expired and observed UTC days'
     }
     assert.equal((await call('/admin/summary', env.ADMIN_TOKEN)).status, 503);
 });
+
+test('organization coverage counts only distinct accepted batches, not rows, people or estimates', async t => {
+    const { env, call } = organization(t);
+    const send = body => call(path, env.INGEST_KEY, body);
+    const query = env.DB.prepare("SELECT * FROM totals WHERE feature='_coverage' ORDER BY period");
+    const batch = {
+        ...sample,
+        rows: [
+            { ...row, count: 500 }, { ...row, metric: 'success', count: 500 },
+            { ...row, feature: 'ui_orca_notes' }, { ...row, feature: 'ui_desktop_select' },
+            { ...row, feature: 'mission', metric: 'outcome_sale' },
+            { ...row, feature: 'mission', metric: 'outcome_human_1_15m' },
+            { ...row, feature: 'mission', metric: 'task_closed' },
+            { ...row, metric: 'request_error' },
+        ],
+    };
+    assert.equal((await send({ ...sample, rows: [{ ...row, feature: '_coverage' }] })).status, 400);
+    assert.equal((await send({ ...sample, rows: [{ ...row, metric: 'protocol_2' }] })).status, 400);
+    for (let i = 0; i < 2; i++) assert.equal((await send(batch)).status, 200);
+    const first = query.first();
+    assert.equal(first.reports, 1);
+    assert.deepEqual(JSON.parse(first.metrics), {
+        protocol_1: 1, sampled: 1, basic: 1, operations: 1, mission: 1, business: 1, effort: 1, surfaces: 1,
+    });
+    const day = Math.floor(Date.now() / 86400000) - 1;
+    const delayed = { ...sample, batch: 'f'.repeat(32), schema: 2, rate: 10000, day,
+        rows: [{ ...row, feature: 'op_task_new' }, { ...row, feature: 'quality', metric: 'queue_drop' }] };
+    assert.equal((await send(delayed)).status, 200);
+    const all = query.all().results;
+    assert.equal(all.length, 2);
+    assert.equal(all[0].period, new Date(day * 86400000).toISOString().slice(0, 10));
+    assert.deepEqual(JSON.parse(all[0].metrics), { protocol_2: 1, operations: 1 });
+    assert.doesNotMatch(await (await call('/admin/report', env.ADMIN_TOKEN)).text(), /_coverage|protocol_1/);
+    assert.doesNotMatch(await (await call('/admin/summary', env.ADMIN_TOKEN)).text(), /_coverage|protocol_1/);
+});
+
+test('organization coverage consumes the same quota and claim, with no extra ordinary collector rows', async t => {
+    const { DB, call } = setup(t);
+    assert.equal((await call(path, sample)).status, 200);
+    assert.equal(DB.prepare('SELECT COUNT(*) AS n FROM totals').first().n, 1);
+    assert.equal(DB.prepare('SELECT writes FROM budget').first().writes, 6);
+    const org = organization(t);
+    const send = body => org.call(path, org.env.INGEST_KEY, body);
+    assert.equal((await send(sample)).status, 200);
+    assert.equal(org.env.DB.prepare('SELECT writes FROM budget').first().writes, 7);
+    org.env.DB.prepare('UPDATE budget SET writes=79994').run();
+    assert.equal((await send({ ...sample, batch: 'a'.repeat(32) })).status, 429);
+    assert.equal(org.env.DB.prepare("SELECT reports FROM totals WHERE feature='_coverage'").first().reports, 1);
+    assert.equal(org.env.DB.prepare('SELECT COUNT(*) AS n FROM receipts').first().n, 1);
+});

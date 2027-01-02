@@ -34,7 +34,28 @@ function priorMonth(day, n = 1) {
 
 // Keep fine-grained actions and outcome summaries out of breakdowns
 // and public releases, even where the public sample threshold is met.
-const privateFeature = (f) => f.startsWith('op_') || f.startsWith('ui_') || f === 'mission' || f === 'quality';
+// The reserved server group is not in the client registry. Each metric is
+// a marginal presence bit per received batch, never a category combination.
+export const coverageKey = '_coverage';
+const business = new Set([
+    'outcome_idea', 'outcome_delivered', 'outcome_trial', 'outcome_sale', 'outcome_feedback_applied',
+]);
+function signal({ feature, metric }) {
+    if (feature.startsWith('ui_')) return 'surfaces';
+    if (business.has(metric)) return 'business';
+    if (metric.startsWith('outcome_human_')) return 'effort';
+    if (feature === 'mission' || metric.startsWith('outcome_')) return 'mission';
+    if (feature.startsWith('op_') || feature === 'quality' ||
+        metric === 'request_ok' || metric === 'request_error') return 'operations';
+    return 'basic';
+}
+function batchCoverage(data) {
+    const metrics = { ['protocol_' + data.schema]: 1 };
+    if (data.rate < 10000) metrics.sampled = 1;
+    for (const row of data.rows) metrics[signal(row)] = 1;
+    return { feature: coverageKey, dimension: 'all', value: 'all', metrics };
+}
+const privateFeature = (f) => f === coverageKey || f.startsWith('op_') || f.startsWith('ui_') || f === 'mission' || f === 'quality';
 const fields = ['schema', 'batch', 'rate', 'detail_rate', 'rows'];
 export function groups(data) {
     if (
@@ -54,7 +75,7 @@ export function groups(data) {
         if (!exact(row, ['feature', 'metric', 'dimension', 'value', 'count'])) return null;
         const { feature, metric, dimension, value, count } = row;
         if (
-            !registry.features.includes(feature) ||
+            feature === coverageKey || !registry.features.includes(feature) ||
             !registry.metrics.includes(metric) ||
             !categories.get(dimension)?.includes(value) ||
             !integer(count, 1, 1000000)
@@ -91,7 +112,7 @@ reports=reports+1, metrics=(SELECT json_group_object(k,n) FROM (
   ) GROUP BY key
 ))`;
 
-export async function ingest(db, data, day, now, aggregateOnly = false, firstDay = 0) {
+export async function ingest(db, data, day, now, aggregateOnly = false, firstDay = 0, organization = false) {
     const rows = groups(data);
     if (!rows || (aggregateOnly && rows.some((r) => r.dimension !== 'all'))) return error(400);
     // Attribute v2 counters to the observation day. Charge quota and
@@ -104,6 +125,9 @@ export async function ingest(db, data, day, now, aggregateOnly = false, firstDay
         const key = delay > 1 ? 'delay_2_7d' : 'delay_' + delay + 'd';
         for (const row of rows) row.metrics[key] = 1;
     }
+    // The same atomic claim gates both normal rows and coverage. Include
+    // the extra group in the budget (and any late month repair) below.
+    if (organization) rows.push(batchCoverage(data));
     const digest = await sha(data.batch);
     const claim = crypto.randomUUID();
     // Reserve for receipt, receipt index, expiration and budget update.
@@ -386,7 +410,7 @@ async function route(req, env, day, now) {
         }
         if (env.COLLECT !== 'on') return error(503);
         const first = organization ? start : trial ? Number(env.TRIAL_START) * 1000 : 0;
-        return ingest(db, await read(req), day, now, env.AGGREGATE_ONLY === 'on', Math.floor(first / 86400000));
+        return ingest(db, await read(req), day, now, env.AGGREGATE_ONLY === 'on', Math.floor(first / 86400000), organization);
     }
     const oldest = priorMonth(day, 24);
     if (req.method === 'GET' && path === '/' && !organization && !trial && env.PUBLIC_MONTHS === 'on') {
@@ -428,7 +452,7 @@ async function route(req, env, day, now) {
         const { results } = await db
             .prepare(
                 `SELECT period,feature,dimension,category,reports,metrics FROM totals
-      WHERE (length(period)=10 AND period>=?) OR (length(period)=7 AND period>=?)
+      WHERE feature!='${coverageKey}' AND ((length(period)=10 AND period>=?) OR (length(period)=7 AND period>=?))
       ORDER BY period DESC,feature LIMIT 500`,
             )
             .bind(before(day, 89), oldest)

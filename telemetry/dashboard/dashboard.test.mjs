@@ -241,3 +241,37 @@ test('UI events stay in operations and outcome bands use observed denominators',
     assert.match(ops, /界面 · desktop_section/);
     assert.doesNotMatch(ops, /plugin_open/);
 });
+
+test('private coverage uses received batches under sampling, excluding operations, old and invalid rows', () => {
+    const rows = [
+        { ...row('_coverage', { protocol_2: 9, basic: 8, business: 1, operations: 8, sampled: 6 }), reports: 9 },
+        { ...row('_coverage', { protocol_1: 6, basic: 7 }, '2026-12-31'), reports: 6 }, // invalid
+        { ...row('_coverage', { protocol_1: 6, basic: 6 }, '2026-12-30'), reports: 6 },
+        { ...row('_coverage', { protocol_1: 100 }, '2026-01-01'), reports: 100 },
+        row('task', { attempts: 12, estimate_attempts: 24 }),
+    ];
+    for (const query of ['', 'mode=weighted']) {
+        const html = render(rows, today, windowWith(query));
+        assert.match(html, /去重批次<\/span><strong>15<\/strong>/);
+        assert.match(html, /协议 v1 占比<\/span><strong>40.0%/);
+        assert.match(html, /协议 v2 占比<\/span><strong>60.0%/);
+        assert.match(html, /启用采样的批次<\/span><strong>40.0%/);
+        assert.match(html, /命令动作与请求结果<\/td><td>8<\/td><td>53.3%<\/td><td>46.7%/);
+        // Neither a small numerator nor its complementary total may be recovered.
+        for (const label of ['业务里程碑', '基础功能与性能'])
+            assert.ok(html.includes('<td>' + label + '</td><td>—</td><td>—</td><td>—</td>'));
+        assert.match(html, /功能报告数<\/span><strong>1<\/strong>/);
+        assert.doesNotMatch(html, /_coverage/);
+    }
+    assert.doesNotMatch(render(rows, today, windowWith('view=ops')), /上报覆盖与协议版本/);
+});
+test('reporting before rollout is unknown; small protocol splits suppress both sides', () => {
+    for (const rows of [[], [row('version', { attempts: 50 })], [row('_coverage', { protocol_1: 1 })]]) {
+        const html = render(rows, today);
+        assert.match(html, /去重批次不足 5/);
+        assert.doesNotMatch(html, /协议 v1 占比/);
+    }
+    const html = render([{ ...row('_coverage', { protocol_1: 1, protocol_2: 9, sampled: 9 }), reports: 10 }], today);
+    for (const label of ['协议 v1 占比', '协议 v2 占比', '启用采样的批次'])
+        assert.ok(html.includes(label + '</span><strong>—</strong>'));
+});

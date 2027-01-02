@@ -62,7 +62,12 @@ pub struct Segment {
 impl Segment {
     /// The text of a stretch the reader went no further into, when this segment is one.
     pub fn unread(&self) -> Option<&str> {
-        (self.program.is_empty() && !self.words.is_empty()).then(|| self.words[0].as_str())
+        (self.program.is_empty()
+            && self
+                .through
+                .iter()
+                .any(|what| what.ends_with("commands deep")))
+        .then(|| self.words.first().map(String::as_str).unwrap_or(""))
     }
 
     fn new(
@@ -2400,6 +2405,15 @@ mod tests {
         assert!(read(dir.path(), "bash -c 'bash -c \"npm publish\"')")
             .iter()
             .any(|segment| segment.name() == "npm"));
+        // A word that is only quotes is a command with an empty name, not an unread stretch.
+        for line in ["\"\"", "\"", "''", "echo \"\""] {
+            assert!(
+                read(dir.path(), line)
+                    .iter()
+                    .all(|segment| segment.unread().is_none()),
+                "{line}"
+            );
+        }
         // Digits before `&>` are a word, not a file descriptor.
         let glued = read(dir.path(), "gh pr merge 12 99&>/dev/null");
         assert_eq!(glued[0].args(), ["pr", "merge", "12", "99"], "{glued:?}");

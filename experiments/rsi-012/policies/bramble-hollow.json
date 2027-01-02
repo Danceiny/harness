@@ -1,5 +1,0 @@
-{
-  "schema": "harness.approval-gap.policy/v1",
-  "org": "bramble-hollow",
-  "requires_approval": false
-}

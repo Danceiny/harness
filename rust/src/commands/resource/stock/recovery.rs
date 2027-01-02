@@ -222,26 +222,80 @@ pub fn worker() -> Option<i32> {
 // A Go compiler can be between two reads of a shared cache with its cwd
 // elsewhere. There is no Go-wide advisory lock. Defer even in that gap.
 pub(super) fn go_idle() -> bool {
-    let Ok(out) = Command::new("ps").args(["-axo", "comm="]).output() else {
+    let Ok(out) = Command::new("ps")
+        .args(["-ww", "-axo", "pid=,ppid=,comm="])
+        .output()
+    else {
         return false;
     };
     out.status.success()
         && out.stderr.is_empty()
-        && !out.stdout.is_empty()
-        && std::str::from_utf8(&out.stdout).is_ok_and(|names| {
-            !names.lines().any(|s| {
-                matches!(
-                    Path::new(s.trim()).file_name().and_then(|n| n.to_str()),
-                    Some("go" | "compile" | "link" | "cgo" | "asm")
-                )
-            })
-        })
+        && std::str::from_utf8(&out.stdout).is_ok_and(no_go_build)
+}
+
+// A go run supervisor can wait for days for its compiled service to exit.
+// Require the direct child to be the built executable, not just any child.
+// No argv or environment is collected. lsof must still clear the cache.
+fn no_go_build(table: &str) -> bool {
+    let mut go = HashSet::new();
+    let mut children = Vec::new();
+    for line in table.lines() {
+        let Some((pid, rest)) = line.trim().split_once(char::is_whitespace) else {
+            return false;
+        };
+        let Some((parent, command)) = rest.trim().split_once(char::is_whitespace) else {
+            return false;
+        };
+        let (Ok(pid), Ok(parent)) = (pid.parse::<u32>(), parent.parse::<u32>()) else {
+            return false;
+        };
+        let command = command.trim();
+        match Path::new(command).file_name().and_then(|s| s.to_str()) {
+            Some("go") => {
+                go.insert(pid);
+            }
+            Some("compile" | "link" | "cgo" | "asm") => return false,
+            _ => {}
+        }
+        children.push((parent, pid, command));
+    }
+    if children.is_empty() {
+        return false;
+    }
+    if go.is_empty() {
+        return true;
+    }
+    let exe = regex::Regex::new(r"/go-build[0-9]+/b[0-9]+/exe/[^/]+$").unwrap();
+    for (parent, _pid, cmd) in children {
+        if !go.contains(&parent) {
+            continue;
+        }
+        #[cfg(target_os = "linux")]
+        let path = fs::read_link(format!("/proc/{_pid}/exe")).ok();
+        #[cfg(target_os = "linux")]
+        let cmd = path.as_deref().and_then(Path::to_str).unwrap_or(cmd);
+        if exe.is_match(cmd) {
+            go.remove(&parent);
+        }
+    }
+    go.is_empty()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::os::unix::fs::PermissionsExt;
+
+    #[test]
+    fn wait_for_a_running_service_does_not_block_other_workspaces() {
+        let running = "40000001 1 go\n40000002 40000001 /tmp/go-build123/b001/exe/server";
+        assert!(no_go_build(running));
+        assert!(!no_go_build(&format!("{running}\n40000003 1 go")));
+        assert!(!no_go_build(&format!("{running}\n40000003 1 /bin/compile")));
+        assert!(!no_go_build("12 1 go\n13 12 /tmp/server"));
+        assert!(!no_go_build(""));
+        assert!(!no_go_build("unreadable"));
+    }
 
     #[test]
     fn hysteresis_retries_and_device_changes() {
@@ -310,7 +364,7 @@ mod tests {
         };
         home.set_more("PATH", &format!("{}:/usr/bin:/bin", h.display()));
         stub("lsof", "echo p$PPID; echo fcwd; echo n/");
-        stub("ps", "echo /usr/bin/go");
+        stub("ps", "echo 10 1 /usr/bin/go");
         let receipt = runtime.join(STATE);
         // Supply the boundary directly, without a production sensor override.
         p.high = p.capacity;
@@ -327,7 +381,7 @@ mod tests {
             util::read_json(&receipt).unwrap().unwrap()["incomplete"],
             true
         );
-        stub("ps", "echo harness");
+        stub("ps", "echo 10 1 harness");
         fs::remove_file(&receipt).unwrap();
         stub("lsof", "exit 1");
         p.run(&runtime).unwrap();

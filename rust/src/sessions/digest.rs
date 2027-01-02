@@ -89,8 +89,9 @@ fn turns_of(session: &Session) -> Result<Vec<Turn>> {
     let mut turns: Vec<Turn> = Vec::new();
     // How the turn stood when other work came in, each time. What the agent says to that goes behind it.
     let mut stood = String::new();
+    let mut listener = sources::Listener::default();
     sources::each_line(&path, File::open(&path)?, usize::MAX, |line, _| {
-        for said in sources::said(tool.shape, &line) {
+        for said in listener.said(tool.shape, &line) {
             match (said, turns.last_mut()) {
                 // A session taken up again may repeat the request it stopped at.
                 (Said::Person(words), Some(last))

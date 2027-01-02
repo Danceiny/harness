@@ -5,6 +5,9 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- **你在 Orca 里打的字算你说的，Orca 加在上面的注释不算。** <!-- cli fix typed-under-orca-notes -->
+  以前消息开头只要有这种注释，整条都不收：你在下面打的字既进不了摘录，整理历史要求时也看不到。现在只去掉注释，连同它带的清单和引用。几个人共用一个 Agent 时，别人打的字不收；Orca 不会每条都说明是谁写的，没有说明的那些以前会算成你说的，现在也不收。分不清是谁写的，或你的话从哪里开始时，注释下面的也不收（[发出去什么](docs/sessions.zh-CN.md#提炼出值得记住的)）。有这种话的会话会再待审一次，以前没找到你说过什么的会话也一样。什么算批准，没有变。
+  在 Claude 桌面应用里由一个会话开另一个会话、Orca 派活或自己开始干活，或 Orca 里的 Agent 互相写信时，这些文字就写在人打字的位置。`harness session distill` 把它们当成你的话发给模型，提议就可能引用它们来说明你想要什么；`harness govern` 也把它们算进你提的要求。现在两者都看这一轮由谁发起，以及这类文字固定的开头。这些会话仍在 `harness session list` 里，标题不变；只有程序说过话的会话不再送给模型读。工具没有标明是谁写的，仍算你的（[发出去什么](docs/sessions.zh-CN.md#提炼出值得记住的)）。以前留下的提议标注不变：保留之前先看引文是谁说的。在 `harness govern` 里，含有这类任务说明的会话会再待审一次：你决定过的不会再问，还没决定的等这次审完再列出来。
 - **验证门禁占用整机重型槽位，macOS 把交换区耗尽判为 critical。** <!-- cli fix gate-host-slot -->
   `harness verify` 和 `harness queue run` 先在共享的工程师主目录里等待重型槽位，再占位置槽位。嵌套调用不再占第二次。macOS 上交换区剩余不足 1 GiB，或已用达到 95%，即使空闲内存比例看起来还健康，也判为 critical。交换占用高但仍有余量，本身仍不算压力。host-104 夹具在状态目录或所监视的根目录消失后退出，被杀掉的测试不会留下 watcher（→ [主机资源](docs/host-resources.zh-CN.md)）。
 - 默认按结果拆分混合消息，单次操作无需单独建任务。 <!-- cli feature intent-routing -->

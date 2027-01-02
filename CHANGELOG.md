@@ -9,6 +9,12 @@ All notable changes to this project are recorded here. The format follows
 ## [Unreleased]
 - **One execution claim shared by manual drive, background lanes and scheduled dispatch.** <!-- cli fix unified-execution-claim -->
   `harness drive`, `harness lane start` and `harness schedule --once`/`--watch` take one claim per task and checkout before a writer starts, so two entries cannot write the same task at once and two simultaneous applicants leave exactly one holder. A holder is handed over only after the liveness rules confirm it ended: a live pid is never preempted, a runner group outliving its driver still holds the claim, an unreadable or unrecorded holder is reported as unknown and refused, and an expired lease is named without counting as proof of exit. Every holder records a generation, only the active generation may record an outcome, and a late result of an older generation is refused (see [global scheduling](docs/global-scheduler.md#one-execution-claim)).
+
+## [0.2.27] - 2027-01-02
+- Choose telemetry categories once per destination. Future metrics in a selected category inherit the same choice. <!-- cli feature category-consent -->
+- Preserve prior sharing and pending receipts through one optional migration review. <!-- cli feature category-migration -->
+- Restrict uploads by device, workspace and private organization category lists. <!-- cli feature category-ceilings -->
+- Inspect observed categories and protocol mix across deduplicated organization batches. <!-- cli feature category-coverage -->
 - **Surface missed failures on resume and include task checks in branch reviews.** <!-- cli feature delivery-defaults -->
   Closure and period reports summarize checks and retries automatically. Authorized collectors receive aggregate counts for the private dashboard.
 - **Prepare a delivery review with earlier failures and track recipient outcomes.** <!-- cli feature delivery-review -->

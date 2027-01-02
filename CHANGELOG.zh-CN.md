@@ -7,6 +7,12 @@
 ## [Unreleased]
 - **手动 drive、后台 lane 与调度派发共用同一份执行权。** <!-- cli fix unified-execution-claim -->
   `harness drive`、`harness lane start` 与 `harness schedule --once`/`--watch` 在写入开始前对每个任务和检出申请同一份执行权，两个入口不会同时写同一任务，两个并发申请只会留下一个持有者。交接只在存活判定确认旧持有者结束后发生：活着的 pid 永不被抢占，驱动消失后仍在运行的执行器进程组继续持有，读不到状态或未记录 pid 的持有者作为「状态未知」报告并拒绝，过期租约只被点名而不算退出证明。每个持有者记录代次，只有当前代次可以记录结果，旧代次的迟到结果会被拒（见[全局调度](docs/global-scheduler.zh-CN.md#统一执行权)）。
+
+## [0.2.27] - 2027-01-02
+- 按接收端一次选择遥测类别，同类别后续指标沿用已有授权。 <!-- cli feature category-consent -->
+- 升级时保留原有授权和待发回执，只在需要时集中询问一次。 <!-- cli feature category-migration -->
+- 设备、工作区和私有组织策略可按类别限制外发。 <!-- cli feature category-ceilings -->
+- 按去重后的组织上报批次查看类别覆盖与协议分布。 <!-- cli feature category-coverage -->
 - **恢复工作时提示其他检查的失败，分支复核直接带出任务证据。** <!-- cli feature delivery-defaults -->
   关单和周期报告自动汇总检查与重试。已授权的接收端可在私有看板中查看聚合计数。
 - **从任务整理复核材料，保留重试前的失败，跟踪交付反馈。** <!-- cli feature delivery-review -->

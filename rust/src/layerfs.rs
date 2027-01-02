@@ -180,6 +180,16 @@ fn text(value: &Value, name: &str) -> Option<String> {
         .map(String::from)
 }
 
+// Mounting can bring up a daemon and an NFS export. Interrupting it after
+// the kernel mount but before registration leaves an ambiguous owner.
+fn request_timeout(args: &[&str]) -> Duration {
+    if args.starts_with(&["workspace", "mount"]) {
+        Duration::from_secs(90)
+    } else {
+        ASK_TIMEOUT
+    }
+}
+
 /// The JSON answer of a `layerfs` command.
 fn ask(args: &[&str]) -> Result<Value> {
     match answer(args)? {
@@ -244,7 +254,12 @@ fn answer(args: &[&str]) -> Result<std::result::Result<Value, Value>> {
     let mut argv = vec!["layerfs"];
     argv.extend(args);
     argv.extend(["--detail", "--json", "--caller", "harness"]);
-    let (code, out, error) = util::capture(&util::strings(&argv), Path::new("/"), ASK_TIMEOUT, &[]);
+    let (code, out, error) = util::capture(
+        &util::strings(&argv),
+        Path::new("/"),
+        request_timeout(args),
+        &[],
+    );
     if code == 0 {
         if let Ok(answer) = serde_json::from_str::<Value>(&out) {
             return Ok(Ok(answer));
@@ -964,6 +979,16 @@ END
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn startup_budget_is_only_for_mounting() {
+        assert_eq!(
+            request_timeout(&["workspace", "mount", "p"]),
+            Duration::from_secs(90)
+        );
+        assert_eq!(request_timeout(&["workspace", "list"]), ASK_TIMEOUT);
+        assert_eq!(request_timeout(&["branch", "get"]), ASK_TIMEOUT);
+    }
 
     #[test]
     fn the_deepest_and_latest_mount_decides() {

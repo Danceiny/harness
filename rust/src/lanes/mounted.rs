@@ -11,10 +11,9 @@ pub struct Mount {
     root: PathBuf,
 }
 
-fn select(mode: &str, width: usize, pin: &str, base: &str) -> Result<bool> {
+fn select(mode: &str, pin: &str, base: &str) -> Result<bool> {
     match mode {
         "git" => return Ok(false),
-        "auto" if width < 4 => return Ok(false),
         "auto" | "layerfs" => (),
         _ => bail!("HARNESS_LANE_BACKEND must be auto, git or layerfs"),
     }
@@ -56,12 +55,7 @@ pub(super) fn directory(task: &str) -> PathBuf {
         .join(util::digest(task, 24))
 }
 
-pub(super) fn prepare(
-    front: &Path,
-    lane: &mut Lane,
-    batch: usize,
-    notes: &mut Vec<String>,
-) -> Result<bool> {
+pub(super) fn prepare(front: &Path, lane: &mut Lane, notes: &mut Vec<String>) -> Result<bool> {
     let parent = directory(&lane.task);
     if parent.try_exists()? {
         bail!(
@@ -74,21 +68,23 @@ pub(super) fn prepare(
     if mode == "git" {
         return Ok(false);
     }
-    let pin = util::git(
+    let (code, pin, _) = util::git(
         front,
         &["config", "--local", "--get", "harness.layerfsBase"],
-    )
-    .1;
-    if pin.is_empty() && mode == "auto" {
+    );
+    if code != 0 && code != 1 {
+        if mode != "auto" {
+            bail!("cannot read harness.layerfsBase");
+        }
+        notes.push("using Git, LayerFS pin unreadable".into());
         return Ok(false);
     }
-    let active = all()?
-        .iter()
-        .filter(|other| {
-            other.front == lane.front && other.phase != ENDED && (alive(other) || launching(other))
-        })
-        .count();
-    if !select(&mode, batch.max(active + 1), &pin, &lane.base)? {
+    if !select(&mode, &pin, &lane.base)? {
+        notes.push(if pin.is_empty() {
+            "using Git, no LayerFS pin".into()
+        } else {
+            "using Git, no matching harness.layerfsBase for this HEAD".into()
+        });
         return Ok(false);
     }
     let mut words = pin.split_whitespace().skip(1);
@@ -188,22 +184,21 @@ pub(super) fn prepare(
 mod tests {
     use super::*;
     #[test]
-    fn default_requires_concurrency_and_a_matching_pin() {
+    fn first_lane_prefers_a_matching_pin_unless_git_is_requested() {
         let pin = format!("base s/h {}", "a".repeat(66));
-        assert!(!select("auto", 3, &pin, "base").unwrap());
-        assert!(select("auto", 4, &pin, "base").unwrap());
-        assert!(!select("git", 8, &pin, "base").unwrap());
-        assert!(!select("auto", 8, &pin, "other").unwrap());
-        assert!(select("layerfs", 1, &pin, "base").unwrap());
+        assert!(select("auto", &pin, "base").unwrap());
+        assert!(!select("git", &pin, "base").unwrap());
+        assert!(!select("auto", &pin, "other").unwrap());
+        assert!(select("layerfs", &pin, "base").unwrap());
         for bad in [
             "".to_owned(),
             pin.replace("s/h", "-s/h"),
             pin.replace("s/h", "s/../h"),
             pin[..30].to_owned(),
         ] {
-            assert!(!select("auto", 4, &bad, "base").unwrap());
-            assert!(select("layerfs", 4, &bad, "base").is_err());
+            assert!(!select("auto", &bad, "base").unwrap());
+            assert!(select("layerfs", &bad, "base").is_err());
         }
-        assert!(select("typo", 4, &pin, "base").is_err());
+        assert!(select("typo", &pin, "base").is_err());
     }
 }

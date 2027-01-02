@@ -160,6 +160,93 @@ fn chain(store: &Path) -> Vec<Seal> {
         .collect()
 }
 
+/// Compare only the sealed metadata of a bounded set of runs, for display hints.
+/// Never use this for a verdict. Logs and artifacts are not inspected here.
+pub(crate) fn checked_metadata(
+    store: &Path,
+    mut wanted: BTreeMap<&str, &str>,
+) -> BTreeMap<String, Evidence> {
+    use std::io::{Seek, SeekFrom};
+    use std::os::unix::fs::OpenOptionsExt;
+
+    fn regular(path: &Path) -> Option<File> {
+        let file = File::options()
+            .read(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+            .open(path)
+            .ok()?;
+        file.metadata().ok()?.is_file().then_some(file)
+    }
+
+    // Read one suffix of the chain, newest first, even when there are many old
+    // attempts. A line straddling the cutoff cannot vouch for anything.
+    fn suffix(path: &Path) -> Option<Vec<u8>> {
+        const LIMIT: u64 = 4 * 1024 * 1024;
+        let mut file = regular(path)?;
+        let start = file.metadata().ok()?.len().saturating_sub(LIMIT);
+        file.seek(SeekFrom::Start(start)).ok()?;
+        let mut bytes = Vec::new();
+        file.take(LIMIT).read_to_end(&mut bytes).ok()?;
+        if start > 0 {
+            let newline = bytes.iter().position(|b| *b == b'\n')?;
+            bytes.drain(..=newline);
+        }
+        Some(bytes)
+    }
+
+    fn read_meta(store: &Path, row: &Seal, at: &str) -> Option<Evidence> {
+        const LIMIT: u64 = 64 * 1024;
+        let files = row.files.as_ref()?;
+        if row.at != at || row.digest != digest_of(files) {
+            return None;
+        }
+        let day = store.join(util::parse_iso(at).ok()?.format("%Y-%m-%d").to_string());
+        let dir = day.join(&row.id);
+        if !day.symlink_metadata().ok()?.is_dir() || !dir.symlink_metadata().ok()?.is_dir() {
+            return None;
+        }
+        let file = regular(&dir.join("meta.json"))?;
+        let mut bytes = Vec::new();
+        file.take(LIMIT + 1).read_to_end(&mut bytes).ok()?;
+        if bytes.len() as u64 > LIMIT || sha256(&bytes) != *files.get("meta.json")? {
+            return None;
+        }
+        let meta: Evidence = serde_json::from_slice(&bytes).ok()?;
+        (meta.sealed && meta.log_omitted.is_none() && meta.id == row.id && meta.started == at)
+            .then_some(meta)
+    }
+
+    let mut found = BTreeMap::new();
+    if wanted.is_empty() || !store.symlink_metadata().is_ok_and(|m| m.is_dir()) {
+        return found;
+    }
+    let Some(bytes) = suffix(&store.join(FILE)) else {
+        return found;
+    };
+    let mut next_prev = None;
+    for line in bytes
+        .rsplit(|b| *b == b'\n')
+        .filter(|line| !line.is_empty())
+    {
+        let Ok(row) = serde_json::from_slice::<Seal>(line) else {
+            break;
+        };
+        if next_prev.is_some_and(|prev| prev != row.seal) || row.compute() != row.seal {
+            break;
+        }
+        if let Some(at) = wanted.remove(row.id.as_str()) {
+            if let Some(meta) = read_meta(store, &row, at) {
+                found.insert(row.id, meta);
+            }
+            if wanted.is_empty() {
+                break;
+            }
+        }
+        next_prev = Some(row.prev);
+    }
+    found
+}
+
 /// Seal the record in `directory`, whose files are all written. `store` is the project's evidence store.
 pub fn add(store: &Path, id: &str, at: &str, directory: &Path) -> Result<()> {
     let files = digests(directory)

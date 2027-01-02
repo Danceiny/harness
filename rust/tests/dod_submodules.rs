@@ -309,14 +309,7 @@ fn an_uninitialised_submodule_is_not_scanned_and_a_dirty_one_still_moves_the_tre
         root_again.is_empty(),
         "a root question was asked twice: {root_again:#?}"
     );
-    let listed = asked
-        .get(&format!("{root} submodule status --recursive"))
-        .copied()
-        .unwrap_or(0);
-    assert_eq!(
-        listed, 1,
-        "the submodule list is read once per check: {asked:#?}"
-    );
+    assert_one_inventory(&place.repo, &asked);
 
     // The whole run stays at the root's and the initialised submodules' own questions.
     let total: usize = asked.values().sum();
@@ -469,4 +462,42 @@ fn a_global_submodule_recurse_true_is_turned_off_not_obeyed() {
         std::fs::read_to_string(&config).unwrap(),
         "[submodule]\n\trecurse = true\n"
     );
+}
+
+fn assert_one_inventory(root: &Path, asked: &BTreeMap<String, usize>) {
+    let calls = |name| {
+        asked
+            .get(&format!("{} {name} status --recursive --", root.display()))
+            .copied()
+            .unwrap_or(0)
+    };
+    assert_eq!(
+        calls("submodule--helper"),
+        1,
+        "one enumeration per pass: {asked:?}"
+    );
+    assert!(
+        calls("submodule") <= 1,
+        "at most one public fallback: {asked:?}"
+    );
+}
+
+#[test]
+fn task_review_reads_one_parent_tree_per_page_and_refreshes_the_next_page() {
+    let place = Place::new();
+    let task = task_with_baselines(&place);
+    for name in ["first.txt", "second.txt"] {
+        std::fs::write(place.repo.join(name), name).unwrap();
+        let (code, page, asked) = place.asked(&["review", "-t", &task]);
+        assert_eq!(code, 0, "{page}");
+        assert!(page.contains(name), "{page}");
+        assert_one_inventory(&place.repo, &asked);
+        let parent_add = format!("{} add -A -- .", place.repo.display());
+        let snapshots: usize = asked
+            .iter()
+            .filter(|(q, _)| q.starts_with(&parent_add))
+            .map(|(_, n)| *n)
+            .sum();
+        assert_eq!(snapshots, 1, "parent snapshots: {asked:#?}");
+    }
 }

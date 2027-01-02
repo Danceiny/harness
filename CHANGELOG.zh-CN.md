@@ -5,6 +5,16 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- 为 LayerFS 冷启动挂载单独放宽超时，状态查询仍沿用短超时。 <!-- cli fix layerfs-mount-timeout -->
+- 复核页、签字说明和任务范围共用一次检出快照，避免重复扫描工作区和运行声明的输入命令。 <!-- cli fix review-snapshot -->
+- 升级后从本机封存记录核对完整命令。只凭相同缩写无法消除失败提示。 <!-- cli fix review-legacy-retry -->
+- 接手时提示无法核验的早期失败，不展示失去完整性保障的内容。 <!-- cli fix resume-unverified-failure -->
+- 核对递归子模块状态时优先使用 Git 内置查询，格式不受支持时沿用标准命令。 <!-- cli fix submodule-status-cost -->
+- 校验键保留第一个子模块的完整提交号及含空格的路径，无法读取或存在冲突时停止复用旧结果。 <!-- cli fix submodule-input-identity -->
+- 第一个新通道就优先用匹配且可读的 LayerFS 基线，保留指定和已有工作树。 <!-- cli fix layerfs-first-lane -->
+- 自动通道回退 Git 时说明 LayerFS 基线缺失、不匹配或不可读的原因。 <!-- cli fix layerfs-fallback-reason -->
+- 当子模块的目录名与另一个目录加版本说明的文本相同时，拒绝复用旧验证。 <!-- cli fix submodule-path-collision -->
+- 通道列表及其 JSON 输出保留创建时的后端选择，区分 LayerFS、Git 和指定的工作树。 <!-- cli feature lane-list-backend -->
 
 ## [0.2.28] - 2027-01-02
 - 已连接的组织可一步开启当前允许的所有类别。

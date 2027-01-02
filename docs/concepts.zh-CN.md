@@ -475,9 +475,11 @@ harness lane limit 1                    # fewer at once from now on
 - **由你或前台会话合并。** harness 不做合并，只指出被多条通道改过的文件。已完成通道的工作树会归还，分支保留；有未提交改动的工作树也保留。`harness lane drop` 按同样的规则放弃没做完的通道。git 忽略的文件会随工作树一起删除。
 - **用你自己建的工作树。** `--worktree <path>` 在已有的工作树里工作，并且从不删除它。
 
-**并行通道优先用 LayerFS。** 新通道默认采用 `auto`。一次启动至少四个任务，或当前检出目录已有三条活跃通道时，优先挂载。指定的工作树和已有通道优先。没有匹配的本地基线，或读不到基线时沿用 Git。开始分叉后若失败，该任务停止，重试前先核对提示中的归属记录。
+**新通道优先用 LayerFS。** 默认模式 `auto` 从第一条新通道起就优先挂载与当前提交匹配、可读的本地基线。指定的工作树和已有通道优先。未绑定基线、绑定失效或基线不可用时，启动信息说明原因，通道使用 Git 工作树。复核已有任务时沿用原工作区，保留尚未提交的改动。开始分叉后若失败，该任务停止，重试前先核对提示中的归属记录。
 
-为当前提交准备经过审查、与本机工具链兼容的目录，只放 Git 忽略的 `node_modules` 或 `target`，不要包含凭据或整个仓库。将 LayerFS 2.0.1 加入 PATH，使用本机私有的 `dev` 存储，每份基线取新项目名。在仓库里执行以下命令。
+用 `harness lane list` 查看每条通道创建时选用的后端。加 `--json` 时，`backend` 的值为 `layerfs`、`git` 或 `provided`。最后一项表示调用方指定了工作树。该字段不表示挂载当前仍然可用。
+
+为当前提交准备经过审查、与本机工具链兼容的目录，只放 Git 忽略的 `node_modules` 或 `target`，不要包含凭据或整个仓库。将 LayerFS 2.0.1 或 2.0.2 加入 PATH，使用本机私有的 `dev` 存储，每份基线取新项目名。在仓库里执行以下命令。
 
 ```sh
 layerfs project init dev/warm1 /absolute/path/to/reviewed-seed --json
@@ -485,7 +487,7 @@ layerfs project init dev/warm1 /absolute/path/to/reviewed-seed --json
 git config --local harness.layerfsBase "$(git rev-parse HEAD) dev/warm1 COMMIT"
 ```
 
-`HARNESS_LANE_BACKEND=git` 关闭自动挂载，`HARNESS_LANE_BACKEND=layerfs` 要求单条新通道也必须挂载。Git 提交、工具链或 ABI 变化后重新准备并绑定。程序校验提交号，ABI 由准备者核对。
+`HARNESS_LANE_BACKEND=git` 关闭自动挂载，`HARNESS_LANE_BACKEND=layerfs` 要求新通道必须挂载，无法挂载就停止。Git 提交、工具链或 ABI 变化后重新准备并绑定。程序校验提交号，ABI 由准备者核对。
 
 每个分叉的 `work` 下有独立、锁定的 Git 工作树。Claude Code 和 Codex 在其中运行，Orca 按完整路径打开终端，无法打开时改用后台进程。不改变其他应用自行创建的工作树。
 

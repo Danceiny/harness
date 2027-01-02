@@ -64,12 +64,25 @@ impl Piece {
 
 /// The pieces a task's change in `repo` is made of: the checkout as it stands, or, once the default branch holds
 /// that, what was merged, and after it the checkout if anything there is not committed.
-pub fn pieces(repo: &Path, task: &Task) -> Vec<Piece> {
+#[cfg(test)]
+pub(crate) fn pieces(repo: &Path, task: &Task) -> Vec<Piece> {
     let _once = util::Reading::begin();
+    pieces_for_scope(
+        repo,
+        task,
+        crate::task_scope::for_review(repo, task).as_ref(),
+    )
+}
+
+pub(crate) fn pieces_for_scope(
+    repo: &Path,
+    task: &Task,
+    scope: Option<&crate::task_scope::Scope>,
+) -> Vec<Piece> {
     let mut pieces = raw_pieces(repo, task);
     // A summary and the actual review diff must describe the same paths. An empty
     // pathspec means *all* files in git, so drop an empty piece altogether.
-    if let Some(scope) = crate::task_scope::for_review(repo, task) {
+    if let Some(scope) = scope {
         if !scope.moved && !scope.blocked {
             return Vec::new();
         }

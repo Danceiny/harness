@@ -807,14 +807,54 @@ fn unavailable_layerfs_is_optional_until_explicitly_required() {
     let calls = std::fs::read_to_string(world.dir.join("calls")).unwrap();
     assert!(calls.contains("branch get s/h main") && !calls.contains("fork"));
     assert!(world.sh("git branch --list 'lane/*'").trim().is_empty());
-    world.sh(&format!(
-        "HARNESS_LANE_BACKEND=auto \"$HARNESS\" lane start {task}"
-    ));
+    // No override and no other lane. The default must try the matching pin too.
+    let start = world.sh(&format!("\"$HARNESS\" lane start {task}"));
+    assert!(
+        start.contains("LayerFS baseline unavailable, using Git"),
+        "{start}"
+    );
     world.until(|now| says(now, &task, "done"));
     assert_eq!(
         std::fs::read_to_string(world.dir.join("calls")).unwrap(),
-        calls
+        calls.repeat(2)
     );
+}
+
+#[test]
+fn missing_pin_and_explicit_git_do_not_probe_or_mount() {
+    let world = World::new("layerfs-git");
+    world.program(
+        "layerfs",
+        "#!/bin/sh\necho called >> \"$HOME/calls\"\nexit 1\n",
+    );
+    let first = world.task("make alpha");
+    let (ok, said) = world.try_sh(&format!(
+        "HARNESS_LANE_BACKEND=layerfs \"$HARNESS\" lane start {first}"
+    ));
+    assert!(
+        !ok && said.contains("no pinned harness.layerfsBase"),
+        "{said}"
+    );
+    let start = world.sh(&format!("\"$HARNESS\" lane start {first}"));
+    assert!(start.contains("using Git, no LayerFS pin"), "{start}");
+    world.until(|now| says(now, &first, "done"));
+
+    assert!(world.sh(r#""$HARNESS" lane list"#).contains("[Git]"));
+    let listed = world.sh(r#""$HARNESS" lane list --json"#);
+    let rows: serde_json::Value = serde_json::from_str(&listed).unwrap();
+    assert_eq!(rows[0]["backend"], "git");
+
+    world.sh(&format!(
+        "git config --local harness.layerfsBase \"$(git rev-parse HEAD) s/h {}\"",
+        "a".repeat(66)
+    ));
+    let second = world.task("make beta");
+    let start = world.sh(&format!(
+        "HARNESS_LANE_BACKEND=git \"$HARNESS\" lane start {second}"
+    ));
+    assert!(!start.contains("LayerFS"), "{start}");
+    world.until(|now| says(now, &second, "done"));
+    assert!(!world.dir.join("calls").exists());
 }
 
 #[test]
@@ -838,7 +878,8 @@ esac
         "git config --local harness.layerfsBase \"$(git rev-parse HEAD) s/h {commit}\""
     ));
     for (mode, reason) in [
-        ("layerfs", "setup stopped"),
+        ("auto", "setup stopped"),
+        ("auto", "already reserved"),
         ("layerfs", "already reserved"),
         ("git", "already reserved"),
     ] {

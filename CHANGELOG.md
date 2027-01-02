@@ -7,6 +7,16 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- Allow a longer startup window for a LayerFS mount while keeping status queries short. <!-- cli fix layerfs-mount-timeout -->
+- Use the same checkout snapshot for task review, sign-off instructions and scope. This avoids rescanning the entire checkout and rerunning declared input commands. <!-- cli fix review-snapshot -->
+- Match retries across upgrades using sealed full commands. A shortened display alone never clears a failure. <!-- cli fix review-legacy-retry -->
+- Warn on resume if an earlier failure can no longer be verified, without displaying untrusted content. <!-- cli fix resume-unverified-failure -->
+- Avoid launching the Git shell frontend for each recursive submodule inventory when the builtin returns a supported result. <!-- cli fix submodule-status-cost -->
+- Keep the full first submodule revision and paths with spaces in verification keys. Unreadable or conflicted submodule state prevents reuse. <!-- cli fix submodule-input-identity -->
+- Prefer a matching, available LayerFS baseline from the first new lane. A named or previously assigned worktree keeps its identity. <!-- cli fix layerfs-first-lane -->
+- Explain when a missing, outdated or unreadable LayerFS baseline makes an automatic lane use Git. <!-- cli fix layerfs-fallback-reason -->
+- Refuse verification reuse when a directory name also matches another submodule with a Git ref description. <!-- cli fix submodule-path-collision -->
+- Show how each lane obtained its checkout in the lane list and JSON output, including caller-supplied worktrees. <!-- cli feature lane-list-backend -->
 
 ## [0.2.28] - 2027-01-02
 - Enable all permitted categories in one action for an existing team connection. <!-- cli feature enable-team-all -->

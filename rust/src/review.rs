@@ -834,7 +834,7 @@ fn runs(task: &Task, tip: Option<&str>) -> Vec<String> {
     let mut lines = Vec::new();
     for project in crate::claims::projects(task) {
         let rows = crate::evidence::entries(&project, 0, &task.id);
-        let (_, commands) = crate::delivery_review::history::summarize(rows.iter());
+        let (_, commands) = crate::delivery_review::history::for_project(&project, rows.iter());
         for command in commands {
             let row = command.latest;
             let id = row["id"].as_str().unwrap_or("");
@@ -902,8 +902,11 @@ pub fn of_task(task: &Task) -> Result<String> {
     if let Some(reason) = own_change::empty_review(task) {
         return Ok(reason);
     }
-    let results = tasks::evaluate(&root, task, false)?;
-    let changed = tasks::changed_files(&root, task)?;
+    let _reading = util::Reading::begin();
+    let (results, facts) = tasks::evaluate_review(&root, task)?;
+    let changed = facts.changed;
+    let tests_changed = loosened::tests_changed(&root, task);
+    let mut root_pieces = Vec::new();
     let (mut found, mut hot, mut said, mut unseen) =
         (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     if changed.is_none() {
@@ -912,10 +915,14 @@ pub fn of_task(task: &Task) -> Result<String> {
     for within in tasks::repo_paths(&root) {
         let repo = root.join(&within);
         let mut held = Vec::new();
-        let pieces: Vec<Piece> = own_change::pieces(&repo, task)
-            .into_iter()
-            .filter(|piece| !piece.from.is_empty())
-            .collect();
+        let pieces: Vec<Piece> =
+            own_change::pieces_for_scope(&repo, task, facts.scopes.get(&within))
+                .into_iter()
+                .filter(|piece| !piece.from.is_empty())
+                .collect();
+        if within.is_empty() {
+            root_pieces = pieces.clone();
+        }
         for piece in &pieces {
             let Piece { from, to, .. } = piece;
             let Some(more) = files(&repo, from, to.as_deref(), &piece.paths()) else {
@@ -969,12 +976,10 @@ pub fn of_task(task: &Task) -> Result<String> {
         &root,
         &config.core.path,
         &config.owners,
-        loosened::tests_changed(&root, task),
+        tests_changed,
     );
     page.unseen.append(&mut unseen);
-    page.loosened = loosened::found(&root, task)?
-        .map(|found| found.lines().to_vec())
-        .unwrap_or_default();
+    page.loosened = facts.loosened;
     page.worn = hot;
     if let Some(scope) = crate::handoff::section_excerpt(task, crate::requirements::SCOPE) {
         page.said.push(format!("scope: {}", plain(&scope, 400)));
@@ -1000,26 +1005,23 @@ pub fn of_task(task: &Task) -> Result<String> {
         plain(&task.title, 160)
     );
     let session = tasks::task_session();
-    let diffs = own_change::pieces(&root, task)
-        .into_iter()
-        .filter(|piece| !piece.from.is_empty())
-        .map(|Piece { from, to, only }| {
-            let to = to.map(|to| format!(" {}", short(&to))).unwrap_or_default();
-            let only: String = only
-                .iter()
-                .map(|path| format!(" {}", plain(&crate::shell::quote(path), 400)))
-                .collect();
-            let only = if only.is_empty() {
-                only
-            } else {
-                format!(" --{only}")
-            };
-            format!(
-                "`git -C {} diff {}{to}{only}`",
-                crate::shell::quote(&task.root),
-                short(&from)
-            )
-        });
+    let diffs = root_pieces.into_iter().map(|Piece { from, to, only }| {
+        let to = to.map(|to| format!(" {}", short(&to))).unwrap_or_default();
+        let only: String = only
+            .iter()
+            .map(|path| format!(" {}", plain(&crate::shell::quote(path), 400)))
+            .collect();
+        let only = if only.is_empty() {
+            only
+        } else {
+            format!(" --{only}")
+        };
+        format!(
+            "`git -C {} diff {}{to}{only}`",
+            crate::shell::quote(&task.root),
+            short(&from)
+        )
+    });
     let diffs = diffs.collect::<Vec<_>>().join(", ");
     let mut tail = if diffs.is_empty() {
         String::new()

@@ -5471,7 +5471,7 @@ pub fn began_at(repo: &Path, task: &Task) -> String {
 
 /// The commit a task's change is measured from in `repo`: where the branch left the default branch,
 /// or, when that point has no distance left to `HEAD`, where the task began. Once the default branch has
-/// taken the work in, [`crate::own_change::pieces`] tells it from what others merged, as far as that can be told.
+/// taken the work in, [`crate::own_change::pieces_for_scope`] tells it from what others merged, as far as that can be told.
 ///
 /// Either alone goes blind. On the default branch, pushed work leaves the branch point on `HEAD`,
 /// where it shows nothing, and only the task's own starting point still does. Everywhere else the
@@ -8196,6 +8196,30 @@ fn explain_verification(
 /// With `run=false` nothing is executed: command items pass only from a receipt for exactly this
 /// tree, which is what the stop hook needs.
 pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> {
+    evaluate_inner(root, task, run, None)
+}
+
+/// Facts from one read-only evaluation. A review must show the paths and check
+/// changes the verdict actually considered, without making a second snapshot.
+#[derive(Default)]
+pub(crate) struct ReviewFacts {
+    pub changed: Option<Vec<String>>,
+    pub scopes: BTreeMap<String, crate::task_scope::Scope>,
+    pub loosened: Vec<String>,
+}
+
+pub(crate) fn evaluate_review(root: &Path, task: &Task) -> Result<(Vec<ItemResult>, ReviewFacts)> {
+    let mut facts = ReviewFacts::default();
+    let results = evaluate_inner(root, task, false, Some(&mut facts))?;
+    Ok((results, facts))
+}
+
+fn evaluate_inner(
+    root: &Path,
+    task: &Task,
+    run: bool,
+    mut review: Option<&mut ReviewFacts>,
+) -> Result<Vec<ItemResult>> {
     if !task.workspace.is_empty() && !in_checkout(task, root) {
         bail!(
             "{} works on a LayerFS Branch that is not mounted at {}: run this in that Branch's workspace",
@@ -8400,8 +8424,13 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
     }
 
     // The work must not be verified by checks it loosened itself.
-    if !disabled.iter().any(|id| id == crate::loosened::ITEM) {
-        if let Some(found) = crate::loosened::found(root, task)? {
+    let checks_enabled = !disabled.iter().any(|id| id == crate::loosened::ITEM);
+    if checks_enabled || review.is_some() {
+        let found = crate::loosened::found(root, task)?;
+        if let (Some(facts), Some(changes)) = (review.as_deref_mut(), &found) {
+            facts.loosened = changes.lines().to_vec();
+        }
+        if let Some(found) = found.filter(|_| checks_enabled) {
             let (status, detail) = match &task.checks_review {
                 Some(looked) if looked.digest == found.digest => (
                     "pass",
@@ -9107,6 +9136,22 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
     {
         item.rest
             .insert("acceptance_key".into(), json!(ev.acceptance_key()));
+    }
+    if let Some(facts) = review {
+        facts.changed = ev.changed();
+        for repo in &ev.repos {
+            // Only a baseline with an original snapshot can exclude inherited
+            // edits. Older and newly discovered repositories keep the full diff.
+            if !repo.detached
+                && !repo.appeared
+                && task
+                    .baselines
+                    .iter()
+                    .any(|base| base.path == repo.rel && base.rest.contains_key("git_snapshot"))
+            {
+                facts.scopes.insert(repo.rel.clone(), repo.scope.clone());
+            }
+        }
     }
     ev.finish(root)?;
     propose_lessons(root, &project.id(), task, &results)?;

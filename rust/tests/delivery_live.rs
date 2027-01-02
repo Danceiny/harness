@@ -294,6 +294,15 @@ fn live_review_effort_followup_and_portable_replay() {
 /// The default path uses only ordinary commands. No setup for delivery or reporting.
 #[test]
 fn new_install_resumes_the_right_failure_and_closes_without_a_delivery_form() {
+    daily_delivery(false);
+}
+
+#[test]
+fn upgrade_pairs_a_pre_0_2_27_failure_and_keeps_the_original_index() {
+    daily_delivery(true);
+}
+
+fn daily_delivery(upgrade: bool) {
     let scratch = TempDir::new("daily-delivery-").unwrap();
     let root = scratch.path().canonicalize().unwrap();
     let run = |args: &[&str], ok: bool| {
@@ -336,6 +345,23 @@ fn new_install_resumes_the_right_failure_and_closes_without_a_delivery_form() {
     let retry = ["prove", "--", "test", "-f", "private-probe-marker"];
     let failed = run(&retry, false);
     let id = &failed[failed.find("E-").unwrap()..][..17];
+    // 0.2.26 wrote the same sealed record and display, without command_key.
+    let previous = upgrade.then(|| {
+        let index = root
+            .join("machine/engineers/default/evidence")
+            .read_dir()
+            .unwrap()
+            .flatten()
+            .map(|p| p.path().join("index.jsonl"))
+            .find(|p| p.is_file())
+            .unwrap();
+        let mut row: Value = serde_json::from_str(&fs::read_to_string(&index).unwrap()).unwrap();
+        assert_eq!(row["id"], id);
+        assert!(row.as_object_mut().unwrap().remove("command_key").is_some());
+        let original = format!("{row}\n");
+        fs::write(&index, &original).unwrap();
+        (index, original)
+    });
     let check = cli(&["prove", "--", "test", "-d", "."]);
     let proof = &check[check.find("E-").unwrap()..][..17];
     let resumed = cli(&["brief", "--resume"]);
@@ -345,6 +371,24 @@ fn new_install_resumes_the_right_failure_and_closes_without_a_delivery_form() {
             && !resumed.contains("private-probe-marker"),
         "{resumed}"
     );
+    if let Some((index, _)) = &previous {
+        let meta = index
+            .parent()
+            .unwrap()
+            .join(&START[..10])
+            .join(id)
+            .join("meta.json");
+        let original = fs::read(&meta).unwrap();
+        fs::write(&meta, [original.as_slice(), b" "].concat()).unwrap();
+        let warning = cli(&["brief", "--resume"]);
+        assert!(
+            warning.contains("could not be verified")
+                && !warning.contains(id)
+                && !warning.contains("private-probe-marker"),
+            "{warning}"
+        );
+        fs::write(meta, original).unwrap();
+    }
     fs::write(root.join("private-probe-marker"), "ok").unwrap();
     cli(&retry);
     assert!(!cli(&["brief", "--resume"]).contains(id));
@@ -374,6 +418,9 @@ fn new_install_resumes_the_right_failure_and_closes_without_a_delivery_form() {
     assert_eq!(stats["latest_failures"], 0);
     assert_eq!(first, report());
     assert!(!first.to_string().contains("private-probe-marker"));
+    if let Some((index, original)) = previous {
+        assert!(fs::read_to_string(index).unwrap().starts_with(&original));
+    }
     assert!(cli(&["record"]).contains("commands later passing 1"));
     let state: Value = serde_json::from_str(&cli(&["telemetry", "status"])).unwrap();
     assert_eq!(state["sending"], false);

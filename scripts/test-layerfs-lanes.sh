@@ -1,6 +1,6 @@
 #!/bin/sh
 # HARNESS=target/debug/harness PATH=/path/to/layerfs/bin:$PATH sh scripts/test-layerfs-lanes.sh
-# Requires LayerFS 2.0.1 with host mounts, Git and Python 3. No agent account or Orca app.
+# Requires LayerFS 2.0.1 or 2.0.2 with host mounts, Git and Python 3. No agent account or Orca app.
 set -eu
 : "${HARNESS:?set HARNESS to the harness executable}"
 exec python3 -B - "$HARNESS" <<'PY'
@@ -18,8 +18,8 @@ import time
 harness = Path(sys.argv[1]).resolve(strict=True)
 layerfs = shutil.which("layerfs")
 if not layerfs:
-    sys.exit("need layerfs 2.0.1 on PATH")
-home = Path(tempfile.mkdtemp(prefix="lf-lanes-", dir="/tmp")).resolve()
+    sys.exit("need layerfs 2.0.1 or 2.0.2 on PATH")
+home = Path(tempfile.mkdtemp(prefix="lf-lanes-")).resolve()
 repo, tools, seed = home/"repo", home/"bin", home/"seed"
 repo.mkdir()
 tools.mkdir()
@@ -29,13 +29,17 @@ tools.mkdir()
 env = dict(PATH=str(tools)+os.pathsep+os.environ["PATH"], HOME=str(home),
            HARNESS=str(harness), HARNESS_HOME=str(home/"home"),
            HARNESS_RESOURCE_PRESSURE_FILE=str(home/"pressure.json"),
-           HARNESS_PATIENCE="600", HARNESS_HOOK_TIMEOUT="600",
+           TMPDIR=str(home), GIT_TERMINAL_PROMPT="0",
            GIT_CONFIG_GLOBAL="/dev/null", GIT_CONFIG_NOSYSTEM="1",
-           LAYERFS_ROOT=str(home/"lr"), LAYERFS_CALLER="demo")
+           LAYERFS_ROOT=str(home/"lr"), LAYERFS_CALLER="demo", HARNESS_UPDATE="off")
 
 def run(*args, **overrides):
-    return subprocess.check_output(args, cwd=repo, env={**env, **overrides},
-                                   text=True, timeout=180).strip()
+    try:
+        return subprocess.check_output(args, cwd=repo, env={**env, **overrides},
+                                       text=True, timeout=180).strip()
+    except subprocess.CalledProcessError as error:
+        print(error.output, file=sys.stderr)
+        raise
 
 def program(name, body):
     path = tools/name
@@ -85,6 +89,12 @@ def mounted():
     assert not response.get("not_listed") and not response.get("next_cursor"), response
     return response["items"]
 
+def unmount(row):
+    if home not in Path(row["path"]).parents or row["project"] != "s/h":
+        raise RuntimeError(f"unexpected workspace, inspect {home}")
+    # 2.0.2 always discards this disposable workspace and rejects --discard.
+    run(layerfs, "workspace", "unmount", row["workspace"], *discard)
+
 def batch(agent, count, **opts):
     config = home/"home/engineers/default/engineer.toml"
     config.write_text(f'[engineer]\nid = "ada"\n[lanes]\nmost = 4\n[tiers.flash]\nagent = "{agent}"\nmodel = "tiny"\n')
@@ -114,6 +124,7 @@ try:
     (repo/".gitignore").write_text("node_modules/\n")
     run("git", "add", "-A")
     run("git", "commit", "-qm", "base")
+    discard = ["--discard"] if "--discard" in run(layerfs, "help", "workspace", "unmount") else []
     run(layerfs, "home", "init")
     initialized = True
     run(layerfs, "store", "create", "s")
@@ -123,9 +134,13 @@ try:
     def store_kib():
         return int(run("du", "-sk", home/"lr/home/store/s").split()[0])
     baseline_kib = store_kib()
-    clients = batch("claude", 4)
-    four_kib = store_kib()
-    clients.update(batch("codex", 1, HARNESS_LANE_BACKEND="layerfs", ORCA_WORKTREE_ID=f"demo::{repo}"))
+    # The first single lane gets the pinned environment with no backend override.
+    clients = batch("codex", 1, ORCA_WORKTREE_ID=f"demo::{repo}")
+    assert len(mounted()) == 1
+    assert "[LayerFS]" in run(harness, "lane", "list")
+    assert json.loads(run(harness, "lane", "list", "--json"))[0]["backend"] == "layerfs"
+    one_kib = store_kib()
+    clients.update(batch("claude", 4))
     rows = mounted()
     assert len(rows) == len(clients), rows
     paths = set()
@@ -146,18 +161,17 @@ try:
     assert run("git", "rev-parse", "HEAD") == base and not (repo/"result").exists()
     assert (seed/"node_modules/probe").read_text() == "base\n"
     assert json.loads(run(layerfs, "branch", "get", "s/h", "main", "--json"))["commit"] == commit
-    print(f"Store allocated KiB (du, shared blocks possible): baseline={baseline_kib}, four={four_kib}, five={store_kib()}")
+    print(f"Store allocated KiB (du, shared blocks possible): baseline={baseline_kib}, one={one_kib}, five={store_kib()}")
     task = next(iter(clients))
     work = Path((home/(task+".client")).read_text().splitlines()[1])
     lost = next(r for r in rows if r["path"] == str(work.parent))
-    assert home in work.parents and lost["project"] == "s/h"
-    run(layerfs, "workspace", "unmount", lost["workspace"], "--discard")
+    unmount(lost)
     # A missing mount must not be treated as a clean local directory.
     failed = subprocess.run([harness, "lane", "drop", task], cwd=repo, env=env,
                             capture_output=True, text=True, timeout=30)
     assert failed.returncode and "mount missing or changed" in failed.stdout+failed.stderr, failed
     assert len(mounted()) == 4 and run("git", "show", f"lane/{task}:result") == task
-    print("LayerFS lanes: 4 automatic Claude lanes, 1 forced Codex lane in Orca, isolated Git commits and dependency writes")
+    print("LayerFS lanes: 1 automatic Codex lane in Orca, 4 automatic Claude lanes, isolated Git commits and dependency writes")
 except BaseException:
     for log in [home/"orca-worker.log", *home.glob("home/engineers/default/tasks/*/lane.log")]:
         if log.is_file():
@@ -167,9 +181,7 @@ finally:
     if initialized:
         run(harness, "lane", "stop", "--all")
         for row in mounted():
-            if home not in Path(row["path"]).parents or row["project"] != "s/h":
-                raise RuntimeError(f"unexpected workspace, inspect {home}")
-            run(layerfs, "workspace", "unmount", row["workspace"], "--discard")
+            unmount(row)
         if mounted():
             raise RuntimeError(f"remaining workspace, inspect {home}")
     if str(home) in run("mount"):

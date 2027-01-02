@@ -103,7 +103,8 @@ fn latest_session_start(session: &str) -> Option<Value> {
 /// must never be the reason real work fails) and never takes the model's own words.
 pub fn log_closure(project: &Project, task: &Task, results: &[ItemResult], session: &str) -> Value {
     let rows = evidence::index_rows(&project.id());
-    let (snapshot, _) = history::summarize(
+    let (snapshot, _) = history::for_project(
+        project,
         rows.iter()
             .filter(|row| row["task"].as_str() == Some(task.id.as_str())),
     );

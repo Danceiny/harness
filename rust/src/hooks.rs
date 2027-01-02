@@ -1610,12 +1610,17 @@ pub(crate) fn codex_form_first(id: &str) -> String {
     format!("In Codex, first call the registered approval form present_request with id {id} for the native popup. Check the receipt before retrying. Stop on cancellation. Use the fallback only if the form is unavailable")
 }
 
+// Disabling chat also disables the registered form. A program-driven
+// session, in contrast, may still have a separate trusted presenter.
+pub(crate) fn chat_approval_enabled() -> bool {
+    config::load_engineer()
+        .map(|config| config.auth.chat_approval)
+        .unwrap_or(true)
+}
+
 /// Offer a chat reply only in a session where the prompt hook could accept it.
 pub(crate) fn chat_unavailable() -> Option<String> {
-    let setting = config::load_engineer()
-        .map(|config| config.auth.chat_approval)
-        .unwrap_or(true);
-    if !setting {
+    if !chat_approval_enabled() {
         return Some(
             "Chat approval is switched off for this engineer: the human answers with \
                      `harness auth approve <id>` in their own terminal."
@@ -2188,6 +2193,33 @@ fn refuse_direct_issue(
     false
 }
 
+/// A stop before filing cannot supply a request for the human to decide.
+fn refuse_tampering(run: &mut Run, reason: &str, command: &str, path: &str, tool: &str) {
+    let what = [command, path, tool]
+        .into_iter()
+        .find(|s| !s.is_empty())
+        .unwrap_or("");
+    let guidance = auth::agent_guard_guidance(reason);
+    let guard = if guidance.is_some() {
+        "human_decision"
+    } else {
+        "other"
+    };
+    journal::log(
+        "auth.deny",
+        None,
+        vec![
+            ("rule", json!("self-approval")),
+            ("guard", json!(guard)),
+            ("what", Value::String(util::one_line(what, 200))),
+        ],
+    );
+    run.refuse(&format!(
+        "{MARK} Not run: {}",
+        guidance.as_deref().unwrap_or(reason)
+    ));
+}
+
 fn pre_tool(run: &mut Run) -> Result<()> {
     // Every tool call waits for this, and it decides before the call has done anything.
     let _reading = util::Reading::begin();
@@ -2204,25 +2236,7 @@ fn pre_tool(run: &mut Run) -> Result<()> {
     let project = project_at(&landing);
     run.home = Some(crate::gate_home::for_hook(&project, &run.session));
     if let Some(reason) = auth::tamper_reason(&tool, &segments, &path, tool_input.as_ref()) {
-        journal::log(
-            "auth.deny",
-            None,
-            vec![
-                ("rule", Value::String("self-approval".to_string())),
-                (
-                    "what",
-                    Value::String(util::one_line(
-                        &[command.as_str(), path.as_str(), tool.as_str()]
-                            .iter()
-                            .find(|text| !text.is_empty())
-                            .copied()
-                            .unwrap_or(""),
-                        200,
-                    )),
-                ),
-            ],
-        );
-        run.refuse(&format!("{} Not run: {}", MARK, reason));
+        refuse_tampering(run, &reason, &command, &path, &tool);
         return Ok(());
     }
     let told = settled(&landing, &project);
@@ -2414,14 +2428,17 @@ fn refuse_until_answered(
     }
     // A prompt whose trust record has moved cannot receive the fallback
     // reply. Preserve its warning without recording a successful offer.
-    let prompt_warning = (run.agent == "codex")
+    let terminal = chat_unavailable().is_some();
+    let prompt_warning = (run.agent == "codex" && !terminal)
         .then(crate::integrations::codex_prompt_warning)
         .flatten();
     if let Some(wait) = run
         .project
         .as_ref()
         .filter(|_| prompt_warning.is_none())
-        .and_then(|p| crate::distillation::approval::quiet_wait(p, request))
+        .and_then(|p| {
+            crate::distillation::approval::quiet_wait_for(p, request, run.agent == "codex")
+        })
     {
         run.refuse(&format!(
             "{MARK} Not run: {}. Request {ident} is pending. {wait}",
@@ -2436,7 +2453,7 @@ fn refuse_until_answered(
          is waiting"
             .to_string()
     };
-    let told = if run.agent == "codex" {
+    let told = if run.agent == "codex" && chat_approval_enabled() {
         format!("{told}.\n{}", codex_form_first(ident))
     } else {
         told
@@ -2454,7 +2471,7 @@ fn refuse_until_answered(
                 "Request {} (scenario {}, scope {}) is waiting for the human; {}.",
                 ident, decision.scenario, decision.scope, told
             ),
-            if chat_unavailable().is_some() {
+            if terminal {
                 format!(
                     "Chat decisions are unavailable here. The human can run `harness auth {}` in their own terminal. Verify approval before retrying the exact command.",
                     auth::answer_for(request)
@@ -4335,25 +4352,7 @@ fn permission_request(run: &mut Run) -> Result<()> {
     let project = project_at(&landing);
     run.home = Some(crate::gate_home::for_hook(&project, &run.session));
     if let Some(reason) = auth::tamper_reason(&tool, &segments, &path, tool_input.as_ref()) {
-        journal::log(
-            "auth.deny",
-            None,
-            vec![
-                ("rule", Value::String("self-approval".to_string())),
-                (
-                    "what",
-                    Value::String(util::one_line(
-                        &[command.as_str(), path.as_str(), tool.as_str()]
-                            .iter()
-                            .find(|text| !text.is_empty())
-                            .copied()
-                            .unwrap_or(""),
-                        200,
-                    )),
-                ),
-            ],
-        );
-        run.refuse(&format!("{} Not run: {}", MARK, reason));
+        refuse_tampering(run, &reason, &command, &path, &tool);
         return Ok(());
     }
     settled(&landing, &project)?;
@@ -9228,6 +9227,7 @@ mod tests {
     #[test]
     fn prefer_the_current_client_and_offer_the_terminal_when_chat_is_disabled() {
         let mut world = world();
+        world.home.set_more("HARNESS_DISTILL", "on");
         let merge = json!({"tool_name": "Bash", "tool_input": {"command": "gh pr merge 123 -R example/example --squash"}});
         let first = world.hook_as("pre-tool", merge.clone(), "codex", &[]);
         let id = request_id();
@@ -9248,7 +9248,7 @@ mod tests {
         )
         .unwrap();
         config::forget();
-        let disabled = world.hook_as("pre-tool", merge, "codex", &[]);
+        let disabled = world.hook_as("pre-tool", merge.clone(), "codex", &[]);
         assert!(
             disabled
                 .stderr
@@ -9257,6 +9257,43 @@ mod tests {
             disabled.stderr
         );
         assert!(!disabled.stderr.contains("alone in chat"));
+        assert!(!disabled.stderr.contains("present_request"));
+        let retry = world.hook_as("pre-tool", merge, "codex", &[]);
+        assert_eq!(retry.code, 2);
+        assert!(
+            retry.stderr.contains(&format!("auth wait {id}")),
+            "{}",
+            retry.stderr
+        );
+        assert!(
+            !retry.stderr.contains("auth approve") && !retry.stderr.contains("present_request")
+        );
+        assert_eq!(auth::get_request(&id).unwrap()["state"], "pending");
+    }
+
+    #[test]
+    fn a_driven_codex_session_can_still_have_an_external_presenter() {
+        let mut world = world();
+        let merge = json!({"tool_name": "Bash", "tool_input": {"command": "gh pr merge 123 -R example/example --squash"}});
+        world.home.set_more("HARNESS_DISTILL", "on");
+        let configure =
+            |on| format!("[engineer]\nid = \"ada-test\"\n[auth]\nchat_approval = {on}\n");
+        fs::write(world.engineer_toml(), configure(false)).unwrap();
+        config::forget();
+        let disabled = world.hook_as(
+            "pre-tool",
+            merge.clone(),
+            "codex",
+            &[("HARNESS_DRIVEN", "1")],
+        );
+        assert!(disabled.stderr.contains("own terminal"));
+        assert!(!disabled.stderr.contains("present_request"));
+        fs::write(world.engineer_toml(), configure(true)).unwrap();
+        config::forget();
+        let first = world.hook_as("pre-tool", merge, "codex", &[("HARNESS_DRIVEN", "1")]);
+        assert_eq!(first.code, 2);
+        assert!(first.stderr.contains("present_request"), "{}", first.stderr);
+        assert!(first.stderr.contains("harness auth approve"));
     }
 
     #[test]
@@ -9452,7 +9489,9 @@ mod tests {
         );
         assert_eq!(outcome.code, 2);
         assert!(
-            outcome.stderr.contains("Only the human"),
+            outcome.stderr.contains("Only the human")
+                && outcome.stderr.contains("created no request")
+                && !outcome.stderr.contains("own terminal"),
             "{}",
             outcome.stderr
         );

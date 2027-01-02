@@ -369,14 +369,14 @@
         {
           "step": 0,
           "exit": 0,
-          "out": "wrote .harness/project.toml\nverification gate: `test -f app.txt` \u2014 Set by `harness init --verify`.\nwrote .harness/.gitignore\ntask records and handoffs live in .harness/tasks and are committed with the code, so any agent or machine can continue\n\nNext: review .harness/project.toml, commit it, and start work with `harness task new \"<title>\" --due <when> --dod \"<acceptance>\"`.\n",
+          "out": "wrote .harness/project.toml\nverification gate: `test -f app.txt` \u2014 Set by `harness init --verify`.\nwrote .harness/.gitignore\ntask records and handoffs live in <ROOT>/engineer (this engineer's home), not in the repository\n\nNext: review .harness/project.toml, commit it, and start work with `harness task new \"<title>\" --due <when> --dod \"<acceptance>\"`.\n",
           "err": ""
         },
         {
           "step": 2,
           "exit": 2,
           "out": "",
-          "err": "[harness] Not run: Only the human decides an authorization: they type `approve <request id>` in the chat, or run `harness auth approve <request id>` in their own terminal.\n"
+          "err": "[harness] Not run: Only the human decides an authorization. This tool call created no request. Do not ask the human to run it. Check for a matching pending request for the original action before prompting.\n"
         },
         {
           "step": 3,

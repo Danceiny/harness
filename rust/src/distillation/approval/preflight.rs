@@ -1,11 +1,13 @@
 //! Learn when to check for an unnecessary request. This path can only stop
 //! before filing. A retry always goes through the full authorization gate.
-use super::{family, field, first, high_bar, label, Rule};
+mod head;
+use super::{family, field, first, label, review_at_filing, shadow, Review, Rule};
 use crate::{
     auth, journal,
     paths::{self, Project},
     util,
 };
+pub(crate) use head::check_head;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -70,7 +72,7 @@ fn spent_merge(row: &Value, candidate: &Value, decided: util::Moment, at: util::
 // The same task can remove "harness prove ... --" after a question was
 // filed for the whole script. Recognise the nested action, never equate the
 // scripts or transfer an answer. A textual suffix alone can be a comment.
-fn prior_proof(row: &Value, candidate: &Value) -> bool {
+fn proof_wrapper(row: &Value, candidate: &Value, require_task_arg: bool) -> bool {
     let command = field(candidate, "command");
     let previous = field(row, "command");
     if row["origin"] != "tripwire"
@@ -118,6 +120,9 @@ fn prior_proof(row: &Value, candidate: &Value) -> bool {
                 !proof.args()[..i]
                     .iter()
                     .any(|s| s == "--check" || s.starts_with("--check="))
+                    && (!require_task_arg
+                        || matches!(&proof.args()[..i], [_, flag, id]
+                            if matches!(flag.as_str(), "-t" | "--task") && id == field(row, "task")))
                     && proof.args()[i + 1..] == action.words
             })
         && action
@@ -128,9 +133,7 @@ fn prior_proof(row: &Value, candidate: &Value) -> bool {
         && action.remote.is_empty()
         && action.env.is_empty()
         && action.redirects.is_empty()
-        && !prefix.iter().any(|s| {
-            s.name() == "gh" && matches!(s.args(), [pr, merge, ..] if pr=="pr" && merge=="merge")
-        })
+        && !prefix.iter().any(|s| crate::environments::merge_repository(s).is_some())
 }
 
 // Only the opening attributes of the candidate and strictly earlier
@@ -185,7 +188,7 @@ fn reason(rows: &[Value], candidate: &Value, at: util::Moment) -> Option<Check> 
         let withdrawn = decision
             .is_some_and(|end| end < at && at - end < chrono::Duration::seconds(RETRY_SECONDS))
             && requester_without_answer_evidence(r);
-        if (pending || withdrawn) && prior_proof(r, candidate) {
+        if (pending || withdrawn) && proof_wrapper(r, candidate, false) {
             proof = true;
         }
         let recent_answer = decision.is_some_and(|end| {
@@ -282,6 +285,7 @@ impl Withdrawals {
 pub(super) fn estimate(rows: &[Value], now: util::Moment) -> Value {
     let (mut eligible_count, mut receipt, mut recheck, mut answered) = (0, 0, 0, 0);
     let mut proof = 0;
+    let (mut proof_shapes, mut rapid) = (0, 0);
     let mut withdrawals = Withdrawals::default();
     for r in rows.iter().filter(|r| eligible(r)) {
         let Ok(at) = util::parse_iso(field(r, "created")) else {
@@ -308,18 +312,57 @@ pub(super) fn estimate(rows: &[Value], now: util::Moment) -> Value {
             Some(Check::PriorRequest) => receipt += 1,
             Some(Check::PriorProof) => proof += 1,
             Some(Check::Withdrawals) => recheck += 1,
-            None => continue,
+            None => {
+                // A structural opportunity only. Past task level, local policy
+                // and the exact state of the gate cannot be reconstructed.
+                if r["origin"] == "tripwire" && proof_action(r) {
+                    proof_shapes += 1;
+                    rapid +=
+                        usize::from(shadow::withdrawal_target(r, now.timestamp()) == Some(true));
+                }
+                continue;
+            }
         }
         withdrawals.observe(r, at, now, &mut answered);
     }
     let withdrawn = withdrawals.total();
     json!({"candidates":eligible_count,"prior_receipt":receipt,"prior_withdrawals":recheck,
         "withdrawal_breakdown":withdrawals,
+        "missing_head":head::estimate(rows, now),
         "prior_proof":proof,
+        "proof_state_shape":{"matches":proof_shapes,"rapid_withdrawals":rapid},
         "later_withdrawn":withdrawn,"later_answered":answered,"other":receipt+proof+recheck-withdrawn-answered})
 }
 
 const RETRY_SECONDS: i64 = 15 * 60;
+
+// Reconstruct the inner action only for inspection. Its fingerprint
+// cannot authorize the wrapper, or vice versa.
+pub(super) fn nested_merge(current: &Value) -> Option<Value> {
+    let task = field(current, "task");
+    let command = field(current, "command");
+    if !eligible(current)
+        || task.trim().is_empty()
+        || !field(current, "scope")
+            .strip_prefix("pull-request-merge:")
+            .is_some_and(|repo| repo.contains('/'))
+        || current["rule"] != "shared-change.pull-request-merge"
+    {
+        return None;
+    }
+    let (_, action) = command.rsplit_once(" -- ")?;
+    if !command.contains("harness prove ") || !auth::pinned_merge(action) {
+        return None;
+    }
+    let mut inner = current.clone();
+    inner["command"] = json!(action);
+    inner["fingerprint"] = json!(auth::fingerprint(action));
+    proof_wrapper(current, &inner, true).then_some(inner)
+}
+
+fn proof_action(current: &Value) -> bool {
+    nested_merge(current).is_some()
+}
 
 // Keep the field order of the original journal key. A request also carries
 // other fields, including its eventual outcome, that must not enter the key.
@@ -376,10 +419,10 @@ pub(crate) fn check(
     {
         return None;
     }
-    let policy = if high_bar(project, task) {
-        Rule::AlwaysAsk
-    } else {
-        Rule::CheckCoverage
+    let review = review_at_filing(project, task);
+    let policy = match review {
+        Review::High | Review::Unknown => Rule::AlwaysAsk,
+        Review::Standard | Review::Unbound => Rule::CheckCoverage,
     };
     let rows = auth::requests(Some(project), &[]).ok()?;
     let checkout = paths::checkout(&project.root);
@@ -410,36 +453,50 @@ pub(crate) fn check(
     }) {
         return None;
     }
-    let why = reason(&rows, &current, now)?;
     if policy.decide(false, true, false) != "check" {
         return None;
     }
-    let key = check_key(&current, task, &decision.mark);
-    if !first_check(&key, now) {
-        return None;
-    }
-    let (cause, detail) = match why {
-        Check::PriorProof => (
+    let (cause, detail) = match reason(&rows, &current, now) {
+        None if review == Review::Standard && proof_action(&current) => (
+            "proof_state",
+            shadow::probe::advice(&rows, now.timestamp(), decision, command)?,
+        ),
+        None => return None,
+        Some(Check::PriorProof) => (
             "proof",
             "This task already asked about a proof command ending in this pinned merge. Check the earlier request, repository, head and actual PR state before retrying without the wrapper. Never transfer approval.",
         ),
-        Check::PriorRequest if decision.rule == "shared-change.pull-request-merge" => (
+        Some(Check::PriorRequest) if decision.rule == "shared-change.pull-request-merge" => (
             "receipt",
             "A related merge was already requested. Check the original checkout, receipt, PR head and actual merge result. A squash commit SHA can differ from the original head. Never reuse the earlier approval.",
         ),
-        Check::PriorRequest => (
+        Some(Check::PriorRequest) => (
             "receipt",
             "A related command was already requested. Check its original checkout, receipt and actual result. An answer cannot transfer to another command or checkout.",
         ),
-        Check::Withdrawals if decision.rule.ends_with("protected-push") => (
+        Some(Check::Withdrawals) if decision.rule.ends_with("protected-push") => (
             "withdrawals",
             "Recent similar requests were withdrawn. Check the target ref and whether a local test fixture would suffice.",
         ),
-        Check::Withdrawals => (
+        Some(Check::Withdrawals) => (
             "withdrawals",
             "Recent similar requests were withdrawn. Check the pull request state, head and existing work before asking to merge.",
         ),
     };
+    let key = check_key(&current, task, &decision.mark);
+    offer(project, key, cause, detail, now)
+}
+
+fn offer(
+    project: &Project,
+    key: String,
+    cause: &str,
+    detail: &str,
+    now: util::Moment,
+) -> Option<String> {
+    if !first_check(&key, now) {
+        return None;
+    }
     journal::log(
         "auth.preflight",
         Some(project),
@@ -460,8 +517,11 @@ pub(crate) fn check(
 fn follow_up(rows: &[Value], checks: &BTreeMap<&str, util::Moment>, now: util::Moment) -> Value {
     let mut first_filing = BTreeMap::new();
     let window = chrono::Duration::seconds(RETRY_SECONDS);
-    for row in rows {
-        if row["origin"] != "tripwire" || !eligible(row) || field(row, "fingerprint").is_empty() {
+    let retained = if checks.is_empty() { &[] } else { rows };
+    for row in retained {
+        if (row["origin"] != "tripwire" || !eligible(row)) && head::repository(row).is_none()
+            || field(row, "fingerprint").is_empty()
+        {
             continue;
         }
         let key = check_key(row, field(row, "task"), field(row, "fingerprint"));
@@ -520,14 +580,17 @@ pub(super) fn observations(
     let project_id = project.id();
     let events = journal::tail(
         usize::MAX,
-        &["auth.preflight", "auth.form_repeat"],
+        &["auth.preflight", "auth.form_repeat", "auth.terminal_repeat"],
         if everywhere { "" } else { &project_id },
     );
     let ids: BTreeSet<_> = rows.iter().map(|r| field(r, "id")).collect();
     let place = util::digest(&auth::project_key(Some(project)), 32);
     let mut checks = BTreeMap::new();
+    let mut proof_checks = BTreeMap::new();
+    let mut head_checks = BTreeMap::new();
     let mut check_times = BTreeSet::new();
     let mut repeats = BTreeSet::new();
+    let mut terminal_repeats = BTreeSet::new();
     for e in &events {
         let Ok(at) = util::parse_iso(field(e, "ts")) else {
             continue;
@@ -542,14 +605,29 @@ pub(super) fn observations(
             check_times.insert((field(e, "key"), at));
             let start = checks.entry(field(e, "key")).or_insert(at);
             *start = (*start).min(at);
+            if e["cause"] == "proof_state" {
+                let proof = proof_checks.entry(field(e, "key")).or_insert(at);
+                *proof = (*proof).min(at);
+            } else if e["cause"] == "missing_head" {
+                let head = head_checks.entry(field(e, "key")).or_insert(at);
+                *head = (*head).min(at);
+            }
         }
-        if e["kind"] == "auth.form_repeat" && ids.contains(field(e, "request")) {
-            repeats.insert(field(e, "request"));
+        let id = field(e, "request");
+        if !id.is_empty() && ids.contains(id) {
+            if e["kind"] == "auth.form_repeat" {
+                repeats.insert(id);
+            } else if e["kind"] == "auth.terminal_repeat" {
+                terminal_repeats.insert(id);
+            }
         }
     }
     json!({"days":7,"distinct_checks":checks.len(),"follow_up":follow_up(rows,&checks,now),
+        "proof_state":{"distinct_checks":proof_checks.len(),"follow_up":follow_up(rows,&proof_checks,now)},
+        "missing_head":{"distinct_checks":head_checks.len(),"follow_up":follow_up(rows,&head_checks,now)},
         "repeat_check_events":check_times.len()-checks.len(),
-        "requests_with_repeat_form_held":repeats.len()})
+        "requests_with_repeat_form_held":repeats.len(),
+        "requests_with_repeat_terminal_held":terminal_repeats.len()})
 }
 
 #[cfg(test)]
@@ -582,6 +660,40 @@ mod tests {
     }
 
     const PINNED: &str = "gh pr merge 12 -R org/shop --squash --match-head-commit 1111111111111111111111111111111111111111";
+
+    #[test]
+    fn proof_state_requires_one_literal_merge_bound_to_the_active_task() {
+        let _home = crate::testutil::Home::new("proof-state-");
+        let command = format!("cd . && harness prove -t T-demo -- {PINNED}");
+        let mut r = merge(0, &command);
+        assert!(proof_action(&r));
+        for invalid in [
+            command.replace("T-demo", "T-other"),
+            command.replace("-t T-demo ", ""),
+            command.replace("org/shop", "other/shop"),
+            command.replace("--squash", "--admin --squash"),
+            command.replace("cd .", PINNED),
+            command.replace("cd .", "gh api -X PUT repos/org/shop/pulls/3/merge"),
+            command.replace("cd .", "gh -R org/shop pr merge 3 --merge"),
+            command.replace("cd .", "glab mr accept 3"),
+            format!("{command} && echo ok"),
+            format!("echo ignored # {command}"),
+        ] {
+            assert!(!proof_action(&merge(0, &invalid)), "{invalid}");
+        }
+        r["id"] = json!("R-demo");
+        r["state"] = json!("withdrawn");
+        r["via"] = json!("asker");
+        r["decided"] = json!(util::iso(at(0) + chrono::Duration::seconds(5)));
+        r.as_object_mut().unwrap().remove("used");
+        let report = estimate(std::slice::from_ref(&r), at(1));
+        assert_eq!(
+            report["proof_state_shape"],
+            json!({"matches":1,"rapid_withdrawals":1})
+        );
+        r["fingerprint"] = json!("wrong");
+        assert!(!proof_action(&r));
+    }
 
     #[test]
     fn approval_preflight_counts_later_checks_without_moving_the_first_window() {

@@ -854,8 +854,9 @@ pub fn protected_push(segment: &Segment, context: &Context) -> Option<Hit> {
     ))
 }
 
-/// Merging a pull request. Which branch it goes to is on the server, and a hook does not ask there.
-pub fn pull_request_merge(segment: &Segment, context: &Context) -> Option<Hit> {
+/// Parse without consulting today's checkout. A recognized merge with no
+/// explicit repository returns Some(None). Only the live gate resolves it.
+pub(crate) fn merge_repository(segment: &Segment) -> Option<Option<String>> {
     if !matches!(segment.name(), "gh" | "glab") {
         return None;
     }
@@ -908,6 +909,12 @@ pub fn pull_request_merge(segment: &Segment, context: &Context) -> Option<Hit> {
         }
         _ => return None,
     };
+    Some(named)
+}
+
+/// Merging a pull request. Which branch it goes to is on the server, and a hook does not ask there.
+pub fn pull_request_merge(segment: &Segment, context: &Context) -> Option<Hit> {
+    let named = merge_repository(segment)?;
     let repository = named.map(|name| name.to_lowercase()).unwrap_or_else(|| {
         let directory = if segment.cwd.is_empty() {
             context.cwd

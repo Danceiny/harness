@@ -227,6 +227,14 @@ card, and your yes or no settles all that wait at that moment. A worktree that a
 answer is stretched to cover it. Each worktree uses its yes the next time it looks at its file, and asks again if
 that takes longer than an approval holds.
 
+If several checkouts file the same ordinary contract change while a channel is still
+accepting the first notification, they wait for its receipt before sending another.
+Filing and answering remain available. If delivery fails, another checkout can try.
+Withdrawing also stays available. If all requests are withdrawn during delivery,
+a late card gets one cancellation under its own ID. A failed delivery gets none.
+If the notification lock is unavailable, a repeat is possible. Red lines and active
+freezes keep separate notices.
+
 What makes it the same question is its words, and each sentence says what gives way and what takes its place:
 ``project check `lint` changed (run: `make lint` -> `true`)``. Another check added to the file is in force without a
 question, so it neither asks a waiting question again nor reopens one you answered with no. A request made on a red
@@ -890,22 +898,68 @@ Three counts explain why an action can stop without a human refusal.
 - `harness auth replay --everywhere` reports retained policy stop events in `policy_blocks`.
   The self-approval guard also protects authority files and hooks. Some stops have no project,
   so this field is null in project-only reports. Retried tool calls can produce multiple events.
+  Within this guard, `self_approval_details` counts hooks that blocked a human-only
+  decision (`human_decision`), other guard stops and unclassified events. Older or
+  unknown tags stay unclassified. A hook blocking a human-only decision tells the
+  agent that it filed no request. Check the original action for an existing pending
+  request before asking the human. No stop counts as an answer.
+  In the all-project report, `policy_repeats` groups stops by session and rule. Each event
+  after the first in a group is a repeat. The ten- and sixty-second counts include ties
+  and measure the gap from the preceding event in that group. A session repeating multiple
+  rules counts once in `repeated_sessions`. Missing identifiers go to `ungrouped`.
+  Repeats need not be the same command or an interruption.
 - `over_budget` counts retained requests that outlasted their task's wait budget. A person can
   still approve them. Only approvals strictly after the marker count as later. Same-second
   outcomes are ambiguous. Invalid timing is reported separately.
+  `over_budget_outcomes` assigns each valid wait one outcome. A later approval counts even
+  after it expires. An expiry without answer evidence, withdrawal, explicit refusal, pending
+  request, tied time and other outcomes remain separate. Keyboard defaults fall under other.
 - `expirations` separates requests that expired after approval, those with no evidence of
   an answer, and unknowns. An expired request cannot be used. Its state alone says nothing
   about whether the work happened. A single decision may cover multiple requests.
 
 `abstention_causes` separates missing context, unseen scenarios, sparse evidence and conflicting answers.
+Requests without a project (including the placeholder `-`) stay in the denominator. They cannot supply
+precedent for each other. Empty scenarios and scopes cannot supply precedent either.
 The offline `merge_hypothesis` asks what would happen if a single, task-bound ordinary PR merge with an
 explicit matching repository, command fingerprint and full head pin predicted approval, and an explicit
 administrator override predicted refusal. A contrary example for that kind of merge in the same project
 and repository suspends the guess. Other requests keep the adaptive prediction. The comparison keeps
 the same denominator, time split and requirement for both outcomes in the frozen test. Its scores are
-exploratory. Retained fields may have changed on retry, and a test designed after seeing historical
-cases needs fresh validation. Its `target_met` applies only to the experiment. It cannot affect a live
+exploratory. On a retry that changes the review, the ledger preserves the prior route, level, freeze
+and checkout presence for this comparison. A retry cannot change the first snapshot. The current
+review still governs execution. Older records may already have changed before capture. Its
+`target_met` applies only to the experiment. It cannot affect a live
 request, the main score or permission.
+
+Read `merge_hypothesis.rolling_audit` and `merge_hypothesis.holdout_audit` for the candidate's
+own abstentions. A suspended guess counts under `challenged` alone. The other four reasons
+follow the history model. `on_baseline_abstentions` scores only the questions the history model
+left open, including wrong predictions of approval. `lost_correct` counts previously correct
+answers the candidate missed or left open. The top-level `target_met` measures the history-only
+baseline, whose first question always lacks precedent. For the candidate's full test, read
+`decision_validation.target_met`.
+
+`decision_validation` also checks whether the frozen predictions stand up on separate tasks.
+It groups records by project and task, linking all copies of a shared contract and matching
+explicit repository and PR numbers even across head changes and verified proof wrappers.
+A group spanning the time split counts as overlap. Missing task or project information makes
+the group unknown. Unresolved merges on either side make the repository's merge groups
+unknown and prevent the candidate from qualifying. These rows
+remain in the full scores. The candidate requires perfect rolling and frozen scores, no
+overlap or unknown groups in the frozen set, at least two independent groups there and
+explicit decisions of both kinds. This audit never supplies features to the model.
+
+`notification_events` links approval-channel events to retained requests. It counts
+approval messages, withdrawals and unrecognized titles separately. `delivered` means
+the channel accepted a message. `failed` includes an unconfigured channel.
+`repeat_deliveries` counts additional successful messages of the same kind on one ID.
+The groups `all`, `contract`, `ordinary_shared` and `rapid_withdrawals` overlap.
+The last group uses the withdrawal target below. A request without its own event may
+have shared another checkout's card. `contract.shared_with_receipt` counts those
+without a direct successful approval notice whose retained link points to a delivered
+card for the same terms in another checkout. A withdrawal goes against the ID on
+the original card. These counts cannot show whether anyone read a message.
 
 The separate `shadow` section asks whether the requester will withdraw an ordinary shared
 change in under 30 seconds with no recorded answer or external merge observation.
@@ -939,8 +993,8 @@ Pausing distillation and managed profiles disable this personal prediction.
   seven days from filing. The frozen estimate uses only counterexamples known at the split.
   These estimates count opportunities, including filings with no recorded check or review
   level. They cannot measure prompts shown or prevented. The live clue requires local
-  distillation, yields to answer evidence and skips high-bar tasks. It never files,
-  delays or authorizes an operation.
+  distillation, yields to answer evidence and skips high-bar tasks. The read-only command
+  never files, delays or authorizes an operation.
 - `observed` counts predictions and abstentions actually logged at filing. The existing
   local request journal adds a binding, a feature code, model version, suggested action
   and score in basis points when available. `settled` excludes unfinished or unresolvable
@@ -981,10 +1035,26 @@ An agent that declares a single, literal `gh pr merge` with a numeric PR, a merg
 a full `--match-head-commit` can prepare the tool's own request. The repository scope must
 match what the tripwire reads. After the PR number, the method, optional repository and head
 can appear in any order. Reordering them between filing and execution changes the command.
-This applies with local distillation on, counting off and
-ordinary shared-change policy. Older declarations keep their original meaning. The prepared
+This applies with local distillation on and ordinary shared-change policy. With counting
+enabled, the command must also name the repository explicitly. A new prepared answer
+cannot accumulate or become a standing grant. Older declarations keep their original meaning. The prepared
 answer is for one exact command in the original checkout. The tool gate consumes it.
 A fresh refusal holds for that request's lifetime. Changing the head needs a new decision.
+
+For a standard-review task, an agent declaring an explicit repository and PR without
+a head can first get a reminder to verify the PR state and reviewed commit. This works
+even on a first encounter. A resolved example in the same project and repository in
+the last seven days suspends the reminder unless the requester withdrew it without
+recorded answer evidence. Only matching ordinary declarations inform this check.
+The reminder runs no command. It cannot pin a new commit on the human's behalf.
+Use the normal gate for the verified command. The tool hook does not wait for this check.
+`preflight_estimate.missing_head` separates first encounters from earlier evidence and
+counterexamples. `observed_preflight.missing_head` links exact retries only. A later
+pinned request is different, so an absent link cannot establish a saved interruption.
+
+For an ordinary agent declaration, a documented refusal also stops an identical retry
+in the same task and checkout for the request lifetime, including an explicit wait.
+Without a task this needs the same named session. An expired wait is no evidence of refusal.
 
 If another checkout or an earlier filing may already cover the work, check the actual result
 first. The same check applies when two distinct commands among the last three outcomes for
@@ -1005,13 +1075,22 @@ the same task and checkout can also get a reminder to check the earlier question
 The original question must still be pending for less than a day or have been withdrawn by its
 requester less than fifteen minutes ago without evidence of an answer. The estimate counts
 these matches under `prior_proof`. Neither command can use the other's answer.
+Even without a previous request, the tool hook can ask the agent to inspect the PR first
+when a proof command names the current standard-review task and ends in a single pinned
+merge. A refusal on that target or a contrary proof example within the seven-day window
+disables this hint. An exact retry within fifteen minutes uses normal authorization.
+`preflight_estimate.proof_state_shape` counts matching commands and rapid withdrawals
+before applying those live checks. `observed_preflight.proof_state` follows actual hints
+and filings separately. Neither count establishes a saved interruption.
 Only requester withdrawals with no recorded answer can teach the withdrawal check.
 The `withdrawal_breakdown` in the estimate and follow-up distinguishes these from withdrawals
 after an answer, confirmed automatic closures and unknown sources. Missing evidence of an answer
 cannot establish that the human was undisturbed.
 
 During an interactive retry the agent can get a receipt check instead of another form
-instruction for up to 90 seconds. When guidance resumes, concurrent retries check the
+or terminal instruction for up to 90 seconds. The channels use separate timers so a
+restored form can appear immediately. `requests_with_repeat_terminal_held` counts
+requests with repeated terminal guidance held back. When guidance resumes, concurrent retries check the
 same receipt for up to five seconds from that offer. Checks never extend either window.
 Both waits are bounded by the task budget. A Codex form answer does
 not establish that an external notification works. Both retry clocks use bounded private

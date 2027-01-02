@@ -1,5 +1,7 @@
 //! Local, advisory only. Rebuild from retained answers so withdrawal and
 //! retention take effect without a second copy of the authorization ledger.
+mod attention;
+mod independence;
 mod merge;
 pub(crate) mod preflight;
 pub(crate) mod shadow;
@@ -45,6 +47,8 @@ fn label(row: &Value) -> Option<bool> {
 
 struct Case<'a> {
     row: &'a Value,
+    // Copies of one contract settle together but can link several tasks.
+    sibling_tasks: Vec<&'a str>,
     opened: util::Moment,
     answered: util::Moment,
     yes: bool,
@@ -69,9 +73,11 @@ fn cases(rows: &[Value], now: util::Moment) -> Vec<Case<'_>> {
             .find(|p| p.answered == answered && p.yes == yes && auth::same_question(p.row, row))
         {
             prior.opened = prior.opened.min(opened);
+            prior.sibling_tasks.push(field(row, "task"));
         } else {
             out.push(Case {
                 row,
+                sibling_tasks: Vec::new(),
                 opened,
                 answered,
                 yes,
@@ -132,6 +138,32 @@ impl History {
         None
     }
 }
+fn missing_context(project: &str, scenario: &str, scope: &str) -> bool {
+    matches!(project.trim(), "" | auth::NO_PROJECT)
+        || scenario.trim().is_empty()
+        || scope.trim().is_empty()
+}
+
+// A retry can change the live review. Only replay can read this projection.
+// Copy just the changed records and never infer a checkout identifier.
+fn at_opening(row: &Value) -> Option<std::borrow::Cow<'_, Value>> {
+    let Some(review) = row.get("opening_review") else {
+        return Some(std::borrow::Cow::Borrowed(row));
+    };
+    let mut first = row.clone();
+    first["origin"] = json!(review["origin"].as_str()?);
+    first["level"] = json!(review["level"].as_str()?);
+    if !review["has_checkout"].as_bool()? {
+        first.as_object_mut()?.remove("checkout");
+    }
+    if review["frozen"].as_bool()? {
+        first["freeze"] = json!(true);
+    } else {
+        first.as_object_mut()?.remove("freeze");
+    }
+    Some(std::borrow::Cow::Owned(first))
+}
+
 fn history(
     cases: &[Case<'_>],
     at: util::Moment,
@@ -140,11 +172,14 @@ fn history(
     scope: &str,
 ) -> History {
     let mut h = History::default();
-    if project.is_empty() || scenario.is_empty() || scope.is_empty() {
+    if missing_context(project, scenario, scope) {
         return h;
     }
     for c in cases.iter().take_while(|c| c.answered < at) {
-        if field(c.row, "project") != project || field(c.row, "scenario") != scenario {
+        if field(c.row, "project") != project
+            || field(c.row, "scenario") != scenario
+            || field(c.row, "scope").trim().is_empty()
+        {
             continue;
         }
         h.scenario.vote(c.yes);
@@ -157,6 +192,32 @@ fn history(
         }
     }
     h
+}
+
+#[derive(Default, Serialize)]
+struct Causes {
+    unseen: usize,
+    missing_context: usize,
+    sparse: usize,
+    conflict: usize,
+}
+
+impl Causes {
+    fn observe(&mut self, row: &Value, history: &History) {
+        if missing_context(
+            field(row, "project"),
+            field(row, "scenario"),
+            field(row, "scope"),
+        ) {
+            self.missing_context += 1;
+        } else if history.scenario.yes + history.scenario.no == 0 {
+            self.unseen += 1;
+        } else if history.scenario.yes > 0 && history.scenario.no > 0 {
+            self.conflict += 1;
+        } else {
+            self.sparse += 1;
+        }
+    }
 }
 
 #[derive(Default, Serialize)]
@@ -206,8 +267,10 @@ fn routing(rows: &[Value], now: util::Moment) -> Routing {
         if at > now {
             continue;
         }
-        let mut pending = row.clone();
-        pending["state"] = json!(auth::PENDING);
+        let Some(mut pending) = at_opening(row) else {
+            continue;
+        };
+        pending.to_mut()["state"] = json!(auth::PENDING);
         let Some(seconds) = grace(rows, &pending, at) else {
             continue;
         };
@@ -235,7 +298,8 @@ fn replay(rows: &[Value], now: util::Moment) -> Value {
     let mut states = BTreeMap::new();
     let mut adaptive = Score::default();
     let mut pilot = merge::Pilot::new(&data);
-    let (mut sparse, mut conflicting, mut missing_context) = (0usize, 0usize, 0usize);
+    let mut forecasts = vec![None; data.len()];
+    let mut causes = Causes::default();
     let mut frozen = Score::default();
     let mut validation_denied = 0;
     let mut validation_legacy = 0;
@@ -283,19 +347,10 @@ fn replay(rows: &[Value], now: util::Moment) -> Value {
         }
         let prediction = h.predict();
         if prediction.is_none() {
-            if ["project", "scenario", "scope"]
-                .iter()
-                .any(|k| field(c.row, k).is_empty())
-            {
-                missing_context += 1;
-            } else if h.scenario.yes > 0 && h.scenario.no > 0 {
-                conflicting += 1;
-            } else if h.scenario.yes + h.scenario.no > 0 {
-                sparse += 1;
-            }
+            causes.observe(c.row, &h);
         }
         adaptive.observe(prediction, c.yes);
-        pilot.observe(&data, index, c.opened, prediction, false);
+        pilot.observe(&data, index, c.opened, &h, false);
         if let Some(split) = cutoff.filter(|t| c.opened >= *t) {
             let prior = history(
                 &data,
@@ -305,7 +360,7 @@ fn replay(rows: &[Value], now: util::Moment) -> Value {
                 field(c.row, "scope"),
             );
             frozen.observe(prior.predict(), c.yes);
-            pilot.observe(&data, index, split, prior.predict(), true);
+            forecasts[index] = pilot.observe(&data, index, split, &prior, true);
             validation_denied += usize::from(!c.yes);
             validation_legacy += usize::from(legacy_tty_denial(c));
         }
@@ -321,6 +376,12 @@ fn replay(rows: &[Value], now: util::Moment) -> Value {
     let denied = data.iter().filter(|c| !c.yes).count();
     let tested = frozen.correct + frozen.wrong + frozen.abstained;
     let both_classes = validation_denied > validation_legacy && validation_denied < tested;
+    let validation = independence::report(&data, cutoff, &forecasts);
+    let hypothesis = pilot.report(data.len(), tested, both_classes);
+    // Keep the history-only benchmark unchanged. A structural candidate
+    // must clear the full denominator AND the independent frozen test.
+    let candidate_met =
+        hypothesis["target_met"] == true && validation["eligible_for_target"] == true;
     json!({"schema":"harness.auth.replay/v1","total":rows.len(),"states":states,"labeled":data.len(),
         "unscored_or_duplicate":rows.len()-data.len(),"denied":denied,
         "once":data.iter().filter(|c| first(c.row)["once"]==true).count(),
@@ -331,9 +392,9 @@ fn replay(rows: &[Value], now: util::Moment) -> Value {
         "implicit_denials":rows.iter().filter(|r|implicit_denial(r)).count(),
         "legacy_tty_denials":data.iter().filter(|c|legacy_tty_denial(c)).count(),
         "cold_start":cold,"adaptive":adaptive,
-        "abstention_causes":{"unseen":cold-missing_context,"missing_context":missing_context,
-            "sparse":sparse,"conflict":conflicting},
-        "merge_hypothesis":pilot.report(data.len(),tested,both_classes),
+        "abstention_causes":causes,
+        "merge_hypothesis":hypothesis,
+        "decision_validation":{"independence":validation,"target_met":candidate_met},
         "holdout":{"start":cutoff.map(util::iso),"total":tested,"denied":validation_denied,"adaptive":frozen},
         "routing_estimate":routing(rows,now),
         "preflight_estimate":preflight::estimate(rows,now),
@@ -395,28 +456,83 @@ fn observed(rows: &[Value], events: &[Value], now: util::Moment) -> Value {
 
 // A policy stop happens before filing, so it may have neither a project
 // nor a request. Keep these events separate from all answer denominators.
-fn policy_blocks(events: &[Value], now: util::Moment) -> Value {
+fn policy_blocks(events: &[Value], now: util::Moment) -> (Value, Value, Value) {
     let (mut guard, mut push, mut other) = (0usize, 0usize, 0usize);
+    let (mut human, mut protected) = (0usize, 0usize);
+    let mut sessions = BTreeMap::<&str, BTreeMap<&str, Vec<util::Moment>>>::new();
+    let mut ungrouped = 0usize;
     for event in events {
-        if event["kind"] != "auth.deny"
-            || !util::parse_iso(field(event, "ts")).is_ok_and(|t| t <= now)
-        {
+        if event["kind"] != "auth.deny" {
             continue;
         }
+        let Some(at) = util::parse_iso(field(event, "ts"))
+            .ok()
+            .filter(|t| *t <= now)
+        else {
+            continue;
+        };
+        let session = field(event, "session").trim();
+        let rule = field(event, "rule").trim();
+        if [session, rule].iter().any(|s| {
+            matches!(*s, "" | "-" | "?" | "00000000-0000-0000-0000-000000000000")
+                || ["unknown", "none", "null", "n/a"]
+                    .iter()
+                    .any(|x| s.eq_ignore_ascii_case(x))
+        }) {
+            ungrouped += 1;
+        } else {
+            sessions
+                .entry(session)
+                .or_default()
+                .entry(rule)
+                .or_default()
+                .push(at);
+        }
         match field(event, "rule") {
-            "self-approval" => guard += 1,
+            "self-approval" => {
+                guard += 1;
+                // Never try to reconstruct the guard from a truncated
+                // command or interpret a stop as a person's decision.
+                match field(event, "guard") {
+                    "human_decision" => human += 1,
+                    "other" => protected += 1,
+                    _ => {}
+                }
+            }
             "shared-change.protected-push" => push += 1,
             _ => other += 1,
         }
     }
-    json!({"events":guard+push+other,"self_approval_guard":guard,"protected_push":push,"other":other})
+    // A session can repeat more than one rule. Count it once, but only
+    // compare adjacent stops on the same rule, including same-second stops.
+    let (mut repeated, mut repeats, mut short, mut minute) = (0usize, 0usize, 0usize, 0usize);
+    for rules in sessions.values_mut() {
+        repeated += usize::from(rules.values().any(|times| times.len() > 1));
+        for times in rules.values_mut() {
+            times.sort_unstable();
+            for pair in times.windows(2) {
+                let gap = pair[1] - pair[0];
+                repeats += 1;
+                short += usize::from(gap <= chrono::Duration::seconds(10));
+                minute += usize::from(gap <= chrono::Duration::seconds(60));
+            }
+        }
+    }
+    (
+        json!({"events":guard+push+other,"self_approval_guard":guard,"protected_push":push,"other":other}),
+        json!({"human_decision":human,"other":protected,"unclassified":guard-human-protected}),
+        json!({"sessions":sessions.len(),"repeated_sessions":repeated,"repeat_events":repeats,
+            "within_10s":short,"within_60s":minute,"ungrouped":ungrouped}),
+    )
 }
 
 // Request counts, including sibling checkouts. An overrun only marks the
 // end of a task's wait budget. It can precede either approval or expiry.
-fn wait_outcomes(rows: &[Value], now: util::Moment) -> (Value, Value) {
+fn wait_outcomes(rows: &[Value], now: util::Moment) -> (Value, Value, Value) {
     let (mut approved, mut unanswered, mut unknown) = (0usize, 0usize, 0usize);
     let (mut waits, mut later, mut used, mut tied, mut invalid) =
+        (0usize, 0usize, 0usize, 0usize, 0usize);
+    let (mut withdrawn, mut expired, mut denied, mut pending, mut other) =
         (0usize, 0usize, 0usize, 0usize, 0usize);
     for row in rows {
         let mark = field(row, "overtime");
@@ -429,14 +545,14 @@ fn wait_outcomes(rows: &[Value], now: util::Moment) -> (Value, Value) {
         let has_yes = matches!(field(row, "state"), "approved" | "used" | "expired")
             && !matches!(field(row, "via"), "" | "asker")
             && ordered;
+        let no_answer = ordered
+            && field(row, "via").is_empty()
+            && field(row, "by").is_empty()
+            && row.get("prior_denial").is_none();
         if row["state"] == "expired" {
             if has_yes {
                 approved += 1;
-            } else if ordered
-                && field(row, "via").is_empty()
-                && field(row, "by").is_empty()
-                && row.get("prior_denial").is_none()
-            {
+            } else if no_answer {
                 unanswered += 1;
             } else {
                 unknown += 1;
@@ -457,18 +573,33 @@ fn wait_outcomes(rows: &[Value], now: util::Moment) -> (Value, Value) {
             continue;
         }
         waits += 1;
+        // Count one final outcome per wait. A reconsidered approval still
+        // resolves the wait, even if first() supplies a no for training.
         if end == Some(at) {
             tied += 1;
         } else if has_yes {
             later += 1;
             used += usize::from(row["state"] == "used");
+        } else {
+            match field(row, "state") {
+                "withdrawn" => withdrawn += 1,
+                "expired" if no_answer => expired += 1,
+                "denied" if auth::explicit_denial(row) => denied += 1,
+                auth::PENDING => pending += 1,
+                _ => other += 1,
+            }
         }
     }
     (
         json!({"after_approval":approved,"without_answer_evidence":unanswered,"unknown":unknown}),
         json!({"requests":waits,"approved_later":later,"used_after_approval":used,"ambiguous_order":tied,"invalid_timing":invalid}),
+        json!({"approved_later":later,"withdrawn":withdrawn,"expired_without_answer":expired,
+            "explicit_denial":denied,"pending":pending,"ambiguous_order":tied,"other":other}),
     )
 }
+
+#[cfg(test)]
+mod stops;
 
 pub(crate) fn report(project: &Project, everywhere: bool) -> util::Result<Value> {
     if !super::permits_local_recall(project) {
@@ -477,20 +608,25 @@ pub(crate) fn report(project: &Project, everywhere: bool) -> util::Result<Value>
     let rows = auth::requests((!everywhere).then_some(project), &[])?;
     let now = util::now();
     let mut result = replay(&rows, now);
-    let mut kinds = vec!["auth.prompt_deferred", "auth.request"];
+    let mut kinds = vec!["auth.prompt_deferred", "auth.request", "notify"];
     if everywhere {
         kinds.push("auth.deny");
     }
     let events = crate::journal::tail(usize::MAX, &kinds, "");
-    result["policy_blocks"] = if everywhere {
+    let (blocks, guards, repeats) = if everywhere {
         policy_blocks(&events, now)
     } else {
-        Value::Null
+        (Value::Null, Value::Null, Value::Null)
     };
-    let (expirations, over_budget) = wait_outcomes(&rows, now);
+    result["policy_blocks"] = blocks;
+    result["self_approval_details"] = guards;
+    result["policy_repeats"] = repeats;
+    let (expirations, over_budget, outcomes) = wait_outcomes(&rows, now);
     result["expirations"] = expirations;
     result["over_budget"] = over_budget;
+    result["over_budget_outcomes"] = outcomes;
     result["shadow"] = shadow::report(&rows, &events, now);
+    result["notification_events"] = attention::report(&rows, &events, now);
     result["observed_routing"] = observed(&rows, &events, now);
     result["observed_preflight"] = preflight::observations(project, everywhere, &rows, now);
     Ok(result)
@@ -634,7 +770,14 @@ fn may_wait(request: &Value) -> bool {
 // Preserve the original channel on first contact, after a refusal, on a
 // missed latest delivery, or when there is no time left to wait.
 fn grace(rows: &[Value], request: &Value, now: util::Moment) -> Option<i64> {
-    if request["notified"] != true || !may_wait(request) {
+    if request["notified"] != true
+        || !may_wait(request)
+        || missing_context(
+            field(request, "project"),
+            field(request, "scenario"),
+            field(request, "scope"),
+        )
+    {
         return None;
     }
     let start = util::parse_iso(field(request, "created")).ok()?;
@@ -674,6 +817,7 @@ fn grace(rows: &[Value], request: &Value, now: util::Moment) -> Option<i64> {
         // human replied through another interface. Only delivered requests
         // of this origin can establish a response-time precedent.
         if row["notified"] != true
+            || field(row, "scope").trim().is_empty()
             || field(request, "origin").is_empty()
             || row["origin"] != request["origin"]
         {
@@ -722,16 +866,14 @@ fn offer_window(value: &Value) -> Option<(i64, i64)> {
     Some((value.get("recovery")?.as_i64()?, RECOVERY))
 }
 
-// Sending a form instruction does not prove a person saw it. Serialize the
+// Suggesting a channel does not prove a person saw it. Serialize the
 // first suggestion with receipt writes, and let normal guidance recover if
 // its presenter disappeared. Neither a retry nor a new session buys more time.
-fn repeat_offer(project: &Project, request: &Value, budget: i64) -> Option<String> {
-    if !matches!(
-        field(request, "origin"),
-        "declared" | "tripwire" | "contract"
-    ) || crate::hooks::chat_unavailable().is_some()
-    {
-        return None;
+fn repeat_offer(project: &Project, request: &Value, budget: i64, terminal: bool) -> Option<String> {
+    match field(request, "origin") {
+        "declared" | "tripwire" => {}
+        "contract" if !terminal => {}
+        _ => return None,
     }
     let id = field(request, "id");
     let path = crate::paths::auth_state();
@@ -767,7 +909,10 @@ fn repeat_offer(project: &Project, request: &Value, budget: i64) -> Option<Strin
     let cache = crate::paths::home().join("approval-forms.json");
     let mut offers = util::read_json_or(&cache, json!({})).ok()?;
     let map = offers.as_object_mut()?;
-    let key = util::digest(&format!("{id}|{opened}"), 64);
+    // Preserve existing form keys. A terminal suggestion cannot suppress
+    // the first interactive offer for this receipt, or vice versa.
+    let prefix = if terminal { "terminal|" } else { "" };
+    let key = util::digest(&format!("{prefix}{id}|{opened}"), 64);
     let stamp = now.timestamp();
     let mut seconds = 0;
     if let Some(value) = map.get(&key) {
@@ -795,15 +940,28 @@ fn repeat_offer(project: &Project, request: &Value, budget: i64) -> Option<Strin
         return None;
     }
     drop(guard);
+    let (event, channel) = if terminal {
+        ("auth.terminal_repeat", "A terminal reply")
+    } else {
+        ("auth.form_repeat", "A form")
+    };
     crate::journal::log(
-        "auth.form_repeat",
+        event,
         Some(project),
         vec![("request", json!(id)), ("wait_seconds", json!(seconds))],
     );
-    Some(format!("A form was already suggested. Do not prompt again. Continue independent work. Check `harness auth wait {id} --timeout {seconds}s`. Respect cancellation. Never proceed without approval."))
+    Some(format!("{channel} was already suggested. Do not prompt again. Continue independent work. Check `harness auth wait {id} --timeout {seconds}s`. Respect cancellation. Never proceed without approval."))
 }
 
 pub(crate) fn quiet_wait(project: &Project, request: &Value) -> Option<String> {
+    quiet_wait_for(
+        project,
+        request,
+        std::env::var_os("CODEX_THREAD_ID").is_some(),
+    )
+}
+
+pub(crate) fn quiet_wait_for(project: &Project, request: &Value, codex: bool) -> Option<String> {
     static ID: std::sync::LazyLock<regex::Regex> =
         std::sync::LazyLock::new(|| regex::Regex::new(r"^R-[0-9]{8}-[0-9a-f]{6}$").unwrap());
     if !ID.is_match(field(request, "id"))
@@ -821,8 +979,12 @@ pub(crate) fn quiet_wait(project: &Project, request: &Value) -> Option<String> {
         return None;
     }
     let rows = auth::requests(Some(project), &[]).ok()?;
+    // A driven prompt cannot carry a human reply, but a separate
+    // registered presenter can still show the first Codex form.
+    let terminal = crate::hooks::chat_unavailable().is_some()
+        && !(codex && crate::hooks::chat_approval_enabled());
     let Some(remaining) = grace(&rows, request, util::now()) else {
-        return repeat_offer(project, request, budget);
+        return repeat_offer(project, request, budget, terminal);
     };
     let remaining = remaining.min(budget);
     let id = field(request, "id");
@@ -833,7 +995,12 @@ pub(crate) fn quiet_wait(project: &Project, request: &Value) -> Option<String> {
         Some(project),
         vec![("request", json!(id)), ("wait_seconds", json!(remaining))],
     );
-    Some(format!("The notification channel accepted this request. Avoid a second prompt. Continue independent work. Check the receipt with `harness auth wait {id} --timeout {remaining}s`. If still pending afterwards, use the registered form once. Never proceed without approval."))
+    let fallback = if !terminal {
+        "use the registered form once"
+    } else {
+        "offer the human the terminal option once"
+    };
+    Some(format!("The notification channel accepted this request. Avoid a second prompt. Continue independent work. Check the receipt with `harness auth wait {id} --timeout {remaining}s`. If still pending afterwards, {fallback}. Never proceed without approval."))
 }
 
 #[cfg(test)]
@@ -914,6 +1081,63 @@ mod tests {
     }
 
     #[test]
+    fn terminal_retries_do_not_hide_the_first_form_or_change_the_receipt() {
+        use crate::{config, paths, testutil::Home};
+        let mut home = Home::new("approval-terminal-");
+        home.set_more("HARNESS_DISTILL", "on");
+        home.set_more("HARNESS_NOW", "2026-12-01T12:00:00Z");
+        home.set_more("HARNESS_DRIVEN", "1");
+        home.set_more("CLAUDE_CODE_ENTRYPOINT", "");
+        config::forget();
+        let project = Project::new(home.dir.path().join("repo"));
+        std::fs::create_dir_all(project.dir()).unwrap();
+        std::fs::write(
+            project.config_path(),
+            config::project_toml("demo", "Demo", "true", "", ""),
+        )
+        .unwrap();
+        let id = "R-20261201-abcdef";
+        let row = json!({"id":id,"project":auth::project_key(Some(&project)),"scenario":"shared-change",
+            "scope":"docs","origin":"declared","created":util::iso(util::now()),"state":"pending"});
+        util::write_json(
+            &paths::auth_state(),
+            &json!({"requests":{id:row}}),
+            util::PRIVATE_MODE,
+        )
+        .unwrap();
+        let mut contract = row.clone();
+        contract["origin"] = json!("contract");
+        assert!(repeat_offer(&project, &contract, 30, true).is_none());
+        let counts =
+            || preflight::observations(&project, false, std::slice::from_ref(&row), util::now());
+        assert!(quiet_wait_for(&project, &row, false).is_none());
+        for _ in 0..2 {
+            let repeat = repeat_offer(&project, &row, 12, true).unwrap();
+            assert!(repeat.contains("--timeout 12s") && repeat.contains("terminal"));
+            assert!(!repeat.contains("auth approve") && !repeat.contains("form"));
+        }
+        assert_eq!(counts()["requests_with_repeat_terminal_held"], 1);
+        assert_eq!(counts()["requests_with_repeat_form_held"], 0);
+        home.set_more("HARNESS_DRIVEN", "");
+        home.set_more("HARNESS_NOW", "2026-12-01T12:00:01Z");
+        assert!(quiet_wait_for(&project, &row, false).is_none());
+        assert!(quiet_wait_for(&project, &row, false)
+            .unwrap()
+            .contains("A form"));
+        assert_eq!(counts()["requests_with_repeat_form_held"], 1);
+        home.set_more("HARNESS_DRIVEN", "1");
+        assert!(quiet_wait_for(&project, &row, false)
+            .unwrap()
+            .contains("--timeout 89s"));
+        home.set_more("HARNESS_NOW", "2026-12-01T12:01:30Z");
+        assert!(quiet_wait_for(&project, &row, false).is_none());
+        assert!(quiet_wait_for(&project, &row, false)
+            .unwrap()
+            .contains("--timeout 5s"));
+        assert_eq!(auth::get_request(id).unwrap(), row);
+    }
+
+    #[test]
     fn a_retry_checks_the_receipt_without_renewing_the_first_offer() {
         use crate::{config, paths, testutil::Home};
         let mut home = Home::new("approval-offer-");
@@ -971,7 +1195,7 @@ mod tests {
         assert!(quiet_wait(&project, &r).unwrap().contains("--timeout 5s"));
         home.set_more("HARNESS_NOW", "2026-12-01T12:01:31Z");
         assert!(quiet_wait(&project, &r).unwrap().contains("--timeout 4s"));
-        assert!(repeat_offer(&project, &r, 2)
+        assert!(repeat_offer(&project, &r, 2, false)
             .unwrap()
             .contains("--timeout 2s"));
         home.set_more("HARNESS_NOW", "2026-12-01T12:01:35Z");
@@ -1053,6 +1277,50 @@ mod tests {
         );
         assert_eq!(report["full_history_perfect"], false);
         assert_eq!(report["always_yes_baseline"]["false_positive"], 5);
+    }
+
+    #[test]
+    fn approval_missing_context_is_never_a_shared_history() {
+        let now = util::parse_iso("2026-12-02T00:00:00Z").unwrap();
+        for (key, empty) in [
+            ("project", "-"),
+            ("project", "  "),
+            ("project", ""),
+            ("scenario", " "),
+            ("scope", " "),
+        ] {
+            let mut rows = [question(0), question(60)];
+            for row in &mut rows {
+                row[key] = json!(empty);
+            }
+            rows[1]["state"] = json!("denied");
+            let report = replay(&rows, now);
+            assert_eq!(report["labeled"], 2);
+            assert_eq!(report["abstention_causes"]["missing_context"], 2);
+            assert_eq!(report["adaptive"]["abstained"], 2);
+            assert_eq!(report["merge_hypothesis"]["rolling"]["false_positive"], 0);
+            assert_eq!(
+                report["merge_hypothesis"]["rolling_audit"]["missing_context"],
+                2
+            );
+            let mut third = question(120);
+            third[key] = json!(empty);
+            third["state"] = json!("pending");
+            rows[1]["state"] = json!("used");
+            assert_eq!(
+                grace(
+                    &rows,
+                    &third,
+                    util::parse_iso(field(&third, "created")).unwrap()
+                ),
+                None
+            );
+        }
+        let mut rows = [question(0), question(60), question(120), question(180)];
+        for row in &mut rows[..3] {
+            row["scope"] = json!("");
+        }
+        assert_eq!(replay(&rows, now)["adaptive"]["abstained"], 4);
     }
 
     #[test]

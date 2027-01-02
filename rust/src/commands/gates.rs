@@ -976,9 +976,14 @@ pub(crate) fn approval_help(request: &Value) {
     let id = text_of(request, "id");
     let answer = auth::answer_for(request);
     if request["origin"] == "contract" {
-        say(&format!("  Use present_request in the current client if available. Otherwise read `harness auth codex {id}` for the chat reply. Verify the receipt before retrying."));
+        if crate::hooks::chat_approval_enabled() {
+            say(&format!("  Use present_request in the current client if available. Otherwise read `harness auth codex {id}` for the chat reply. Verify the receipt before retrying."));
+        } else {
+            say(&format!("  Read `harness auth codex {id}` for the available decision route. Verify the receipt before retrying."));
+        }
         return;
-    } else if std::env::var_os("CODEX_THREAD_ID").is_some() {
+    } else if std::env::var_os("CODEX_THREAD_ID").is_some() && crate::hooks::chat_approval_enabled()
+    {
         say(&format!("  {}", crate::hooks::codex_form_first(&id)));
     }
     approval_route(&answer);
@@ -1069,7 +1074,8 @@ pub fn cmd_auth_request(args: &Args) -> Result<i32> {
     };
     let what = util::one_line(args.opt("what"), 300);
     let mut prepared = None;
-    if scenario == "shared-change" && !args.opt("command").is_empty() && approval_agent() {
+    let agent = approval_agent();
+    if scenario == "shared-change" && !args.opt("command").is_empty() && agent {
         if let Some(project) = project.as_ref() {
             prepared = auth::prepare_merge(
                 project,
@@ -1083,10 +1089,6 @@ pub fn cmd_auth_request(args: &Args) -> Result<i32> {
         }
     }
     let (request, status) = match prepared {
-        Some((request, status)) if status == auth::DENY => {
-            say(&text_of(&request, "reason"));
-            return Ok(auth::EXIT_DENY);
-        }
         Some((request, status)) if status == "preflight" => {
             say(&text_of(&request, "hint"));
             return Ok(auth::EXIT_ASK);
@@ -1103,6 +1105,15 @@ pub fn cmd_auth_request(args: &Args) -> Result<i32> {
             return Ok(auth::EXIT_ASK);
         }
         Some(pair) => pair,
+        None if agent => auth::agent_declaration(
+            project.as_ref(),
+            &scenario,
+            &scope,
+            &what,
+            args.opt("command"),
+            &task,
+            &session(),
+        )?,
         None => file_request(
             project.as_ref(),
             &scenario,
@@ -1115,6 +1126,10 @@ pub fn cmd_auth_request(args: &Args) -> Result<i32> {
             &session(),
         )?,
     };
+    if status == auth::DENY {
+        say(&text_of(&request, "reason"));
+        return Ok(auth::EXIT_DENY);
+    }
     if status == "granted" {
         say(&format!(
             "Go: a standing grant ({}) covers {}/{}.",
@@ -2006,7 +2021,13 @@ pub fn cmd_auth_check(args: &Args) -> Result<i32> {
             }
         }
     } else {
-        say(&format!("deny — {}", decision.reason));
+        let guidance = (decision.rule == "self-approval" && approval_agent())
+            .then(|| auth::agent_guard_guidance(&decision.reason))
+            .flatten();
+        say(&format!(
+            "deny — {}",
+            guidance.as_deref().unwrap_or(&decision.reason)
+        ));
     }
     Ok(match decision.action.as_str() {
         action if action == auth::ALLOW => auth::EXIT_ALLOW,
@@ -6682,21 +6703,60 @@ mod command_tests {
     }
 
     #[test]
+    fn approval_replay_preserves_the_original_review_across_a_native_retry() {
+        let sandbox = Sandbox::new("opening-review-");
+        let project = sandbox.project();
+        let file = |origin| {
+            auth::file_request(
+                Some(&project),
+                "shared-change",
+                "pull-request-merge:acme/shop",
+                "merge",
+                PINNED_MERGE,
+                "shared-change.pull-request-merge",
+                origin,
+                "T-one",
+                "session",
+                "",
+                "",
+                "",
+            )
+            .unwrap()
+            .0
+        };
+        let initial = file("tripwire");
+        assert!(initial.get("opening_review").is_none());
+        let retry = file("native");
+        assert_eq!(retry["id"], initial["id"]);
+        assert_eq!(retry["origin"], "native");
+        assert_eq!(
+            retry["opening_review"],
+            json!({"origin":"tripwire","level":"scenario","has_checkout":true,"frozen":false})
+        );
+        let last = file("native");
+        assert_eq!(last["opening_review"], retry["opening_review"]);
+        assert_eq!(last["state"], auth::PENDING);
+        assert_eq!(auth::pending(Some(&project)).unwrap().len(), 1);
+    }
+
+    #[test]
     fn approval_preflight_prepares_one_question_spent_only_by_the_real_gate() {
-        check_pinned_approval(PINNED_MERGE);
+        check_pinned_approval(PINNED_MERGE, 0);
+        check_pinned_approval(PINNED_MERGE, 1);
     }
 
     #[test]
     fn approval_preflight_binds_reordered_options_to_the_original_literal_only() {
         check_pinned_approval(
             &PINNED_MERGE.replace("--repo acme/shop --squash", "--squash --repo acme/shop"),
+            3,
         );
     }
 
-    fn check_pinned_approval(command: &str) {
+    fn check_pinned_approval(command: &str, threshold: u32) {
         let mut sandbox = Sandbox::new("merge-preparation-");
         sandbox.home.set_more("HARNESS_DISTILL", "on");
-        sandbox.policy("[defaults]\nauto_after = 0\n");
+        sandbox.policy(&format!("[defaults]\nauto_after = {threshold}\n"));
         agent_merge(&mut sandbox, command).ends_with("pending", auth::EXIT_ASK);
         let project = sandbox.project();
         let gate = |command: &str| {
@@ -6733,8 +6793,9 @@ mod command_tests {
             EXIT_OK
         );
         sandbox
-            .human("auth approve", &[&id, "--once"])
+            .human("auth approve", &[&id])
             .ends_with("yes", EXIT_OK);
+        assert_eq!(auth::get_request(&id).unwrap()["once"], true);
         agent_merge(&mut sandbox, command)
             .ends_with("still reserved", auth::EXIT_ASK)
             .says("reserved for the tool gate");
@@ -6875,6 +6936,164 @@ mod command_tests {
     }
 
     #[test]
+    fn approval_declaration_does_not_reopen_an_explicit_refusal() {
+        for (bound, command, changed) in [
+            (false, "echo one", "echo  one"),
+            (true, "echo one", "echo two"),
+            (true, "", ""),
+        ] {
+            let mut sandbox = Sandbox::new("agent-refusal-");
+            sandbox.at("2026-12-18T09:00:00Z");
+            if bound {
+                sandbox.ok("task new", &["Check", "--layer", "task", "--dod", "Verify"]);
+            }
+            let project = sandbox.project();
+            let request = |s: &mut Sandbox, cmd: &str, what: &str, session: &str| {
+                let mut args = vec![
+                    "shared-change",
+                    "--what",
+                    what,
+                    "--scope",
+                    "docs",
+                    "--wait",
+                    "0s",
+                ];
+                if !cmd.is_empty() {
+                    args.extend(["--command", cmd]);
+                }
+                s.run(
+                    "auth request",
+                    &args,
+                    &[("HARNESS_DRIVEN", "1"), ("HARNESS_SESSION", session)],
+                )
+            };
+            request(&mut sandbox, command, "review", "first").ends_with("pending", auth::EXIT_ASK);
+            let row = auth::pending(Some(&project)).unwrap().remove(0);
+            let id = row["id"].as_str().unwrap();
+            sandbox.human("auth deny", &[id]).ends_with("no", EXIT_OK);
+            let session = if bound { "another" } else { "first" };
+            request(&mut sandbox, command, "review", session)
+                .ends_with("no appeal by wait", auth::EXIT_DENY)
+                .says(id);
+            assert!(auth::pending(Some(&project)).unwrap().is_empty());
+            request(&mut sandbox, changed, "new review", session)
+                .ends_with("different action", auth::EXIT_ASK);
+            assert_eq!(auth::get_request(id).unwrap()["state"], "denied");
+            if !bound {
+                request(&mut sandbox, command, "review", "another")
+                    .ends_with("other unbound session", auth::EXIT_ASK);
+            } else {
+                sandbox.at("2026-12-21T09:00:01Z");
+                request(&mut sandbox, command, "review", session)
+                    .ends_with("past lifetime", auth::EXIT_ASK);
+            }
+        }
+    }
+
+    #[test]
+    fn approval_refusal_precedes_another_tasks_pending_and_approved_declaration() {
+        let mut sandbox = Sandbox::new("refusal-priority-");
+        let project = sandbox.project();
+        let file = |task| {
+            auth::agent_declaration(
+                Some(&project),
+                "shared-change",
+                "docs",
+                "publish revision",
+                "echo revision",
+                task,
+                "test",
+            )
+            .unwrap()
+        };
+        let (a, _) = file("T-a");
+        let aid = a["id"].as_str().unwrap();
+        sandbox
+            .human("auth deny", &[aid])
+            .ends_with("deny A", EXIT_OK);
+        let (b, status) = file("T-b");
+        let bid = b["id"].as_str().unwrap();
+        assert_ne!(aid, bid);
+        assert_eq!(status, auth::PENDING);
+        assert_eq!(file("T-a").1, auth::DENY);
+        assert_eq!(auth::get_request(bid).unwrap()["state"], auth::PENDING);
+        sandbox
+            .human("auth approve", &[bid, "--once"])
+            .ends_with("once B", EXIT_OK);
+        assert_eq!(file("T-a").1, auth::DENY);
+        assert_eq!(auth::get_request(bid).unwrap()["state"], "approved");
+        assert_eq!(file("T-b").1, "approved");
+        assert_eq!(auth::get_request(bid).unwrap()["state"], "used");
+    }
+
+    #[test]
+    fn approval_gate_first_keeps_the_original_counting_policy() {
+        let mut sandbox = Sandbox::new("merge-gate-first-");
+        sandbox.home.set_more("HARNESS_DISTILL", "on");
+        sandbox.policy("[defaults]\nauto_after = 1\n");
+        let project = sandbox.project();
+        let d = auth::gate(
+            Some(&project),
+            "Bash",
+            PINNED_MERGE,
+            "",
+            "test",
+            "",
+            "tool",
+            false,
+            None,
+            "",
+            None,
+            None,
+        )
+        .unwrap();
+        assert_eq!(d.action, auth::ASK);
+        let id = d.request["id"].as_str().unwrap();
+        agent_merge(&mut sandbox, PINNED_MERGE)
+            .ends_with("same request", auth::EXIT_ASK)
+            .says(id);
+        assert_ne!(auth::get_request(id).unwrap()["prepared"], true);
+        assert_eq!(auth::pending(Some(&project)).unwrap().len(), 1);
+        sandbox
+            .human("auth approve", &[id])
+            .ends_with("ordinary yes", EXIT_OK);
+        assert_ne!(auth::get_request(id).unwrap()["once"], true);
+        let state: Value = serde_json::from_slice(&fs::read(paths::auth_state()).unwrap()).unwrap();
+        assert_eq!(state["grants"].as_array().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn approval_preflight_unpinned_declaration_has_one_bounded_check() {
+        let mut sandbox = Sandbox::new("merge-head-");
+        sandbox.home.set_more("HARNESS_DISTILL", "on");
+        sandbox.at("2026-12-18T09:00:00Z");
+        sandbox.ok(
+            "task new",
+            &["Check delivery", "--layer", "task", "--dod", "Verify"],
+        );
+        let project = sandbox.project();
+        let plain = "gh pr merge 13 --repo acme/shop --merge";
+        agent_merge(&mut sandbox, plain)
+            .ends_with("check first", auth::EXIT_ASK)
+            .says("gh pr view 13 --repo acme/shop");
+        assert!(auth::pending(Some(&project)).unwrap().is_empty());
+        sandbox.at("2026-12-18T09:14:59Z");
+        agent_merge(&mut sandbox, plain)
+            .ends_with("pending", auth::EXIT_ASK)
+            .says("Waiting for the human");
+        let row = auth::pending(Some(&project)).unwrap().remove(0);
+        assert_eq!(row["origin"], "declared");
+        let id = row["id"].as_str().unwrap();
+        sandbox.human("auth deny", &[id]).ends_with("no", EXIT_OK);
+        sandbox.at("2026-12-18T09:15:01Z");
+        agent_merge(&mut sandbox, plain).ends_with("no repeat", auth::EXIT_DENY);
+        agent_merge(&mut sandbox, &plain.replace("13", "14"))
+            .ends_with("suspend check", auth::EXIT_ASK)
+            .says("Waiting for the human");
+        assert_eq!(auth::pending(Some(&project)).unwrap().len(), 1);
+    }
+
+    #[test]
     fn approval_preflight_respects_an_exact_refusal_on_both_paths() {
         let mut sandbox = Sandbox::new("merge-refusal-");
         sandbox.home.set_more("HARNESS_DISTILL", "on");
@@ -6910,14 +7129,16 @@ mod command_tests {
     #[test]
     fn approval_preflight_never_spends_a_pre_freeze_receipt_in_a_freeze() {
         for cli_first in [false, true] {
-            check_short_freeze(cli_first);
+            for threshold in [0, 1, 3] {
+                check_short_freeze(cli_first, threshold);
+            }
         }
     }
 
-    fn check_short_freeze(cli_first: bool) {
+    fn check_short_freeze(cli_first: bool, threshold: u32) {
         let mut sandbox = Sandbox::new("merge-freeze-");
         sandbox.home.set_more("HARNESS_DISTILL", "on");
-        sandbox.policy("[defaults]\nauto_after = 0\n");
+        sandbox.policy(&format!("[defaults]\nauto_after = {threshold}\n"));
         let project = sandbox.project();
         let config = project.config_path();
         let mut text = fs::read_to_string(&config).unwrap();
@@ -6971,6 +7192,22 @@ targets = ["pull-request-merge:*"]
             .ends_with("freeze refusal", EXIT_OK);
         sandbox.at("2026-12-24T00:01:01Z");
         agent_merge(&mut sandbox, PINNED_MERGE).ends_with("no revival", auth::EXIT_DENY);
+        let retry = auth::gate(
+            Some(&project),
+            "Bash",
+            PINNED_MERGE,
+            "",
+            "test",
+            "",
+            "tool",
+            false,
+            None,
+            "",
+            None,
+            None,
+        )
+        .unwrap();
+        assert_eq!(retry.action, auth::DENY);
         assert!(auth::pending(Some(&project)).unwrap().is_empty());
     }
 

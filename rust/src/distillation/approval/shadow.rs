@@ -132,6 +132,14 @@ fn example(row: &Value, features: Features, now: i64) -> Option<Example<'_>> {
     })
 }
 
+pub(super) fn ordinary_shared(row: &Value) -> bool {
+    Features::read(row).is_some()
+}
+
+pub(super) fn withdrawal_target(row: &Value, now: i64) -> Option<bool> {
+    Some(example(row, Features::read(row)?, now)?.withdrawn)
+}
+
 #[derive(Default, Serialize, Deserialize)]
 struct Model {
     weights: [f32; 7],

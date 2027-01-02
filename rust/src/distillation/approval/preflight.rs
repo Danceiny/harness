@@ -171,8 +171,9 @@ fn reason(rows: &[Value], candidate: &Value, at: util::Moment) -> Option<Check> 
             continue;
         }
         // A different filing path, wrapper or checkout may be asking about
-        // the same pinned effect. Never transfer the answer. Ask the agent
-        // to check the original work before creating another question.
+        // the same pinned effect. The gate answers that from the request it
+        // has (`auth::merge_operation`); this only asks the agent to check
+        // the original work before creating another question.
         let previous = field(r, "command");
         let current = field(candidate, "command");
         let wrapped = previous.starts_with("gh pr merge ")
@@ -464,11 +465,11 @@ pub(crate) fn check(
         None => return None,
         Some(Check::PriorProof) => (
             "proof",
-            "This task already asked about a proof command ending in this pinned merge. Check the earlier request, repository, head and actual PR state before retrying without the wrapper. Never transfer approval.",
+            "This task already asked about a proof command ending in this pinned merge. Check the earlier request, repository, head and actual PR state before retrying without the wrapper. The same merge — repository, pull request, head and method — is one question: while that request waits or its yes is unspent, the command is answered by it.",
         ),
         Some(Check::PriorRequest) if decision.rule == "shared-change.pull-request-merge" => (
             "receipt",
-            "A related merge was already requested. Check the original checkout, receipt, PR head and actual merge result. A squash commit SHA can differ from the original head. Never reuse the earlier approval.",
+            "A related merge was already requested. Check the original checkout, receipt, PR head and actual merge result. A squash commit SHA can differ from the original head. The same pull request, head and method is one question: the command is answered by that request while its answer stands; another head or method is asked again.",
         ),
         Some(Check::PriorRequest) => (
             "receipt",

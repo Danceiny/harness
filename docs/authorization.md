@@ -1043,8 +1043,6 @@ check the actual result before asking again. The old approval cannot authorize a
 
 ### Before contacting the human
 
-An agent that declares a single, literal `gh pr merge`### Before contacting the human
-
 When an agent declares a request with `--command`, the tripwires read that command first. One they let
 through files nothing: the agent is told that it needs no approval, and may still ask in words, without the
 command. One they read as a red line, or as another scenario, is not filed under the name it was declared

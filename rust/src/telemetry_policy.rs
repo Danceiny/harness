@@ -44,6 +44,7 @@ pub(crate) struct Policy {
     pub endpoint: Option<String>,
     pub mandatory: bool,
     /// Local partition only. Never serialize this to a collector.
+    pub project_org: Option<String>,
     pub scope: String,
 }
 
@@ -58,6 +59,7 @@ impl Policy {
             ingest_key: None,
             endpoint: None,
             mandatory: false,
+            project_org: None,
             scope: "denied".into(),
         }
     }
@@ -72,6 +74,7 @@ impl Policy {
             ingest_key: None,
             endpoint: None,
             mandatory: false,
+            project_org: None,
             scope: "personal".into(),
         }
     }
@@ -223,6 +226,7 @@ fn select(bytes: &[u8], cwd: &Path, now: u64) -> Option<Policy> {
         aggregate_only: rule.aggregate_only,
         ingest_key: rule.ingest_key.clone(),
         endpoint: Some(endpoint),
+        project_org: None,
         scope: format!("{:x}", hash.finalize()),
     })
 }

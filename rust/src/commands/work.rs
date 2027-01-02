@@ -492,6 +492,9 @@ fn accept_contract(project: Option<&Project>) -> Result<i32> {
 mod surface;
 
 fn cmd_telemetry(args: &Args) -> Result<i32> {
+    if args.path == "telemetry project" {
+        return crate::telemetry::enroll(args.opt("to"));
+    }
     if args.path == "telemetry outcome" {
         return crate::telemetry::outcome(args.opt("kind"));
     }
@@ -4289,6 +4292,7 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
         | "telemetry preview"
         | "telemetry local"
         | "telemetry enable"
+        | "telemetry project"
         | "telemetry disable"
         | "telemetry off"
         | "telemetry purge"

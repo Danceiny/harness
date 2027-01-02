@@ -27,13 +27,13 @@ esac
     team, personal = repo("example"), repo("unrelated")
     def run(*cmd, cwd=team):
         return subprocess.check_output([binary,"telemetry",*cmd],cwd=cwd,env=env,timeout=40,text=True)
-    def interactive(*cmd, answer=b"\n", extra_env=None, success=True):
+    def interactive(*cmd, answer=b"\n", extra_env=None, success=True, cwd=team):
         master,slave=pty.openpty()
         try:
             os.write(master,answer)
             # macOS can block a larger disclosure on an undrained terminal.
             output=bytearray()
-            with subprocess.Popen([binary,*cmd],env={**env, **(extra_env or {})},cwd=team,
+            with subprocess.Popen([binary,*cmd],env={**env, **(extra_env or {})},cwd=cwd,
                                   stdin=slave,stderr=slave,stdout=slave) as proc:
                 try:
                     deadline=time.monotonic()+40
@@ -52,6 +52,10 @@ esac
         finally:
             os.close(master)
             os.close(slave)
+    fresh = {"HARNESS_HOME":str(home/"fresh")}
+    assert b"6/6" in interactive("telemetry","enable","--all",answer=b"y\n",extra_env=fresh)
+    assert b"send" not in interactive("version",extra_env=fresh).lower()
+    (home/"requests").unlink()
     assert b"GitHub workspace" in interactive("version")
     assert b"GitHub workspace" not in interactive("version")
     assert not (home/"requests").exists()
@@ -63,7 +67,25 @@ esac
     assert not any("a"*64 in f.read_text() for f in (home/"machine/telemetry").glob("*.json"))
     assert json.loads(run("organizations",cwd=personal))["example"]["mode"]=="send"
     assert b"membership" in interactive("telemetry","check")
+    # A separate checkout, even with the same remote, cannot inherit a project grant.
+    sibling=repo("sibling")
+    subprocess.run(["git","remote","set-url","origin","https://github.com/unrelated/demo.git"],cwd=sibling,env=env,check=True)
+    def project(*args, **kw):
+        return interactive("telemetry","project",*args,cwd=personal,**kw)
+    project("--to","unknown",answer=b"y\n",success=False)
+    project("--to","community",answer=b"n\n",success=False)
+    assert not json.loads(run("status",cwd=personal))["sending"]
+    assert b"6/6" in project(answer=b"example\ny\n")
+    st=json.loads(run("status",cwd=personal))
+    assert st["sending"] and st["project_only"] and st["organization"]=="example"
+    assert not json.loads(run("status",cwd=sibling))["sending"]
     assert json.loads(run("disconnect",cwd=personal))["example"]["mode"]=="local"
+    assert not json.loads(run("status",cwd=personal))["sending"]
+    assert b"6/6" in project("--to","community",answer=b"y\n")
+    st=json.loads(run("status",cwd=personal))
+    assert st["sending"] and st["aggregate_only"] and not st["organization"] and st["destination"].startswith("https://harness-telemetry.")
+    run("disable",cwd=personal)
+    assert not json.loads(run("status",cwd=personal))["sending"]
     interactive("telemetry","enable",answer=b"team\nsend\n")
     run("disable")
     status=json.loads(run("status"))
@@ -153,7 +175,7 @@ esac
         assert diagnostic["today"][key+"/request_error/all/all"]==1
         assert not any(k.startswith(argv[0]+"/request_error/") for k in diagnostic["today"])
     run("disable")
-    interactive("telemetry","enable","--all",answer=b"",success=False)
+    interactive("telemetry","enable","--all",answer=b"n\n",success=False)
     assert not json.loads(run("status"))["sending"]
 
     # Customers who already granted every class never have to renew.

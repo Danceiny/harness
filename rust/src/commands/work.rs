@@ -2381,6 +2381,7 @@ pub fn cmd_task_focus(args: &Args) -> Result<i32> {
             );
         }
     }
+    let moves = task.moves.len();
     tasks::focus_in(&root, &mut task, &reopen)?;
     let session = tasks::current_session();
     if !session.is_empty() {
@@ -2391,6 +2392,9 @@ pub fn cmd_task_focus(args: &Args) -> Result<i32> {
         task.named(),
         clock::line(times_of(&task), None)?
     ));
+    if let Some(along) = task.moves.get(moves) {
+        say(&along.followed());
+    }
     say(&format!(
         "Read the handoff first: {}",
         project.relative(&handoff::path_for(&task))
@@ -3531,6 +3535,9 @@ pub fn cmd_dod_check(args: &Args) -> Result<i32> {
         return closed_verdict(args, &task);
     }
     let project = cwd_project();
+    if let Some(gone) = crate::moves::gone(&task, &project.root) {
+        bail!("{gone}");
+    }
     let root = PathBuf::from(&task.root);
     // An expired waiver re-opens its item and leaves one follow-up task (idempotent).
     let _ = tasks::record_expired_waivers(&mut task);
@@ -3605,6 +3612,9 @@ pub fn cmd_done(args: &Args) -> Result<i32> {
         bail!("{} is already {}", task.id, task.state);
     }
     let project = cwd_project();
+    if let Some(gone) = crate::moves::gone(&task, &project.root) {
+        bail!("{gone}");
+    }
     let scope = Project::new(PathBuf::from(&task.root));
     let gaps = crate::relations::impact::problems(&scope, &task)?;
     if !gaps.is_empty() {

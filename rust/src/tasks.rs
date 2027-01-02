@@ -5198,11 +5198,14 @@ pub(crate) fn focus_claimed_in(root: &Path, task: &mut Task, reopen: &str) -> Re
         let here = util::realpath(root);
         if paths::checkout(&here) != paths::checkout(Path::new(&task.root)) {
             rebound = bind_checkout(task, &here)?;
-            if rebound {
-                // In hand in the new checkout only: the old one lets it go.
-                clear_focus_for(task)?;
-            }
         }
+    } else if plain {
+        // Any other task stays in its checkout, unless that is gone.
+        rebound = crate::moves::follow(task, root)?;
+    }
+    if rebound {
+        // In hand in the new checkout only: the old one lets it go.
+        clear_focus_for(task)?;
     }
     set_focus_in(root, &task.id)?;
     let session = task_session();

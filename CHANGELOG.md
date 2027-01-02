@@ -9,20 +9,18 @@ All notable changes to this project are recorded here. The format follows
 ## [Unreleased]
 
 ## [0.2.31] - 2027-01-02
+- LayerFS now invalidates standing checks when metadata for ignored dependencies is unreadable or a reported deletion has reappeared. <!-- cli fix layerfs-unreadable-dependency -->
+- A task review now discovers nested repositories once, including in the engineering and test checks. Reopening it discovers current repositories again. <!-- cli fix review-shared-roots -->
+- An unreadable directory or exhausted repository search budget stops a review that could otherwise miss work. <!-- cli fix review-incomplete-roots -->
+- An unavailable Git diff is identified as missing evidence. An incomplete comparison can no longer report an empty review. <!-- cli fix review-missing-diff -->
+- Clean task worktrees reuse the committed tree after checking the live index, submodules and untracked files. Dirty or ambiguous worktrees retain full snapshot checks. <!-- cli feature review-index-delta -->
+- Reopening a review reuses frequently changed file counts when the history still matches, including in shallow clones. <!-- cli feature review-history-index -->
+- Slow reviews keep a local breakdown of directory reads, child processes, Git and rendering. It contains only counters and durations. <!-- cli feature review-local-profile -->
+- LayerFS workspaces with a complete change list in status avoid another round trip. Truncated previews still fetch the complete set. <!-- cli fix layerfs-inline-delta -->
+- LayerFS refuses to reuse evidence on duplicate paths, stalled cursors and inconsistent change counts. <!-- cli fix layerfs-changing-pages -->
+- Reviews of changes with no product code skip the 90-day product history scan. A rename from a product file still checks its old path. <!-- cli fix review-docs-history -->
 - An agent's declaration that names a command is read by the tripwires first. A command that needs no approval files no request, and one that reads as a red line or another scenario is not filed under the name it was declared as. What the human types is filed as written. <!-- cli fix approval-declared-command -->
 - `harness auth replay` reports `operation_chains`: which prompts asked again for the same operation, read by its pull request, branch, inputs or words, and what the earlier filing was when the later one opened. <!-- cli feature approval-operation-chains -->
-- **What you type in Orca counts as yours, without the notes Orca puts above it.** <!-- cli fix typed-under-orca-notes -->
-  A message that opened with such a note was left out whole, so what you typed under it reached neither digests nor the review of past requests. Now only the notes go, with their lists and what they quote. Where several people use one agent, what somebody else types stays out, now also where Orca does not say above the message that it is theirs. So does the rest of a message where it is not clear who wrote it or where your words begin ([what is sent](docs/sessions.md#what-they-are-worth-remembering)). Sessions that hold such words come up for review once more, also where nothing of yours was found in them before. What counts as an approval is unchanged.
-  Where one session starts another in Claude's desktop app, where Orca dispatches work or begins some by itself, and where its agents write to one another, that text stands where a person types. `harness session distill` sent it to the model as your words, so a proposal could quote it as what you want, and `harness govern` counted it among your requests. Both now go by who began the turn and by how such text opens. The sessions stay in `harness session list` under the same titles; one in which nobody but a program spoke is not read. Where a tool does not say who wrote a message, it still counts as yours ([what is sent](docs/sessions.md#what-they-are-worth-remembering)). Proposals from before keep their mark: read the quote before you keep one. In `harness govern`, sessions with such work come up for review once more: what you decided stays decided, and what was open waits for that review.
-- **A verification gate takes a machine-wide heavy slot.** <!-- cli fix gate-host-slot -->
-  `harness verify` and `harness queue run` wait for a heavy slot in the shared engineer home before they take a place slot. Nested calls do not take a second slot.
-- Reuse explicit answers to identical contract questions across worktrees of one repository. Red lines still require a fresh answer. <!-- cli fix contract-checkout-reuse -->
-- On macOS, less than 1 GiB of swap free, or swap at least 95% used, is critical even when the free-memory percentage still looks healthy. High swap use with room left is still not pressure by itself. <!-- cli fix mac-swap-critical -->
-  The host-104 fixtures exit when their state directory or watched root is gone, so a killed test does not leave watchers behind (→ [host resources](docs/host-resources.md)).
-- Route mixed messages by outcome. Direct operations need no separate task. Routing is on by default. <!-- cli feature intent-routing -->
-- Track commitments and observation windows through closure, with reproducible evidence for investigations. <!-- cli feature responsibility-acceptance -->
-- Reopen the same incident when new evidence contradicts a result, preserving earlier closure records. <!-- cli feature task-cycles -->
-- Compare labelled routing trials offline and flag missing measurements. <!-- cli feature lifecycle-replay -->
 
 ## [Desktop 0.0.6] - 2027-01-02
 - Open sharing settings for an active task from the sidebar. <!-- desktop feature onboard-sidebar -->

@@ -964,7 +964,7 @@ pub fn null() -> Stdio {
 }
 
 /// [`capture_raw`] of a command that reads ``stdin``.
-fn capture_reading(
+pub(crate) fn capture_reading(
     argv: &[String],
     cwd: &Path,
     timeout: Duration,
@@ -1108,11 +1108,14 @@ fn run_timed_napping(
     let asked = timeout;
     let timeout = crate::deadline::within(timeout);
     let shortened = timeout < asked;
+    let spawn = crate::review_timing::stage("spawn");
     let mut child = command
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|error| error.to_string())?;
+    drop(spawn);
+    let _wait = crate::review_timing::stage("child_wait");
     let stdout = child.stdout.take();
     let stderr = child.stderr.take();
     if let Some(mut stdin) = child.stdin.take() {
@@ -1304,6 +1307,7 @@ fn git_reading(
     extra_env: &[(String, String)],
     stdin: Stdio,
 ) -> Captured {
+    let _timer = crate::review_timing::stage("git");
     let argv = git_argv(root, args);
     // What harness reads must not lock what others write: `git status` would otherwise take `index.lock`
     // to write a refreshed index, and an agent's or a lane worker's `git add` or `git commit` that meets
@@ -1311,6 +1315,17 @@ fn git_reading(
     let mut env = vec![("GIT_OPTIONAL_LOCKS".to_string(), "0".to_string())];
     env.extend_from_slice(extra_env);
     capture_reading(&argv, root, patience(timeout), &env, stdin)
+}
+
+/// Read-only query with its own environment. Do not cache by argv alone and
+/// do not invalidate unrelated reads. Never use this for a command that writes.
+pub(crate) fn git_query_with_env(
+    root: &Path,
+    args: &[&str],
+    timeout: Duration,
+    extra_env: &[(String, String)],
+) -> (i32, String, String) {
+    git_raw(root, args, timeout, extra_env).text()
 }
 
 /// Run git in ``root``; returns (exit code, stdout, stderr), never fails on git's own failure.
@@ -1706,6 +1721,7 @@ pub fn git_content_id_unwritten(root: &Path, exclude: &str) -> String {
 }
 
 fn content_id(root: &Path, exclude: &str, unwritten: bool) -> String {
+    let _timing = crate::review_timing::stage("temp_index");
     let (code, index_path, _) = git_ask(root, &["rev-parse", "--git-path", "index"]);
     if code != 0 {
         return String::new();

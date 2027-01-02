@@ -281,8 +281,12 @@ fn submodule_status(mut query: impl FnMut(&[&str]) -> util::Captured) -> Option<
 /// A digest of a submodule's working-tree state: its status lines plus the content id of the
 /// submodule as it stands (tracked and untracked files), so an edit inside the submodule is seen.
 fn submodule_dirt(sub: &Path) -> Option<String> {
-    let status = util::git_status_lines(sub)?.join("\n");
-    let content = util::git_content_id(sub, "");
+    let status = if crate::task_snapshot::clean_review_head(sub).is_some() {
+        String::new()
+    } else {
+        util::git_status_lines(sub)?.join("\n")
+    };
+    let content = crate::task_snapshot::content_id(sub, "");
     (!content.is_empty()).then(|| util::digest(&format!("{status}\0{content}"), 24))
 }
 
@@ -1172,6 +1176,29 @@ mod tests {
         assert!(parts.iter().any(|p| p.contains("\0a child\0")));
         std::fs::write(root.join("a child/lib.txt"), "changed").unwrap();
         assert_ne!(submodule_inputs(&root).unwrap(), parts);
+    }
+
+    #[test]
+    fn clean_module_review_preserves_the_verification_key_with_one_status() {
+        let (home, root, _) = superproject_with_submodules("review-module-key-");
+        let sub = root.join("ready/sub");
+        let expected = submodule_dirt(&sub).unwrap();
+        let asked = crate::testutil::asked_of_git(home.env(), &sub, || {
+            let _reading = util::Reading::begin();
+            let _roots = crate::tasks::review_roots(&root).unwrap();
+            assert_eq!(submodule_dirt(&sub), Some(expected.clone()));
+        });
+        assert_eq!(
+            asked.iter().filter(|s| s.starts_with("status ")).count(),
+            1,
+            "{asked:?}"
+        );
+        std::fs::write(sub.join("extra"), "new").unwrap();
+        let dirty = submodule_dirt(&sub).unwrap();
+        assert_ne!(dirty, expected);
+        let _reading = util::Reading::begin();
+        let _roots = crate::tasks::review_roots(&root).unwrap();
+        assert_eq!(submodule_dirt(&sub), Some(dirty));
     }
 
     #[test]

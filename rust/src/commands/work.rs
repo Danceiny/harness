@@ -3379,11 +3379,14 @@ pub fn cmd_review(args: &Args) -> Result<i32> {
     if !change.is_empty() && !task.is_empty() {
         bail!("name a branch or a task, not both");
     }
-    say(&if task.is_empty() {
+    let _timing = crate::review_timing::begin();
+    let page = if task.is_empty() {
         crate::review::of_range(&cwd_project().root, &change)?
     } else {
         crate::review::of_task(&tasks::resolve(task)?)?
-    });
+    };
+    let _timer = crate::review_timing::stage("output");
+    say(&page);
     Ok(EXIT_OK)
 }
 

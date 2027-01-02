@@ -27,7 +27,7 @@ python3 experiments/host-104/bench.py --json     # the same as JSON
 ```
 
 The last line of `replay.sh` is assertable:
-`host104-replay-ok tests=23/23 cold_s=… warm_s=… idle_before=9 idle_after=0 unclaimed_listeners=0`.
+`host104-replay-ok tests=26/26 cold_s=… warm_s=… idle_before=9 idle_after=0 unclaimed_listeners=0`.
 The Rust integration test `rust/tests/host_104.rs` runs the same suite and replay under
 `make verify`, passing the binary built by cargo (`CARGO_BIN_EXE_harness`). Nothing here uses the
 network, npm/pnpm, a model, or the real `~/.harness`: every command runs in a scratch
@@ -76,13 +76,14 @@ change (macOS arm64, Python 3.14; the exact run is recorded in the PR evidence).
 | `cache.py` | input-addressed immutable cache: `key()` (all inputs; missing input → no key), `lookup()` (integrity-checked), `build()` (per-key lock, atomic publish, read-only), `materialize()` (checkout-local writable copy) |
 | `services.py` | lease-backed resources through the real `harness` binary: `Sandbox` (scratch home, engineer, git checkouts/worktrees, tasks), `Services` (ports, browser profiles, watchers, dev servers, registered-process observation) |
 | `fixtures/compiler.py` | deterministic local compiler stand-in (PBKDF2 work per file, manifest of input/output digests, optional failure and sleep) |
-| `fixtures/devserver.py` | dev-server owner stand-in: starts a local HTTP listener child in its own process group; killing only the owner orphans the listener on purpose |
-| `fixtures/listener.py` | minimal 127.0.0.1 HTTP listener (bare `socket`, no `socket.getfqdn` reverse lookup) used by the dev server and the unleased squatter |
-| `fixtures/watcher.py` | watcher stand-in: records which paths it would watch, excluding generated trees |
-| `fixtures/browser.py` | browser stand-in: holds a profile directory, writes `Cookies` and a `Downloads` directory |
+| `fixtures/devserver.py` | dev-server owner stand-in: starts a local HTTP listener child in its own process group; killing only the owner orphans the listener on purpose. The owner and its listener exit when the state directory is gone |
+| `fixtures/listener.py` | minimal 127.0.0.1 HTTP listener (bare `socket`, no `socket.getfqdn` reverse lookup) used by the dev server and the unleased squatter; `--until-missing` makes it exit when that directory is gone |
+| `fixtures/watcher.py` | watcher stand-in: records which paths it would watch, excluding generated trees; exits when the watched root or state directory is gone |
+| `fixtures/browser.py` | browser stand-in: holds a profile directory, writes `Cookies` and a `Downloads` directory; exits when the profile or state directory is gone |
+| `fixtures/lifetime.py` | shared wait used by the fixtures: keep running only while the watched paths still exist |
 | `fixtures/port_free.py` | exit 0 when a local port can be bound; used as the recorded cleanup of a port lease |
 | `fixtures/stop_group.py` | stop a process group an owner started (SIGTERM, wait, SIGKILL; zombies count as gone); the recorded cleanup of a dev-server/watcher/browser lease |
-| `tests/test_host104.py` | 23 tests covering the acceptance table and checkout isolation |
+| `tests/test_host104.py` | 26 tests covering the acceptance table, checkout isolation and fixture lifetime |
 | `bench.py` | measured vs simulated vs unknown comparison (warm builds, idle processes, crashed reclaim) |
 | `replay.sh` | one command: runs the tests and the bench, prints an assertable last line |
 | `../../rust/tests/host_104.rs` | runs the suite and the replay under `make verify` with the cargo-built binary |

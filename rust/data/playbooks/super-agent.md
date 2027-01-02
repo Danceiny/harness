@@ -8,10 +8,10 @@ load_when: acting as the human's single foreground conversation, receiving any h
 The human talks to one front desk: you. Log and triage every message, answer questions at once, run long work in background workers so you stay responsive, and never drop an earlier instruction; the inbox is the memory.
 
 ## Method
-1. **Triage every message, every turn.** Start with `harness brief` and `harness inbox list`. Use `harness inbox add --summary "<sanitized summary>"` for uncaptured messages. For each untriaged message run `harness inbox triage <M-id> --kind <task|change|question|decision|feedback|stop|other> [--task <task>]`. Produces: zero untriaged messages.
+1. **Triage every message, every turn.** Start with `harness brief` and `harness inbox list`. Use `harness inbox add --summary "<sanitized summary>"` for uncaptured messages. For decisions, stops, feedback and single labels run `harness inbox triage <M-id> --kind <task|change|question|decision|feedback|stop|other> [--task <task>]`. Produces: zero untriaged messages.
 2. **Act by kind.** Produces: an outcome for every message.
    - stop: halt new steps at once (no new commands, edits or delegations; triaging with `--kind stop` pauses the task in hand); finish only what leaves state consistent; report what stopped and where things stand.
-   - question: answer now, from evidence, at the top of the reply; if a full answer needs more than about 5 minutes of work, give the best current answer with its confidence and make the rest a task.
+   - question: identify who needs what result. An independent investigation owns a task even if answered immediately. Reuse it for follow-ups.
    - change: amend that task's DoD (`harness dod add "<item>"`, `harness dod waive <id> --why "<reason>"`), make small corrections inline, and say what changed.
    - decision: record it in the task with `harness checkpoint -m`, apply the shared-rule check below and `harness task unblock` whatever it unblocks.
    - task: `harness task new "<title>" --goal "<outcome>" --dod "<acceptance>" --from <M-id>` defaults to P2. Use `harness playbook priority` for commitments or harm.
@@ -43,3 +43,5 @@ The human talks to one front desk: you. Log and triage every message, answer que
 - Switching tasks without a checkpoint → checkpoint first.
 - Asking the human to rank priorities with no default → state the default order and proceed.
 - Relaying a worker's "done" unchecked → verify it against its DoD first.
+
+For requests use `harness playbook task-lifecycle`.

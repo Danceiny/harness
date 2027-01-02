@@ -10,6 +10,21 @@ All notable changes to this project are recorded here. The format follows
 
 - **`harness schedule` previews explain the selection: each ready task says why it was picked or left out, every row carries its dependency chain and ordering basis, and the same snapshot always prints the same JSON without starting a process or spending a model call (Refs [#708](https://github.com/Danceiny/harness/issues/708)).** <!-- cli feature schedule-preview-explanation -->
   Every ready row now carries `ordering_basis` — the facts the comparator used (`priority <level> (<source>): <reason>`, score and its five parts, wait bonus, harm sources or satisfied dependencies, the tie-break line, and any human stated order; under `--rank rec05` the lane rule, damage breakdown `实际损害 N = 直接 a + 继承 b（来源：…）` and neighbour reasons). Every ready row left out of `selected` says why in words under `not_selected` (`capacity: higher-ranked … took the 2 available slot(s) (cap 2, occupied 0)`, `workspace reserved: higher-ranked … took this workspace's slot first`, `pass or model budget: model_limit: over_budget`, `paused: stop (harness schedule --stop)` / `paused: governance (governance paused)`, `incomplete inventory: …`) while `deferred` keeps its code; waiting reasons are unchanged. Every ready and waiting row carries `dependency_chain`, its `needs` walked to the roots (`T-mid needs T-root (done)`, `T-gone needs T-missing (missing)`), with a cycle written `(…, cycle)` where it closes and `cycle` holding the loop — it terminates instead of hanging; top-level `ranking` is `priority` or `rec05`. The preview stays deterministic (two calls on one snapshot are byte-for-byte identical), starts no process (the pressure sample reads the host's kernel counters in-process instead of running `memory_pressure`, `sysctl` or `vm_stat`) and writes nothing under the engineer home (task records, focus, schedule ledger, model-round files) or spends no model budget. `cargo test --test schedule_preview` checks all of this through the real binary in a scratch home.
+## [0.2.32] - 2027-01-02
+- **What you type in Orca counts as yours, without the notes Orca puts above it.** <!-- cli fix typed-under-orca-notes -->
+  A message that opened with such a note was left out whole, so what you typed under it reached neither digests nor the review of past requests. Now only the notes go, with their lists and what they quote. Where several people use one agent, what somebody else types stays out, now also where Orca does not say above the message that it is theirs. So does the rest of a message where it is not clear who wrote it or where your words begin ([what is sent](docs/sessions.md#what-they-are-worth-remembering)). Sessions that hold such words come up for review once more, also where nothing of yours was found in them before. What counts as an approval is unchanged.
+  Where one session starts another in Claude's desktop app, where Orca dispatches work or begins some by itself, and where its agents write to one another, that text stands where a person types. `harness session distill` sent it to the model as your words, so a proposal could quote it as what you want, and `harness govern` counted it among your requests. Both now go by who began the turn and by how such text opens. The sessions stay in `harness session list` under the same titles; one in which nobody but a program spoke is not read. Where a tool does not say who wrote a message, it still counts as yours ([what is sent](docs/sessions.md#what-they-are-worth-remembering)). Proposals from before keep their mark: read the quote before you keep one. In `harness govern`, sessions with such work come up for review once more: what you decided stays decided, and what was open waits for that review.
+- **A verification gate takes a machine-wide heavy slot.** <!-- cli fix gate-host-slot -->
+  `harness verify` and `harness queue run` wait for a heavy slot in the shared engineer home before they take a place slot. Nested calls do not take a second slot.
+- On macOS, less than 1 GiB of swap free, or swap at least 95% used, is critical even when the free-memory percentage still looks healthy. High swap use with room left is still not pressure by itself. <!-- cli fix mac-swap-critical -->
+  The host-104 fixtures exit when their state directory or watched root is gone, so a killed test does not leave watchers behind (→ [host resources](docs/host-resources.md)).
+- Route mixed messages by outcome. Direct operations need no separate task. Routing is on by default. <!-- cli feature intent-routing -->
+- Preview ranked task matches without including candidates from another checkout. <!-- cli feature route-preview -->
+- Resume a routing request interrupted after writing a task but before confirming the inbox entry without duplicating the task. <!-- cli fix route-recovery -->
+- Observation windows no longer imply closure at expiry. Outstanding promises still block closure. <!-- cli feature observation-window -->
+- Require a conclusion and reproducible evidence to close an investigation. <!-- cli feature responsibility-acceptance -->
+- Reopen the same incident when new evidence contradicts a result, preserving earlier closure records. <!-- cli feature task-cycles -->
+- Compare labelled routing trials offline and flag missing measurements. <!-- cli feature lifecycle-replay -->
 
 ## [0.2.31] - 2027-01-02
 - LayerFS now invalidates standing checks when metadata for ignored dependencies is unreadable or a reported deletion has reappeared. <!-- cli fix layerfs-unreadable-dependency -->
@@ -3670,7 +3685,8 @@ The first release: the engineer kernel.
   `AGENTS.md` reader; bridges to LoopX and OpenViking; coexistence with Orca and CC Switch; a Key channel.
 - **One-command install** and uninstall (`install.sh`), and `harness doctor`.
 
-[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.31...HEAD
+[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.32...HEAD
+[0.2.32]: https://github.com/Danceiny/harness/compare/v0.2.31...v0.2.32
 [0.2.31]: https://github.com/Danceiny/harness/compare/v0.2.30...v0.2.31
 [0.2.30]: https://github.com/Danceiny/harness/compare/v0.2.29...v0.2.30
 [0.2.29]: https://github.com/Danceiny/harness/compare/v0.2.28...v0.2.29

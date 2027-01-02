@@ -95,7 +95,7 @@
         {
           "step": 2,
           "exit": 0,
-          "out": "[harness] now 2026-12-18 10:00 +00 Fri \u00b7 no task in hand\n[harness] This message is M-1. Say what it is before you finish: `harness inbox triage M-1 --kind task|change|question|decision|feedback|stop|other [--scope project|task|personal] [--task <id>] [--note \"<their intent>\"]` \u2014 new work: `harness task new \"<title>\" --from M-1 --due <when> --dod \"<acceptance>\"`\n",
+          "out": "[harness] now 2026-12-18 10:00 +00 Fri \u00b7 no task in hand\n[harness] This message is M-1. Say what it is before you finish: `harness inbox triage M-1 --kind task|change|question|decision|feedback|stop|other [--scope project|task|personal] [--task <id>] [--note \"<their intent>\"]` \u2014 For requests, split by outcome with `harness inbox route M-1 --input - --json` (see task-lifecycle). A direct operation is a step. Reuse the same incident; create a task only for an independent responsibility.\n",
           "err": ""
         },
         {
@@ -274,7 +274,7 @@
         {
           "step": 4,
           "exit": 0,
-          "out": "[harness] now 2026-12-18 10:00 +00 Fri \u00b7 \"Add retry\" (T-demo-20261218-add-retry) [active P2] \u2014 due in 3h [sprint] \u00b7 0% of the time used \u00b7 DoD not checked yet (`harness dod check`)\n[harness] This message is M-1. Say what it is before you finish: `harness inbox triage M-1 --kind task|change|question|decision|feedback|stop|other [--scope project|task|personal] [--task <id>] [--note \"<their intent>\"]`\n[harness] Sprint mode: A few hours. Plan in five minutes, write the plan in the handoff, then execute. Work side by side only where it pays, and integrate early. Verify each lane with its own tests, then the project gate once at the end. Wait for a human only with other work in hand; at the limit take the reversible branch. Limits: 3 lanes side by side, 15m of waiting for a human, 45m for checks beyond the least.\n",
+          "out": "[harness] now 2026-12-18 10:00 +00 Fri \u00b7 \"Add retry\" (T-demo-20261218-add-retry) [active P2] \u2014 due in 3h [sprint] \u00b7 0% of the time used \u00b7 DoD not checked yet (`harness dod check`)\n[harness] This message is M-1. Say what it is before you finish: `harness inbox triage M-1 --kind task|change|question|decision|feedback|stop|other [--scope project|task|personal] [--task <id>] [--note \"<their intent>\"]` \u2014 For requests, split by outcome with `harness inbox route M-1 --input - --json` (see task-lifecycle). A direct operation is a step. Reuse the same incident; create a task only for an independent responsibility.\n[harness] Sprint mode: A few hours. Plan in five minutes, write the plan in the handoff, then execute. Work side by side only where it pays, and integrate early. Verify each lane with its own tests, then the project gate once at the end. Wait for a human only with other work in hand; at the limit take the reversible branch. Limits: 3 lanes side by side, 15m of waiting for a human, 45m for checks beyond the least.\n",
           "err": ""
         },
         {
@@ -373,7 +373,7 @@
         {
           "step": 3,
           "exit": 0,
-          "out": "[harness] now 2026-12-18 10:00 +00 Fri \u00b7 \"Add retry\" (T-demo-20261218-add-retry) [active P2] \u2014 due in 3h [sprint] \u00b7 0% of the time used \u00b7 DoD not checked yet (`harness dod check`)\n[harness] This message is M-1. Say what it is before you finish: `harness inbox triage M-1 --kind task|change|question|decision|feedback|stop|other [--scope project|task|personal] [--task <id>] [--note \"<their intent>\"]`\n[harness] Sprint mode: A few hours. Plan in five minutes, write the plan in the handoff, then execute. Work side by side only where it pays, and integrate early. Verify each lane with its own tests, then the project gate once at the end. Wait for a human only with other work in hand; at the limit take the reversible branch. Limits: 3 lanes side by side, 15m of waiting for a human, 45m for checks beyond the least.\n",
+          "out": "[harness] now 2026-12-18 10:00 +00 Fri \u00b7 \"Add retry\" (T-demo-20261218-add-retry) [active P2] \u2014 due in 3h [sprint] \u00b7 0% of the time used \u00b7 DoD not checked yet (`harness dod check`)\n[harness] This message is M-1. Say what it is before you finish: `harness inbox triage M-1 --kind task|change|question|decision|feedback|stop|other [--scope project|task|personal] [--task <id>] [--note \"<their intent>\"]` \u2014 For requests, split by outcome with `harness inbox route M-1 --input - --json` (see task-lifecycle). A direct operation is a step. Reuse the same incident; create a task only for an independent responsibility.\n[harness] Sprint mode: A few hours. Plan in five minutes, write the plan in the handoff, then execute. Work side by side only where it pays, and integrate early. Verify each lane with its own tests, then the project gate once at the end. Wait for a human only with other work in hand; at the limit take the reversible branch. Limits: 3 lanes side by side, 15m of waiting for a human, 45m for checks beyond the least.\n",
           "err": ""
         },
         {
@@ -431,7 +431,7 @@
         {
           "step": 2,
           "exit": 0,
-          "out": "[harness] now 2026-12-18 10:00 +00 Fri \u00b7 no task in hand\n[harness] This message is M-1. Say what it is before you finish: `harness inbox triage M-1 --kind task|change|question|decision|feedback|stop|other [--scope project|task|personal] [--task <id>] [--note \"<their intent>\"]` \u2014 new work: `harness task new \"<title>\" --from M-1 --due <when> --dod \"<acceptance>\"`\n",
+          "out": "[harness] now 2026-12-18 10:00 +00 Fri \u00b7 no task in hand\n[harness] This message is M-1. Say what it is before you finish: `harness inbox triage M-1 --kind task|change|question|decision|feedback|stop|other [--scope project|task|personal] [--task <id>] [--note \"<their intent>\"]` \u2014 For requests, split by outcome with `harness inbox route M-1 --input - --json` (see task-lifecycle). A direct operation is a step. Reuse the same incident; create a task only for an independent responsibility.\n",
           "err": ""
         },
         {
@@ -1296,7 +1296,7 @@
         {
           "step": 2,
           "exit": 0,
-          "out": "[harness] now 2026-12-18 10:00 +00 Fri \u00b7 no task in hand\n[harness] This message is M-1. Say what it is before you finish: `harness inbox triage M-1 --kind task|change|question|decision|feedback|stop|other [--scope project|task|personal] [--task <id>] [--note \"<their intent>\"]` \u2014 new work: `harness task new \"<title>\" --from M-1 --due <when> --dod \"<acceptance>\"`\n",
+          "out": "[harness] now 2026-12-18 10:00 +00 Fri \u00b7 no task in hand\n[harness] This message is M-1. Say what it is before you finish: `harness inbox triage M-1 --kind task|change|question|decision|feedback|stop|other [--scope project|task|personal] [--task <id>] [--note \"<their intent>\"]` \u2014 For requests, split by outcome with `harness inbox route M-1 --input - --json` (see task-lifecycle). A direct operation is a step. Reuse the same incident; create a task only for an independent responsibility.\n",
           "err": ""
         },
         {
@@ -1361,7 +1361,7 @@
         {
           "step": 3,
           "exit": 0,
-          "out": "[harness] now 2026-12-18 10:00 +00 Fri \u00b7 \"Add retry\" (T-demo-20261218-add-retry) [active P2] \u2014 due in 3h [sprint] \u00b7 0% of the time used \u00b7 DoD not checked yet (`harness dod check`)\n[harness] This message is M-1. Say what it is before you finish: `harness inbox triage M-1 --kind task|change|question|decision|feedback|stop|other [--scope project|task|personal] [--task <id>] [--note \"<their intent>\"]`\n[harness] Sprint mode: A few hours. Plan in five minutes, write the plan in the handoff, then execute. Work side by side only where it pays, and integrate early. Verify each lane with its own tests, then the project gate once at the end. Wait for a human only with other work in hand; at the limit take the reversible branch. Limits: 3 lanes side by side, 15m of waiting for a human, 45m for checks beyond the least.\n",
+          "out": "[harness] now 2026-12-18 10:00 +00 Fri \u00b7 \"Add retry\" (T-demo-20261218-add-retry) [active P2] \u2014 due in 3h [sprint] \u00b7 0% of the time used \u00b7 DoD not checked yet (`harness dod check`)\n[harness] This message is M-1. Say what it is before you finish: `harness inbox triage M-1 --kind task|change|question|decision|feedback|stop|other [--scope project|task|personal] [--task <id>] [--note \"<their intent>\"]` \u2014 For requests, split by outcome with `harness inbox route M-1 --input - --json` (see task-lifecycle). A direct operation is a step. Reuse the same incident; create a task only for an independent responsibility.\n[harness] Sprint mode: A few hours. Plan in five minutes, write the plan in the handoff, then execute. Work side by side only where it pays, and integrate early. Verify each lane with its own tests, then the project gate once at the end. Wait for a human only with other work in hand; at the limit take the reversible branch. Limits: 3 lanes side by side, 15m of waiting for a human, 45m for checks beyond the least.\n",
           "err": ""
         },
         {
@@ -1465,7 +1465,7 @@
         {
           "step": 3,
           "exit": 0,
-          "out": "[harness] now 2026-12-18 10:00 +00 Fri \u00b7 \"Add retry\" (T-demo-20261218-add-retry) [active P2] \u2014 due in 3h [sprint] \u00b7 0% of the time used \u00b7 DoD not checked yet (`harness dod check`)\n[harness] This message is M-1. Say what it is before you finish: `harness inbox triage M-1 --kind task|change|question|decision|feedback|stop|other [--scope project|task|personal] [--task <id>] [--note \"<their intent>\"]`\n[harness] Sprint mode: A few hours. Plan in five minutes, write the plan in the handoff, then execute. Work side by side only where it pays, and integrate early. Verify each lane with its own tests, then the project gate once at the end. Wait for a human only with other work in hand; at the limit take the reversible branch. Limits: 3 lanes side by side, 15m of waiting for a human, 45m for checks beyond the least.\n",
+          "out": "[harness] now 2026-12-18 10:00 +00 Fri \u00b7 \"Add retry\" (T-demo-20261218-add-retry) [active P2] \u2014 due in 3h [sprint] \u00b7 0% of the time used \u00b7 DoD not checked yet (`harness dod check`)\n[harness] This message is M-1. Say what it is before you finish: `harness inbox triage M-1 --kind task|change|question|decision|feedback|stop|other [--scope project|task|personal] [--task <id>] [--note \"<their intent>\"]` \u2014 For requests, split by outcome with `harness inbox route M-1 --input - --json` (see task-lifecycle). A direct operation is a step. Reuse the same incident; create a task only for an independent responsibility.\n[harness] Sprint mode: A few hours. Plan in five minutes, write the plan in the handoff, then execute. Work side by side only where it pays, and integrate early. Verify each lane with its own tests, then the project gate once at the end. Wait for a human only with other work in hand; at the limit take the reversible branch. Limits: 3 lanes side by side, 15m of waiting for a human, 45m for checks beyond the least.\n",
           "err": ""
         },
         {

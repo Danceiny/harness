@@ -94,7 +94,7 @@ fn inbox_path() -> PathBuf {
 
 /// Does a message said in `dir` belong to `project`? An empty `dir` (the Python wrote
 /// one log per repository, with no directory on the record) belongs everywhere.
-fn said_here(dir: &str, project: &Project) -> bool {
+pub(crate) fn said_here(dir: &str, project: &Project) -> bool {
     if dir.is_empty() {
         return true;
     }
@@ -149,9 +149,17 @@ pub(crate) fn replay(path: &Path) -> Vec<Message> {
                     messages.push(message);
                 }
             }
+        } else if kind_of == "route" {
+            if let Some(&at) = position_of.get(ident) {
+                crate::routing::replay(&mut messages[at], &event);
+            }
         } else if kind_of == "triage" {
             if let Some(&at) = position_of.get(ident) {
                 let message = &mut messages[at];
+                // Old binaries can append a whole-message triage. Never erase a routed batch.
+                if message.rest.contains_key("parts") {
+                    continue;
+                }
                 message.kind = field("kind");
                 message.task = field("task");
                 message.note = field("note");
@@ -693,6 +701,9 @@ fn triage_inner(
             bail!("no message {} (see `harness inbox list`)", ident);
         };
         let prior = &messages[found];
+        if prior.rest.contains_key("parts") {
+            bail!("{ident} has routed parts. Update them with harness inbox route.");
+        }
         let theirs = human_words(prior).is_some();
         if kind != "other" && !theirs {
             bail!("{} `--kind other` puts it aside", not_theirs(ident));
@@ -787,6 +798,7 @@ pub(crate) fn recent_questions() -> impl Iterator<Item = Message> {
         .into_iter()
         .rev()
         .take(256)
+        .flat_map(crate::routing::project_parts)
         .filter(|m| !m.task.is_empty() && matches!(m.source.as_str(), "prompt" | "manual"))
         .filter_map(of_human)
         .filter(|m| m.text.len() <= 600 && m.text.contains(['?', '？']))
@@ -795,7 +807,10 @@ pub(crate) fn recent_questions() -> impl Iterator<Item = Message> {
 /// When the human last said something that asks for work on each task, by task id.
 pub fn last_heard() -> std::collections::HashMap<String, String> {
     let mut heard = std::collections::HashMap::new();
-    for message in replay(&inbox_path()) {
+    for message in replay(&inbox_path())
+        .into_iter()
+        .flat_map(crate::routing::project_parts)
+    {
         if !message.task.is_empty()
             && matches!(
                 message.kind.as_str(),
@@ -829,6 +844,7 @@ pub fn logged(project: &Project) -> Vec<Message> {
 pub fn for_task_in(home: &Path, task_id: &str) -> Vec<Message> {
     replay(&home.join("inbox").join("inbox.jsonl"))
         .into_iter()
+        .flat_map(crate::routing::project_parts)
         .filter(|message| message.task == task_id)
         .filter_map(of_human)
         .collect()
@@ -839,6 +855,7 @@ pub fn for_task_in(home: &Path, task_id: &str) -> Vec<Message> {
 pub fn taken_on(task_id: &str) -> Vec<Message> {
     replay(&inbox_path())
         .into_iter()
+        .flat_map(crate::routing::project_parts)
         .filter(|message| message.task == task_id)
         .collect()
 }
@@ -860,7 +877,7 @@ pub fn recall<'a>(messages: &'a [Message], task: &str, rest: usize) -> (Vec<&'a 
     let of_task: Vec<&Message> = messages
         .iter()
         .filter(|message| {
-            message.task == task
+            (message.task == task || crate::routing::linked(message, task))
                 && message.scope != "personal"
                 && !(crate::correction::confirmed(message, task)
                     && crate::correction::withdrawn(messages, task, &message.id))
@@ -945,7 +962,9 @@ pub fn untriaged(project: &Project, session: Option<&str>) -> Vec<Message> {
 /// A message still needs an answer: it has no kind yet, or it was triaged as `task` without a task
 /// record (a record older harness versions accepted) — the work it stands for has no home.
 pub fn is_open(message: &Message) -> bool {
-    message.kind.is_empty() || (message.kind == "task" && message.task.is_empty())
+    message.kind.is_empty()
+        || (message.kind == "task" && message.task.is_empty())
+        || crate::routing::unfinished(message)
 }
 
 /// The human's message with this id. Whoever asks for it takes their word from it, so a record in
@@ -957,6 +976,12 @@ pub fn get(project: &Project, ident: &str) -> Result<Message> {
 
 /// The record with this id as it was filed, whoever wrote it.
 pub fn filed(ident: &str) -> Result<Message> {
+    if let Some((parent, _)) = ident.split_once('/') {
+        return crate::routing::project_parts(filed(parent)?)
+            .into_iter()
+            .find(|part| part.id == ident)
+            .ok_or_else(|| util::HarnessError::new(format!("no routed part {ident}")));
+    }
     replay(&inbox_path())
         .into_iter()
         .find(|message| message.id == ident)

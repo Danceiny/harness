@@ -651,7 +651,15 @@ pub fn cmd_brief(args: &Args) -> Result<i32> {
     }
     let resolved = crate::projects::resolution();
     if let Some(project) = resolved.project.as_ref().filter(|p| p.initialized()) {
+        if let Err(error) = crate::routing::recover(project) {
+            say(&format!("Inbox recovery needs attention: {error}"));
+        }
         let focus = crate::tasks::get_focus_in(&project.root);
+        if let Ok(task) = tasks::load(&focus) {
+            for (id, reason) in crate::obligations::gaps(&task) {
+                say(&format!("Responsibility {id}: {reason}"));
+            }
+        }
         if let Err(error) = super::testbed::resume(&project.root, &focus) {
             say(&format!("recovery needs attention: {error}"));
         }
@@ -995,6 +1003,12 @@ pub fn cmd_task_new(args: &Args) -> Result<i32> {
     }
     for ident in &origin {
         let message = inbox::get(&project, ident)?;
+        if ident.contains('/')
+            || message.rest.contains_key("parts")
+            || message.rest.contains_key("unsupported_route")
+        {
+            bail!("{ident} already has routed parts. Use inbox route to revise individual parts.");
+        }
         expected.extend(crate::expected::infer(&message.text));
         if message.scope == "project" {
             bail!("{ident} already carries a project rule. Create the task without --from, then re-triage with --task, --scope project and --note to move it.");
@@ -1671,6 +1685,18 @@ pub fn cmd_task_suggest_context(args: &Args) -> Result<i32> {
     Ok(EXIT_OK)
 }
 
+pub fn cmd_task_obligations(args: &Args) -> Result<i32> {
+    crate::obligations::command(args)
+}
+
+pub fn cmd_task_reopen(args: &Args) -> Result<i32> {
+    crate::cycle::cmd_reopen(args)
+}
+
+pub fn cmd_inbox_route(args: &Args) -> Result<i32> {
+    crate::routing::route(args)
+}
+
 pub fn cmd_task_inquire(args: &Args) -> Result<i32> {
     let project = cwd_project();
     let mut parent = tasks::resolve(args.opt("task"))?;
@@ -2125,6 +2151,16 @@ pub fn cmd_task_show(args: &Args) -> Result<i32> {
         return Ok(EXIT_OK);
     }
     say(&task.named());
+    if task.rest.contains_key("obligations") {
+        say(&format!(
+            "Cycle {} · responsibility revision {}",
+            crate::cycle::number(&task),
+            crate::obligations::revision(&task)
+        ));
+        for (id, reason) in crate::obligations::gaps(&task) {
+            say(&format!("  {id} {reason}"));
+        }
+    }
     if !task.archived_into.is_empty() {
         say(&format!("Archived in {} (read-only)", task.archived_into));
     }
@@ -3612,6 +3648,7 @@ pub fn cmd_dod_check(args: &Args) -> Result<i32> {
 }
 
 pub fn cmd_done(args: &Args) -> Result<i32> {
+    crate::routing::recover(&cwd_project())?;
     let mut task = task_for(args)?;
     snapshot::accept::guard(&task, args.opt("task"))?;
     if matches!(task.state.as_str(), "done" | "cancelled" | "integrated") {
@@ -4089,6 +4126,9 @@ pub fn cmd_inbox_list(args: &Args) -> Result<i32> {
 
 pub fn cmd_inbox_show(args: &Args) -> Result<i32> {
     let message = inbox::filed(&args.first(""))?;
+    if let Some(parts) = message.rest.get("parts") {
+        say(&parts.to_string());
+    }
     say(&format!(
         "{} — {} — {}{}",
         message.id,
@@ -4337,6 +4377,9 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
         "task watch" => cmd_task_watch,
         "incident" => cmd_incident,
         "task suggest-context" => cmd_task_suggest_context,
+        "task obligations" => cmd_task_obligations,
+        "task reopen" => cmd_task_reopen,
+        "inbox route" => cmd_inbox_route,
         "task inquire" => cmd_task_inquire,
         "task writeback" => cmd_task_writeback,
         "task move" => cmd_task_move,

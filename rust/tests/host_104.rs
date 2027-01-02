@@ -45,6 +45,9 @@ fn the_host104_tests_and_the_replay_hold() {
         "test_a_crashed_owner_is_reclaimed_and_leaves_no_unclaimed_listener",
         "test_reclaim_never_touches_another_engineers_or_an_unregistered_process_or_path",
         "test_an_explicitly_released_lease_is_reclaimed_now",
+        "test_a_watcher_exits_when_its_state_directory_is_removed",
+        "test_a_dev_server_and_its_listener_exit_when_the_state_directory_is_removed",
+        "test_a_browser_exits_when_its_profile_is_removed",
     ] {
         assert!(stdout.contains(name), "missing {name} in:\n{stdout}");
     }
@@ -58,7 +61,7 @@ fn the_host104_tests_and_the_replay_hold() {
         "the replay's last line must be assertable: {last:?}\n{stdout}"
     );
     assert!(
-        last.contains("tests=23/23"),
+        last.contains("tests=26/26"),
         "unexpected test count: {last}"
     );
     assert!(

@@ -704,6 +704,93 @@ class LeaseSandboxTest(BinaryTest):
         self.assertEqual(self.sandbox.leases(), [])
 
 
+class FixtureLifetimeTest(unittest.TestCase):
+    def start(self, script, *args):
+        process = subprocess.Popen(
+            [sys.executable, str(ROOT / "fixtures" / script), *args],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+        self.addCleanup(self.stop, process)
+        return process
+
+    def stop(self, process):
+        if process.poll() is None:
+            try:
+                os.killpg(process.pid, signal.SIGTERM)
+            except OSError:
+                process.terminate()
+            try:
+                process.wait(timeout=services.HANG_SECONDS)
+            except subprocess.TimeoutExpired:
+                process.kill()
+
+    def test_a_watcher_exits_when_its_state_directory_is_removed(self):
+        root = Path(tempfile.mkdtemp(prefix="host104-lifetime-"))
+        self.addCleanup(shutil.rmtree, root, True)
+        watched = root / "checkout"
+        watched.mkdir()
+        (watched / "README.md").write_text("watch\n", encoding="utf-8")
+        state = root / "state" / "watcher.json"
+        process = self.start(
+            "watcher.py",
+            "--root",
+            str(watched),
+            "--state",
+            str(state),
+        )
+        self.assertTrue(wait_for(state.is_file), "the watcher wrote its state")
+        shutil.rmtree(state.parent)
+        self.assertTrue(
+            wait_for(lambda: process.poll() is not None),
+            "the watcher exits when its state directory is gone",
+        )
+
+    def test_a_dev_server_and_its_listener_exit_when_the_state_directory_is_removed(self):
+        root = Path(tempfile.mkdtemp(prefix="host104-lifetime-"))
+        self.addCleanup(shutil.rmtree, root, True)
+        state = root / "state" / "devserver.json"
+        port = free_port()
+        process = self.start(
+            "devserver.py",
+            "--port",
+            str(port),
+            "--state",
+            str(state),
+        )
+        self.assertTrue(wait_for(lambda: state.is_file() and services.listening(port)))
+        child = json.loads(state.read_text(encoding="utf-8"))["child"]
+        shutil.rmtree(state.parent)
+        self.assertTrue(
+            wait_for(lambda: process.poll() is not None),
+            "the owner exits when its state directory is gone",
+        )
+        self.assertTrue(
+            wait_for(lambda: not services.alive(child) and not services.listening(port)),
+            "the listener exits when the state directory is gone",
+        )
+
+    def test_a_browser_exits_when_its_profile_is_removed(self):
+        root = Path(tempfile.mkdtemp(prefix="host104-lifetime-"))
+        self.addCleanup(shutil.rmtree, root, True)
+        profile = root / "profile"
+        state = root / "state" / "browser.json"
+        process = self.start(
+            "browser.py",
+            "--profile",
+            str(profile),
+            "--state",
+            str(state),
+        )
+        self.assertTrue(wait_for(state.is_file), "the browser wrote its state")
+        shutil.rmtree(profile)
+        self.assertTrue(
+            wait_for(lambda: process.poll() is not None),
+            "the browser exits when its profile is gone",
+        )
+
+
 class BenchOutput(unittest.TestCase):
     def test_measured_simulated_and_unknown_are_labelled_apart(self):
         bench = ROOT / "bench.py"

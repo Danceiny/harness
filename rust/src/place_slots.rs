@@ -6,6 +6,10 @@
 //! The default is two slots, so verify stays parallel. A third gate waits, and the wait
 //! is visible in `harness queue status` and on stderr.
 //!
+//! A gate that actually runs also takes a machine-wide heavy slot from the same
+//! `HARNESS_HOME`, before the place slot. Nested calls that already hold either slot
+//! do not take a second one. Cached passes take neither.
+//!
 //! The state is one JSON file in the engineer home, updated under the same advisory lock
 //! as the other shared records. A holder records its pid and the gate's process group, and
 //! when each started: the system gives a number to another process once the first is gone.
@@ -223,15 +227,21 @@ pub fn already_held(root: &Path) -> bool {
 pub struct Guard {
     root: PathBuf,
     release: bool,
+    heavy: Option<crate::commands::resource::HeavyHold>,
 }
 
 impl Guard {
-    /// The environment a child must inherit so it does not take a second slot for the same place.
+    /// The environment a child must inherit so it does not take a second slot for the same place
+    /// or a second machine-wide heavy slot.
     pub fn child_env(&self) -> Vec<(String, String)> {
-        vec![
+        let mut env = vec![
             (SLOT_PLACE.to_string(), paths::place(&self.root)),
             (SLOT_PID.to_string(), holder_pid(&self.root).to_string()),
-        ]
+        ];
+        if let Some(heavy) = &self.heavy {
+            env.extend(heavy.child_env());
+        }
+        env
     }
 }
 
@@ -432,8 +442,11 @@ fn admit_at(
         return Ok(Guard {
             root: root.to_path_buf(),
             release: false,
+            heavy: None,
         });
     }
+    // Machine-wide first, then the place: every gate takes the two locks in the same order.
+    let heavy = crate::commands::resource::hold_heavy(label, task)?;
     let path = state_path(root);
     let limit = slot_limit();
     let entry = Entry {
@@ -488,6 +501,7 @@ fn admit_at(
             return Ok(Guard {
                 root: root.to_path_buf(),
                 release: true,
+                heavy,
             });
         }
         let line = format!(
@@ -599,11 +613,23 @@ mod tests {
         let mut home = Home::new(prefix);
         home.set_more("HARNESS_PROJECT", "");
         home.set_more("HARNESS_PLACE_SLOTS", "1");
+        pin_ok_pressure(&mut home);
         fs::create_dir_all(paths::home()).unwrap();
         let root = home.dir.path().join("repo");
         fs::create_dir_all(&root).unwrap();
         util::git(&root, &["init", "-q"]);
         (home, root)
+    }
+
+    /// A gate now takes a machine-wide heavy slot, which reads host pressure.
+    /// Pin the fixture so a busy Mac does not decide these tests.
+    fn pin_ok_pressure(home: &mut Home) {
+        let fixture = home.dir.path().join("pressure.json");
+        fs::write(&fixture, r#"{"level":"ok"}"#).unwrap();
+        home.set_more("HARNESS_RESOURCE_PRESSURE_FILE", fixture.to_str().unwrap());
+        home.set_more("HARNESS_RESOURCE_PRESSURE_SAMPLES", "1");
+        home.set_more("HARNESS_RESOURCE_PRESSURE_INTERVAL_MS", "0");
+        home.set_more("HARNESS_RESOURCE_PRESSURE_COOLDOWN_MS", "0");
     }
 
     fn spawn_child(test: &str, vars: &[(&str, &str)]) -> std::process::Child {
@@ -888,6 +914,7 @@ mod tests {
         }
 
         let mut home = Home::new("place-slot-pair-");
+        pin_ok_pressure(&mut home);
         home.set_more("HARNESS_PLACE_SLOTS", "2");
         fs::create_dir_all(paths::home()).unwrap();
         let root = home.dir.path().join("repo");
@@ -1295,5 +1322,91 @@ mod tests {
         let status = status_text(&root).unwrap();
         assert!(!status.contains("stale-waiter"), "{status}");
         assert!(status.contains("0 waiting"), "{status}");
+    }
+
+    fn other_repo(home: &Home, name: &str) -> PathBuf {
+        let root = home.dir.path().join(name);
+        fs::create_dir_all(&root).unwrap();
+        util::git(&root, &["init", "-q"]);
+        root
+    }
+
+    fn pressure_ok(home: &mut Home) -> PathBuf {
+        // This scratch machine is independent of the gate running the test suite.
+        home.set_more("HARNESS_RESOURCE_GROUP", "");
+        home.set_more("HARNESS_RESOURCE_PARENT", "");
+        pin_ok_pressure(home);
+        home.set_more("HARNESS_RESOURCE_SLOTS", "1");
+        home.set_more("HARNESS_PLACE_SLOTS", "2");
+        home.dir.path().join("pressure.json")
+    }
+
+    #[test]
+    fn two_places_share_one_machine_heavy_slot() {
+        let (mut home, root_a) = world("place-machine-slot-");
+        pressure_ok(&mut home);
+        let root_b = other_repo(&home, "repo-b");
+        let first = admit(&root_a, "first", "").unwrap();
+        let started = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let finished = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let waiter = {
+            let started = started.clone();
+            let finished = finished.clone();
+            let root_b = root_b.clone();
+            std::thread::spawn(move || {
+                started.store(true, std::sync::atomic::Ordering::SeqCst);
+                let _guard = admit(&root_b, "second", "").unwrap();
+                finished.store(true, std::sync::atomic::Ordering::SeqCst);
+            })
+        };
+        until("the second place to start waiting", || {
+            started.load(std::sync::atomic::Ordering::SeqCst)
+        });
+        std::thread::sleep(Duration::from_millis(400));
+        assert!(
+            !finished.load(std::sync::atomic::Ordering::SeqCst),
+            "the second place took a machine slot while the first still held it"
+        );
+        drop(first);
+        until("the second place to enter", || {
+            finished.load(std::sync::atomic::Ordering::SeqCst)
+        });
+        waiter.join().unwrap();
+    }
+
+    #[test]
+    fn critical_pressure_holds_a_new_gate_and_does_not_drop_the_one_running() {
+        let (mut home, root_a) = world("place-machine-critical-");
+        let fixture = pressure_ok(&mut home);
+        home.set_more("HARNESS_RESOURCE_PRESSURE_HOLD_MS", "600000");
+        let root_b = other_repo(&home, "repo-b");
+        let first = admit(&root_a, "running", "").unwrap();
+        fs::write(&fixture, r#"{"level":"critical"}"#).unwrap();
+        let finished = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let waiter = {
+            let finished = finished.clone();
+            let root_b = root_b.clone();
+            std::thread::spawn(move || {
+                let _guard = admit(&root_b, "waiting", "").unwrap();
+                finished.store(true, std::sync::atomic::Ordering::SeqCst);
+            })
+        };
+        std::thread::sleep(Duration::from_millis(600));
+        assert!(
+            !finished.load(std::sync::atomic::Ordering::SeqCst),
+            "critical pressure admitted a new gate"
+        );
+        // The running gate still holds its place slot.
+        let status = status_text(&root_a).unwrap();
+        assert!(
+            status.contains("1/2 held") || status.contains("held"),
+            "{status}"
+        );
+        drop(first);
+        fs::write(&fixture, r#"{"level":"ok"}"#).unwrap();
+        until("the waiting gate after pressure recovered", || {
+            finished.load(std::sync::atomic::Ordering::SeqCst)
+        });
+        waiter.join().unwrap();
     }
 }

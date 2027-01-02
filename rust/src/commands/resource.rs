@@ -741,14 +741,33 @@ fn vm_page_size(text: &str) -> Option<u64> {
     line[start..].split_whitespace().next()?.parse().ok()
 }
 
-#[cfg(target_os = "macos")]
+fn swap_exhausted(used: Option<u64>, total: Option<u64>) -> bool {
+    let (Some(used), Some(total)) = (used, total) else {
+        return false;
+    };
+    if total == 0 {
+        return false;
+    }
+    let free = total.saturating_sub(used);
+    // Occupancy alone is not pressure: a machine can keep a large swap file and
+    // still have room. Exhaustion is different: less than 1 GiB free, or 95% used.
+    free < 1024 * 1024 * 1024 || used.saturating_mul(100) / total >= 95
+}
+
 fn classify_macos(
     free: Option<f64>,
     swap_delta: Option<u64>,
     swapouts_delta: Option<u64>,
     page_size: u64,
+    swap_used: Option<u64>,
+    swap_total: Option<u64>,
 ) -> Option<&'static str> {
-    if free.is_none() && swap_delta.is_none() && swapouts_delta.is_none() {
+    if free.is_none()
+        && swap_delta.is_none()
+        && swapouts_delta.is_none()
+        && swap_used.is_none()
+        && swap_total.is_none()
+    {
         return None;
     }
     let mut worst = "ok";
@@ -771,6 +790,9 @@ fn classify_macos(
         } else if bytes >= 128 * 1024 * 1024 {
             raise(&mut worst, "elevated");
         }
+    }
+    if swap_exhausted(swap_used, swap_total) {
+        raise(&mut worst, "critical");
     }
     Some(worst)
 }
@@ -809,7 +831,14 @@ fn sample_macos(prev: &Value, prev_ms: u64, now_ms: u64) -> Sample {
         "swapouts_delta": swapouts_delta,
     });
     let available = free.is_some() || swap_used.is_some() || swapouts.is_some();
-    let level = classify_macos(free, swap_delta, swapouts_delta, page_size.unwrap_or(16384));
+    let level = classify_macos(
+        free,
+        swap_delta,
+        swapouts_delta,
+        page_size.unwrap_or(16384),
+        swap_used,
+        swap_total,
+    );
     Sample {
         source: Some("macos"),
         level,
@@ -1632,6 +1661,104 @@ fn cmd_run(args: &Args) -> Result<i32> {
         .unwrap_or_else(|| 128 + status.signal().unwrap_or_default()))
 }
 
+/// A machine-wide heavy slot held by a verification gate.
+///
+/// The flock stays with this process for as long as the gate runs. Nested calls
+/// that already carry `HARNESS_RESOURCE_GROUP` do not take a second slot.
+pub(crate) struct HeavyHold {
+    _file: File,
+    record: PathBuf,
+    scratch: PathBuf,
+    root: PathBuf,
+    group: String,
+    jobs: usize,
+}
+
+impl HeavyHold {
+    pub(crate) fn child_env(&self) -> Vec<(String, String)> {
+        vec![
+            (
+                "HARNESS_RESOURCE_PARENT".into(),
+                self.root.to_string_lossy().into_owned(),
+            ),
+            ("HARNESS_RESOURCE_GROUP".into(), self.group.clone()),
+            (
+                "HARNESS_RESOURCE_SCRATCH".into(),
+                self.scratch.to_string_lossy().into_owned(),
+            ),
+            ("HARNESS_RESOURCE_JOBS".into(), self.jobs.to_string()),
+        ]
+    }
+}
+
+impl Drop for HeavyHold {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.record);
+        let _ = fs::remove_dir_all(&self.scratch);
+    }
+}
+
+fn already_in_resource_slot() -> bool {
+    env::var_os("HARNESS_RESOURCE_GROUP").is_some_and(|value| !value.is_empty())
+        || env::var_os("HARNESS_RESOURCE_PARENT").is_some_and(|value| !value.is_empty())
+}
+
+/// Take a heavy slot for a gate, unless an ancestor already holds one.
+pub(crate) fn hold_heavy(label: &str, task: &str) -> Result<Option<HeavyHold>> {
+    if already_in_resource_slot() {
+        return Ok(None);
+    }
+    let cfg = config(false)?;
+    let ceiling = Plan {
+        slots: cfg.slots,
+        jobs: budget("HARNESS_RESOURCE_JOBS", 2)?,
+    };
+    let root = root()?;
+    let job_id = util::new_id("job")?;
+    let parent = if task.is_empty() {
+        job_id.clone()
+    } else {
+        task.to_string()
+    };
+    let meta = WaiterMeta {
+        priority: "normal",
+        parent: Some(parent.clone()),
+        task: task.to_string(),
+        program: Some(label.to_string()),
+        since_ms: epoch_ms(),
+    };
+    let (slot, file, waited_ms, current) = acquire(&cfg, &root, &meta, ceiling, false)?;
+    let scratch = slot.join(&job_id);
+    fs::DirBuilder::new().mode(0o700).create(&scratch)?;
+    let owner = json!({
+        "managed_scratch": scratch,
+        "engineer": machine::current().ok(),
+        "task": task,
+        "cwd": env::current_dir()?,
+        "program": label,
+        "priority": "normal",
+        "parent": parent,
+        "started": util::now().timestamp(),
+        "wait_ms": waited_ms,
+        "supervisor": std::process::id(),
+        "pid": std::process::id(),
+        "jobs": current.jobs,
+        "adaptive": false,
+        "slots": current.slots
+    });
+    util::write_json(&scratch.join(".owner.json"), &owner, 0o600)?;
+    let record = slot.join("active.json");
+    util::write_json(&record, &owner, 0o600)?;
+    Ok(Some(HeavyHold {
+        _file: file,
+        record,
+        scratch,
+        root,
+        group: parent,
+        jobs: current.jobs,
+    }))
+}
+
 fn output(tool: &str, args: &[&str]) -> Option<String> {
     let out = Command::new(tool)
         .args(args)
@@ -2053,6 +2180,62 @@ fn collect_sessions(
 #[cfg(test)]
 mod adaptive_tests {
     use super::*;
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn exhausted_swap_is_critical_even_when_the_free_percent_looks_healthy() {
+        let gib = 1024 * 1024 * 1024;
+        assert_eq!(
+            classify_macos(
+                Some(45.0),
+                Some(0),
+                Some(0),
+                16384,
+                Some(86 * gib),
+                Some(87 * gib)
+            ),
+            Some("critical")
+        );
+        assert_eq!(
+            classify_macos(
+                Some(45.0),
+                Some(0),
+                Some(0),
+                16384,
+                Some(19 * gib),
+                Some(20 * gib)
+            ),
+            Some("critical")
+        );
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn high_swap_use_with_room_left_is_not_critical_from_occupancy_alone() {
+        let gib = 1024 * 1024 * 1024;
+        assert_eq!(
+            classify_macos(
+                Some(50.0),
+                Some(0),
+                Some(0),
+                16384,
+                Some(8 * gib),
+                Some(32 * gib)
+            ),
+            Some("ok")
+        );
+        assert_eq!(
+            classify_macos(
+                Some(50.0),
+                Some(0),
+                Some(0),
+                16384,
+                Some(20 * gib),
+                Some(24 * gib)
+            ),
+            Some("ok")
+        );
+    }
 
     #[test]
     fn budgets_respond_to_pressure_and_never_stop_progress() {

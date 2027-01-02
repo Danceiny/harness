@@ -148,6 +148,7 @@ hypothesis refute	--by --task -t
 inbox	
 inbox add	--summary
 inbox list	--all --limit -a
+inbox route	--dry-run --input --json
 inbox show	
 inbox triage	--kind --note --rule --scope --task -k -t
 incident	--done --due --fact
@@ -343,11 +344,13 @@ task list	--all --json -a
 task move	--here --why
 task needs	--drop --task -t
 task new	--check --critical-at --dod --due --expect --for --from --from-session --goal --harm --important --layer --no-focus --not-important --not-urgent --severity --severity-evidence --signer --urgent --why-important --why-urgent
+task obligations	--input --json
 task order	--clear --from
 task output	--revision --task -t
 task pause	--from --task --why -t
 task plan	--all --task -a -t
 task relate	
+task reopen	--cycle --from --json --why
 task rollout	--task -t
 task show	--json
 task suggest-context	--json --limit

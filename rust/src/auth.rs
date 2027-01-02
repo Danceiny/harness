@@ -6576,6 +6576,37 @@ pub fn find(
     Ok(newest_of(requests(project, states)?, scenario, scope))
 }
 
+/// Whether a person answered `request`: a refusal they chose, or an approval through a channel of
+/// theirs. A withdrawal, an unanswered expiry, a keyboard default and an asker's own return are not.
+pub(crate) fn answered_by_a_person(request: &Value) -> bool {
+    let via = request
+        .get("via")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    match state_of(request) {
+        "denied" => explicit_denial(request),
+        "used" | "approved" | "expired" => !matches!(via, "" | "asker"),
+        _ => false,
+    }
+}
+
+/// The newest request of the project, in any of its checkouts, that a person answered for this
+/// scenario and scope. One question has one answer in a place.
+pub fn find_answered(
+    project: Option<&Project>,
+    scenario: &str,
+    scope: &str,
+) -> Result<Option<Value>> {
+    Ok(requests(project, &[])?
+        .into_iter()
+        .filter(|request| {
+            request.get("scenario").and_then(Value::as_str) == Some(scenario)
+                && request.get("scope").and_then(Value::as_str) == Some(scope)
+                && answered_by_a_person(request)
+        })
+        .last())
+}
+
 /// Like [`find`], for the calling checkout of the project.
 pub fn find_for(
     project: Option<&Project>,

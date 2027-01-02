@@ -902,3 +902,196 @@ fn a_declaration_is_read_the_way_the_tool_gate_reads_it() {
     assert!(said.contains("Waiting for the human"), "{said}");
     assert_eq!(filed(), 1);
 }
+
+/// One contract question is one answer in a repository. What the human
+/// answered in one checkout settles the same words in a checkout that comes
+/// later: nothing is filed and nobody is asked again.
+#[test]
+fn the_same_contract_question_is_answered_once_in_a_repository() {
+    let home = Home::new();
+    let bin = env!("CARGO_BIN_EXE_harness");
+    // A repository whose first contract already runs a real check: another
+    // verification command is a weakening of it.
+    let repo = home.0.join("user/proj");
+    fs::create_dir_all(&repo).unwrap();
+    let _ = home
+        .in_dir("git", "2027-01-02T00:00:00Z", &repo)
+        .args(["init", "-q", "-b", "main"])
+        .output();
+    let said = home
+        .in_dir(bin, "2027-01-02T00:00:00Z", &repo)
+        .args(["init", "--verify", "test -f app.txt", "--id", "proj"])
+        .output()
+        .unwrap();
+    assert!(said.status.success(), "{said:?}");
+    let engineer = home.0.join("home/engineers/default");
+    let ledger = engineer.join("auth.json");
+    let author = [
+        "-c",
+        "user.name=test",
+        "-c",
+        "user.email=test@example.invalid",
+    ];
+    let git = |root: &std::path::Path, args: &[&str]| {
+        let mut command = home.in_dir("git", "2027-01-02T00:00:00Z", root);
+        command.args(author).args(args).output().unwrap();
+    };
+    let verify = |root: &std::path::Path, command: &str| {
+        let path = root.join(".harness/project.toml");
+        let text = fs::read_to_string(&path).unwrap();
+        let rewritten: Vec<String> = text
+            .lines()
+            .map(|line| {
+                if line.starts_with("verify = ") {
+                    format!("verify = \"{command}\"")
+                } else {
+                    line.to_string()
+                }
+            })
+            .collect();
+        fs::write(path, rewritten.join("\n") + "\n").unwrap();
+    };
+    // Start a task in `root`, record its state, commit, and ask whether it is done.
+    // `done` reviews the contract, which is where a weakening becomes a question.
+    let close = |root: &std::path::Path, at: &str, title: &str| -> String {
+        let say = |args: &[&str]| {
+            String::from_utf8_lossy(
+                &home
+                    .in_dir(bin, at, root)
+                    .args(args)
+                    .output()
+                    .unwrap()
+                    .stdout,
+            )
+            .into_owned()
+        };
+        say(&["task", "new", title, "--dod", "the fixture item is checked"]);
+        say(&["checkpoint", "-m", "fixture state"]);
+        git(root, &["add", "-A"]);
+        git(root, &["commit", "-q", "-m", "fixture"]);
+        say(&["done", "--summary", "The fixture task is finished"])
+    };
+    let contract_requests = || -> Vec<(String, String)> {
+        let bytes = fs::read(&ledger).unwrap_or_default();
+        let state: Value = serde_json::from_slice(&bytes).unwrap_or(json!({"requests": {}}));
+        state["requests"]
+            .as_object()
+            .map(|requests| {
+                requests
+                    .values()
+                    .filter(|row| {
+                        row["scope"]
+                            .as_str()
+                            .unwrap_or_default()
+                            .starts_with("contract#")
+                    })
+                    .map(|row| {
+                        (
+                            row["id"].as_str().unwrap_or_default().to_string(),
+                            row["state"].as_str().unwrap_or_default().to_string(),
+                        )
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    let settled_by = |root: &std::path::Path| -> String {
+        let checkout = harness::paths::checkout(root);
+        fs::read_dir(engineer.join("contracts"))
+            .unwrap()
+            .flatten()
+            .filter(|entry| entry.path().extension().is_some_and(|e| e == "json"))
+            .filter_map(|entry| serde_json::from_slice::<Value>(&fs::read(entry.path()).ok()?).ok())
+            .find_map(|data| {
+                data["checkouts"][checkout.as_str()]["by"]
+                    .as_str()
+                    .map(str::to_string)
+            })
+            .unwrap_or_default()
+    };
+
+    // What the repository runs before anything is weakened.
+    fs::write(repo.join("app.txt"), "ok\n").unwrap();
+    git(&repo, &["add", "-A"]);
+    git(&repo, &["commit", "-q", "-m", "app"]);
+    close(&repo, "2027-01-02T00:10:00Z", "first sight");
+    // A second checkout of the same repository, with the same contract.
+    git(
+        &repo,
+        &["worktree", "add", "-q", "-b", "sibling", "../sibling"],
+    );
+    let sibling = home.0.join("user/sibling");
+    fs::create_dir_all(sibling.join(".harness")).unwrap();
+    fs::copy(
+        repo.join(".harness/project.toml"),
+        sibling.join(".harness/project.toml"),
+    )
+    .unwrap();
+    close(&sibling, "2027-01-02T00:20:00Z", "sibling sight");
+    // A third, whose turn comes by a month later.
+    git(&repo, &["worktree", "add", "-q", "-b", "late", "../late"]);
+    let late = home.0.join("user/late");
+    fs::create_dir_all(late.join(".harness")).unwrap();
+    fs::copy(
+        repo.join(".harness/project.toml"),
+        late.join(".harness/project.toml"),
+    )
+    .unwrap();
+    close(&late, "2027-01-02T00:30:00Z", "late sight");
+    assert!(contract_requests().is_empty(), "{:?}", contract_requests());
+
+    // All three weaken the contract the same way.
+    verify(&repo, "true");
+    verify(&sibling, "true");
+    verify(&late, "true");
+    let first = close(&repo, "2027-01-02T01:00:00Z", "weakened here");
+    assert!(first.contains("weakens the accepted contract"), "{first}");
+    let asked = contract_requests();
+    assert_eq!(asked.len(), 1, "one question: {asked:?}");
+    assert_eq!(asked[0].1, "pending");
+    let id = asked[0].0.as_str();
+    // The human answers through a registered channel: this is the test's stand-in terminal.
+    let engineer_file = engineer.join("engineer.toml");
+    let mut text = fs::read_to_string(&engineer_file).unwrap();
+    text.push_str("\n[auth]\nchannels = [\"test\"]\n");
+    fs::write(&engineer_file, text).unwrap();
+    // The human says yes, once.
+    let said = {
+        let mut command = home.in_dir(bin, "2027-01-02T01:05:00Z", &repo);
+        command
+            .env("HARNESS_HUMAN_CHANNEL", "test")
+            .args(["auth", "approve", id])
+            .output()
+            .unwrap()
+    };
+    assert!(said.status.success(), "{said:?}");
+
+    // The checkout that comes later is settled by that answer.
+    let later = close(&sibling, "2027-01-02T01:10:00Z", "weakened there too");
+    assert!(!later.contains("weakens the accepted contract"), "{later}");
+    assert!(!later.contains("R-2027"), "nobody is asked again: {later}");
+    let after = contract_requests();
+    assert_eq!(
+        after.iter().map(|row| &row.0).collect::<Vec<_>>(),
+        [&asked[0].0],
+        "no request was filed for the sibling"
+    );
+    assert_eq!(
+        settled_by(&sibling),
+        id,
+        "the sibling keeps a record naming the answer"
+    );
+
+    // A yes is remembered for a month, not for good: the third checkout, closing
+    // its weakened contract by a month later, is asked again.
+    let late_said = close(&late, "2027-02-20T01:00:00Z", "a month later");
+    assert!(
+        late_said.contains("weakens the accepted contract"),
+        "{late_said}"
+    );
+    let again = contract_requests();
+    assert_eq!(again.len(), 1, "one question again: {again:?}");
+    assert_ne!(again[0].0, id, "it is a new request, not the one answered");
+    assert_eq!(again[0].1, "pending");
+    assert!(late_said.contains(&again[0].0), "{late_said}");
+}

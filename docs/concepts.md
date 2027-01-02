@@ -891,9 +891,11 @@ harness lane limit 1                    # fewer at once from now on
   `harness lane drop` gives up a lane that is not finished, by the same rule. Files git ignores go with a worktree.
 - **In a worktree you made.** `--worktree <path>` works in one that exists, and never removes it.
 
-**LayerFS for parallel lanes.** The default for new lanes is `auto`. A batch of four or more tasks, or a fourth live lane from this checkout, prefers a host mount. A named worktree or an existing lane takes precedence. With no matching local pin, or if the baseline cannot be read, new lanes use the usual Git path. A failure after starting a fork stops that task and reports its ownership record. Check it before retrying.
+**LayerFS for new lanes.** The default `auto` prefers a host mount from the first new lane when this checkout has a matching, readable local baseline. A named worktree or an existing lane takes precedence. If the pin is absent, stale or unreadable, or the baseline is unavailable, startup gives the reason and uses a Git worktree. Reviewing an existing task keeps its checkout and its uncommitted changes in place. A failure after starting a fork stops that task and reports its ownership record. Check it before retrying.
 
-Prepare a trusted, host-compatible directory containing only ignored `node_modules` or `target` directories for this revision. Keep credentials and the checkout out. With LayerFS 2.0.1 on PATH and a private local store named `dev`, run the following from the repository. Use a fresh project name for each baseline.
+Use `harness lane list` to see how each lane obtained its checkout. With `--json`, `backend` is `layerfs`, `git` or `provided` for a caller-supplied worktree. This records the original selection. It does not establish current mount health.
+
+Prepare a trusted, host-compatible directory containing only ignored `node_modules` or `target` directories for this revision. Keep credentials and the checkout out. With LayerFS 2.0.1 or 2.0.2 on PATH and a private local store named `dev`, run the following from the repository. Use a fresh project name for each baseline.
 
 ```sh
 layerfs project init dev/warm1 /absolute/path/to/reviewed-seed --json
@@ -901,7 +903,7 @@ layerfs project init dev/warm1 /absolute/path/to/reviewed-seed --json
 git config --local harness.layerfsBase "$(git rev-parse HEAD) dev/warm1 COMMIT"
 ```
 
-Set `HARNESS_LANE_BACKEND=git` to bypass mounts, or `HARNESS_LANE_BACKEND=layerfs` to require one even for a single new lane. Rebuild and pin after a Git revision, toolchain or ABI change. The pin checks commit IDs, not the ABI.
+Set `HARNESS_LANE_BACKEND=git` to bypass mounts, or `HARNESS_LANE_BACKEND=layerfs` to stop if a new lane cannot mount its baseline. Rebuild and pin after a Git revision, toolchain or ABI change. The pin checks commit IDs, not the ABI.
 
 Each fork gets a locked Git worktree at `work`. Claude Code and Codex run there. Orca targets that exact path and falls back to a background worker if it cannot open the terminal. This does not change worktrees started directly by other apps.
 

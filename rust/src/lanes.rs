@@ -5,9 +5,8 @@
 //! the hooks of the front session read that. What is reported comes from the task record and from the
 //! Definition of Done run once more on the final tree, never from what a worker says.
 //!
-//! Orca makes the worktree and shows the lane in a terminal when the front session runs inside it. Whether
-//! that worked is judged by git and by the lane's own process, not by Orca's answer; when it did not, plain
-//! `git worktree` and a background process do the same.
+//! New lanes prefer a host mount with a matching LayerFS baseline. Otherwise Orca or Git provides
+//! the worktree. A resumed lane always keeps its original checkout.
 mod mounted;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{File, OpenOptions};
@@ -80,6 +79,18 @@ pub struct Lane {
 }
 
 impl Lane {
+    /// How Harness acquired the checkout. A caller-supplied path may itself
+    /// be a mount. Don't infer filesystem identity from that path.
+    pub fn backend(&self) -> &'static str {
+        if self.mount.is_some() {
+            "layerfs"
+        } else if self.given {
+            "provided"
+        } else {
+            "git"
+        }
+    }
+
     /// The project's checkout in the lane's worktree.
     pub fn root(&self) -> PathBuf {
         Path::new(&self.worktree).join(&self.below)
@@ -439,7 +450,6 @@ fn settle(lane: &Lane) -> Result<()> {
 /// How a lane is to work.
 #[derive(Debug, Clone, Default)]
 pub struct Orders {
-    pub batch: usize,
     pub role: String,
     pub max_iterations: i64,
     pub time_limit: String,
@@ -601,7 +611,7 @@ pub fn start(project: &Project, task: &Task, orders: &Orders) -> Result<String> 
             if !uncommitted(&front).is_empty() {
                 notes.push("what is not committed here is not in it".to_string());
             }
-            if !mounted::prepare(&front, &mut lane, orders.batch, &mut notes)? {
+            if !mounted::prepare(&front, &mut lane, &mut notes)? {
                 made = true;
                 match orca
                     .as_ref()
@@ -739,7 +749,6 @@ pub fn resume(project: &Project, task: &Task) -> Result<String> {
         word => bail!("{} is {word}: nothing to resume", task.id),
     }
     let orders = Orders {
-        batch: 1,
         role: lane.role,
         max_iterations: lane.max_iterations,
         time_limit: lane.time_limit,

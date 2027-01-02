@@ -120,7 +120,10 @@ pub fn inputs(root: &Path, config: Option<&ProjectConfig>) -> Inputs {
             }
         }
     }
-    parts.extend(submodule_inputs(root));
+    match submodule_inputs(root) {
+        Some(values) => parts.extend(values),
+        None => unknown = true,
+    }
     if parts.is_empty() && !unknown {
         return Inputs::default();
     }
@@ -194,54 +197,93 @@ fn env_input(name: &str) -> (String, State) {
 /// own, so a `git -C <submodule>` would resolve to the superproject and rescan the whole parent
 /// tree (#746). It has no working tree to scan: only its path, pinned commit and an
 /// `uninitialised` token are recorded — the superproject's content id already covers the gitlink.
-fn submodule_inputs(root: &Path) -> Vec<String> {
-    // A repository without `.gitmodules` has no submodules: skip the git process on the common path.
-    if !root.join(".gitmodules").is_file() {
-        return Vec::new();
+fn submodule_inputs(root: &Path) -> Option<Vec<String>> {
+    if !root.join(".gitmodules").try_exists().ok()? {
+        return Some(Vec::new());
     }
-    // `git_ask` reads without writing and is answered once inside a `Reading`, so one evaluation pass
-    // asks for the submodule list once per repository instead of once per baseline (#746).
-    let (code, out, _) = util::git_ask(root, &["submodule", "status", "--recursive"]);
-    if code != 0 || out.trim().is_empty() {
-        return Vec::new();
-    }
+    let statuses = submodule_status(|args| util::git_ask_raw(root, args))?;
     let mut parts = Vec::new();
-    for line in out.lines() {
-        let line = line.trim_end();
-        if line.is_empty() {
-            continue;
-        }
-        // A leading status character (space, -, +, U) then the commit, then the path, then
-        // optionally "(...)" describing the ref. The status character is meaningful even when it
-        // is a space, so it is taken before whitespace is split.
-        let mut chars = line.chars();
-        let state = chars.next().unwrap_or(' ');
-        let rest = chars.as_str().trim_start();
-        let mut fields = rest.split_whitespace();
-        let head = fields.next().unwrap_or("");
-        let path = fields.next().unwrap_or("");
-        if path.is_empty() {
-            continue;
-        }
-        // `-`: the submodule is not initialised; its directory holds no repository of its own. Git
-        // run there resolves to the superproject and rescans its whole tree, so it is never asked
-        // about the directory: the pinned commit and a fixed token stand for its state.
-        let dirt = if state == '-' {
-            "uninitialised".to_string()
+    for (state, head, name) in statuses {
+        // An uninitialised checkout has no worktree. Asking Git there
+        // would walk up to the parent and hash the entire project again.
+        let (path, dirt) = if state == '-' {
+            (name, "uninitialised".to_string())
         } else {
-            submodule_dirt(&root.join(&path))
+            let path = module_checkout(root, &name)?.to_owned();
+            let dirt = submodule_dirt(&root.join(&path))?;
+            (path, dirt)
         };
         parts.push(format!("submodule\0{path}\0{head}\0{dirt}"));
     }
-    parts
+    Some(parts)
+}
+
+// Git may append a ref description, and a path can itself end in
+// parentheses. If both spellings name a checkout, don't guess which
+// one's edits to hash. A ref name cannot contain a space.
+fn module_checkout<'a>(root: &Path, name: &'a str) -> Option<&'a str> {
+    let short = name.rsplit_once(" (").and_then(|(path, desc)| {
+        (!path.is_empty() && desc.ends_with(')') && !desc.contains(' ')).then_some(path)
+    });
+    let mut roots = std::iter::once(name)
+        .chain(short)
+        .filter(|path| crate::tasks::is_repo_root(&root.join(path)));
+    let only = roots.next()?;
+    roots.next().is_none().then_some(only)
+}
+
+type ModuleStatus = (char, String, String);
+
+/// Newer Git ships a shell frontend that starts many processes before the
+/// builtin does the actual walk. Only use its answer with the known format.
+/// Older Git and unsupported formats get the public command. Failure of
+/// both disables reuse, just as an unreadable declared input does.
+fn submodule_status(mut query: impl FnMut(&[&str]) -> util::Captured) -> Option<Vec<ModuleStatus>> {
+    for name in ["submodule--helper", "submodule"] {
+        let result = query(&[name, "status", "--recursive", "--"]);
+        if result.code != 0 {
+            continue;
+        }
+        // The first byte is significant even when it is a space.
+        let Ok(text) = std::str::from_utf8(&result.out) else {
+            continue;
+        };
+        let rows = text
+            .lines()
+            .map(|line| {
+                let state = line.chars().next()?;
+                if !matches!(state, ' ' | '-' | '+') {
+                    return None;
+                }
+                let (head, path) = line[1..].split_once(' ')?;
+                if !matches!(head.len(), 40 | 64)
+                    || !head.bytes().all(|b| b.is_ascii_hexdigit())
+                    || path.is_empty()
+                    || !Path::new(path)
+                        .components()
+                        .all(|component| matches!(component, std::path::Component::Normal(_)))
+                {
+                    return None;
+                }
+                Some((state, head.to_owned(), path.to_owned()))
+            })
+            .collect::<Option<Vec<_>>>();
+        if rows
+            .as_ref()
+            .is_some_and(|v| !v.is_empty() || name == "submodule")
+        {
+            return rows;
+        }
+    }
+    None
 }
 
 /// A digest of a submodule's working-tree state: its status lines plus the content id of the
 /// submodule as it stands (tracked and untracked files), so an edit inside the submodule is seen.
-fn submodule_dirt(sub: &Path) -> String {
-    let status = util::git_status_lines(sub).unwrap_or_default().join("\n");
+fn submodule_dirt(sub: &Path) -> Option<String> {
+    let status = util::git_status_lines(sub)?.join("\n");
     let content = util::git_content_id(sub, "");
-    util::digest(&format!("{status}\0{content}"), 24)
+    (!content.is_empty()).then(|| util::digest(&format!("{status}\0{content}"), 24))
 }
 
 // --- in-flight join ---------------------------------------------------------------------------------
@@ -1062,11 +1104,82 @@ mod tests {
     }
 
     #[test]
+    fn recursive_status_preserves_the_first_oid_and_paths_and_falls_back_safely() {
+        let head = "a".repeat(40);
+        let ok = format!(" {head} app with spaces (heads/main)\n-{head} app/nested child\n");
+        let answer = |code, text: &str| util::Captured {
+            code,
+            out: text.as_bytes().to_vec(),
+            err: vec![],
+        };
+        for first in [answer(1, ""), answer(0, "unsupported"), answer(0, "")] {
+            let mut calls = Vec::new();
+            let rows = submodule_status(|args| {
+                calls.push(args[0].to_owned());
+                if args[0] == "submodule" {
+                    answer(0, &ok)
+                } else {
+                    first.clone()
+                }
+            })
+            .unwrap();
+            assert_eq!(calls, ["submodule--helper", "submodule"]);
+            assert_eq!(
+                rows,
+                vec![
+                    (' ', head.clone(), "app with spaces (heads/main)".into()),
+                    ('-', head.clone(), "app/nested child".into())
+                ]
+            );
+        }
+        assert!(submodule_status(|_| answer(1, "")).is_none());
+        assert!(submodule_status(|_| answer(0, &format!("U{head} conflicts"))).is_none());
+        assert!(submodule_status(|_| answer(0, &format!(" {head} ../outside"))).is_none());
+    }
+
+    #[test]
+    fn recursive_status_matches_the_public_command_and_tracks_a_spaced_checkout() {
+        let (_home, root, url) = superproject_with_submodules("verif-module-spaces-");
+        let add = |dir: &Path, name| {
+            let (code, _, err) = util::git(
+                dir,
+                &[
+                    "-c",
+                    "protocol.file.allow=always",
+                    "submodule",
+                    "add",
+                    "-q",
+                    &url,
+                    name,
+                ],
+            );
+            assert_eq!(code, 0, "{err}");
+        };
+        add(&root, "a child");
+        add(&root.join("ready/sub"), "nested");
+        let annotated = "a child (v1)";
+        assert_eq!(module_checkout(&root, annotated), Some("a child"));
+        assert_eq!(util::git(&root, &["init", "-q", annotated]).0, 0);
+        assert_eq!(module_checkout(&root, annotated), None);
+        let fast = submodule_status(|args| util::git_ask_raw(&root, args)).unwrap();
+        let public = submodule_status(|_| {
+            util::git_ask_raw(&root, &["submodule", "status", "--recursive", "--"])
+        })
+        .unwrap();
+        assert_eq!(fast, public);
+        let parts = submodule_inputs(&root).unwrap();
+        assert!(parts.iter().any(|p| p.contains("\0ready/sub/nested\0")));
+        assert!(parts.iter().any(|p| p.contains("\0a child\0")));
+        std::fs::write(root.join("a child/lib.txt"), "changed").unwrap();
+        assert_ne!(submodule_inputs(&root).unwrap(), parts);
+    }
+
+    #[test]
     fn an_uninitialised_submodule_is_a_stable_token_not_a_parent_rescan() {
         let (home, root, _sub_url) = superproject_with_submodules("verif-submodules-");
         let before = inputs(&root, None);
         assert!(!before.is_empty() && !before.unknown);
-        let parts = submodule_inputs(&root);
+        let parts = submodule_inputs(&root).unwrap();
         let idle = parts
             .iter()
             .find(|part| part.contains("\0idle/sub\0"))

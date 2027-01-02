@@ -275,7 +275,6 @@ fn cmd_lane_start(args: &Args) -> Result<i32> {
     let project = front_session()?;
     let tasks = named_tasks(args)?;
     let orders = lanes::Orders {
-        batch: tasks.len(),
         role: args.opt("role").to_string(),
         max_iterations: args.number("max_iterations").unwrap_or(0.0) as i64,
         time_limit: args.opt("time_limit").to_string(),
@@ -358,7 +357,7 @@ fn cmd_lane_list(args: &Args) -> Result<i32> {
                 json!({
                     "task": lane.task, "standing": at.word, "detail": at.detail, "questions": at.questions,
                     "open": lane.open, "branch": lane.branch, "worktree": lane.worktree, "given": lane.given, "pid": lane.pid, "front": lane.front,
-                    "host": lane.host, "files": lanes::changed(lane),
+                    "host": lane.host, "files": lanes::changed(lane), "backend": lane.backend(),
                 })
             })
             .collect();
@@ -370,7 +369,12 @@ fn cmd_lane_list(args: &Args) -> Result<i32> {
         say("No lanes. `harness lane start <task>` works on a task in the background.");
     }
     for lane in &found {
-        say(&lanes::line(lane));
+        let backend = match lane.backend() {
+            "layerfs" => "LayerFS",
+            "git" => "Git",
+            _ => "provided worktree",
+        };
+        say(&format!("{} [{backend}]", lanes::line(lane)));
     }
     for (file, tasks) in lanes::overlaps(&found) {
         say(&format!("{file} is changed in {}", tasks.join(" and ")));

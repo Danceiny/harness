@@ -192,7 +192,7 @@ fn last_check(project: &Project, task: &Task) -> String {
     // A successful unrelated check must not hide the last failure of a different command.
     // Keep the handoff short and never echo a command or claim that an old failure still applies.
     if run.exit_code == 0 {
-        let (snapshot, _) = crate::delivery_review::history::summarize(rows.iter());
+        let (snapshot, _) = crate::delivery_review::history::for_project(project, rows.iter());
         if let Some(failed) = snapshot.last_failure {
             if evidence::load_intact(project, &failed)
                 .is_ok_and(|e| e.id == failed && e.task == task.id && e.exit_code != 0)
@@ -200,6 +200,10 @@ fn last_check(project: &Project, task: &Task) -> String {
                 line.push_str(&format!(
                     " · Another check last failed: {failed} (harness evidence show {failed})"
                 ));
+            } else {
+                // The index is a hint, not proof. Keep an integrity problem visible
+                // without displaying the unverified id or command.
+                line.push_str(" · An earlier failed check could not be verified. Recheck it.");
             }
         }
     }

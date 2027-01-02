@@ -6,6 +6,18 @@
 
 ## [Unreleased]
 
+## [0.2.29] - 2027-01-02
+- 为 LayerFS 冷启动挂载单独放宽超时，状态查询仍沿用短超时。 <!-- cli fix layerfs-mount-timeout -->
+- 复核页、签字说明和任务范围共用一次检出快照，避免重复扫描工作区和运行声明的输入命令。 <!-- cli fix review-snapshot -->
+- 升级后从本机封存记录核对完整命令。只凭相同缩写无法消除失败提示。 <!-- cli fix review-legacy-retry -->
+- 接手时提示无法核验的早期失败，不展示失去完整性保障的内容。 <!-- cli fix resume-unverified-failure -->
+- 核对递归子模块状态时优先使用 Git 内置查询，格式不受支持时沿用标准命令。 <!-- cli fix submodule-status-cost -->
+- 校验键保留第一个子模块的完整提交号及含空格的路径，无法读取或存在冲突时停止复用旧结果。 <!-- cli fix submodule-input-identity -->
+- 第一个新通道就优先用匹配且可读的 LayerFS 基线，保留指定和已有工作树。 <!-- cli fix layerfs-first-lane -->
+- 自动通道回退 Git 时说明 LayerFS 基线缺失、不匹配或不可读的原因。 <!-- cli fix layerfs-fallback-reason -->
+- 当子模块的目录名与另一个目录加版本说明的文本相同时，拒绝复用旧验证。 <!-- cli fix submodule-path-collision -->
+- 通道列表及其 JSON 输出保留创建时的后端选择，区分 LayerFS、Git 和指定的工作树。 <!-- cli feature lane-list-backend -->
+
 ## [Desktop 0.0.5] - 2027-01-02
 自 Desktop 0.0.4 以来内置 CLI 的变化。
 - 已连接团队可一步选择当前允许的全部类别。
@@ -2221,7 +2233,11 @@
 - **集成。** Claude Code（hook、skill、插件）、Codex CLI、ZCode、Qoder、MiniMax Code、dsh 及任何读取 `AGENTS.md` 的工具；通往 LoopX 和 OpenViking 的桥；与 Orca 和 CC Switch 共存；Key 渠道。
 - **一条命令安装与卸载**（`install.sh`），以及 `harness doctor`。
 
-[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.25...HEAD
+[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.29...HEAD
+[0.2.29]: https://github.com/Danceiny/harness/compare/v0.2.28...v0.2.29
+[0.2.28]: https://github.com/Danceiny/harness/compare/v0.2.27...v0.2.28
+[0.2.27]: https://github.com/Danceiny/harness/compare/v0.2.26...v0.2.27
+[0.2.26]: https://github.com/Danceiny/harness/compare/v0.2.25...v0.2.26
 [0.2.25]: https://github.com/Danceiny/harness/compare/v0.2.24...v0.2.25
 [0.2.24]: https://github.com/Danceiny/harness/compare/v0.2.23...v0.2.24
 [0.2.23]: https://github.com/Danceiny/harness/compare/v0.2.22...v0.2.23

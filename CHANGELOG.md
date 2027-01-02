@@ -8,6 +8,18 @@ All notable changes to this project are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.2.29] - 2027-01-02
+- Allow a longer startup window for a LayerFS mount while keeping status queries short. <!-- cli fix layerfs-mount-timeout -->
+- Use the same checkout snapshot for task review, sign-off instructions and scope. This avoids rescanning the entire checkout and rerunning declared input commands. <!-- cli fix review-snapshot -->
+- Match retries across upgrades using sealed full commands. A shortened display alone never clears a failure. <!-- cli fix review-legacy-retry -->
+- Warn on resume if an earlier failure can no longer be verified, without displaying untrusted content. <!-- cli fix resume-unverified-failure -->
+- Avoid launching the Git shell frontend for each recursive submodule inventory when the builtin returns a supported result. <!-- cli fix submodule-status-cost -->
+- Keep the full first submodule revision and paths with spaces in verification keys. Unreadable or conflicted submodule state prevents reuse. <!-- cli fix submodule-input-identity -->
+- Prefer a matching, available LayerFS baseline from the first new lane. A named or previously assigned worktree keeps its identity. <!-- cli fix layerfs-first-lane -->
+- Explain when a missing, outdated or unreadable LayerFS baseline makes an automatic lane use Git. <!-- cli fix layerfs-fallback-reason -->
+- Refuse verification reuse when a directory name also matches another submodule with a Git ref description. <!-- cli fix submodule-path-collision -->
+- Show how each lane obtained its checkout in the lane list and JSON output, including caller-supplied worktrees. <!-- cli feature lane-list-backend -->
+
 ## [Desktop 0.0.5] - 2027-01-02
 Changes in the bundled CLI since Desktop 0.0.4.
 - Select every permitted category for a connected team in one step. <!-- desktop feature bundled005-all -->
@@ -3608,7 +3620,11 @@ The first release: the engineer kernel.
   `AGENTS.md` reader; bridges to LoopX and OpenViking; coexistence with Orca and CC Switch; a Key channel.
 - **One-command install** and uninstall (`install.sh`), and `harness doctor`.
 
-[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.25...HEAD
+[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.29...HEAD
+[0.2.29]: https://github.com/Danceiny/harness/compare/v0.2.28...v0.2.29
+[0.2.28]: https://github.com/Danceiny/harness/compare/v0.2.27...v0.2.28
+[0.2.27]: https://github.com/Danceiny/harness/compare/v0.2.26...v0.2.27
+[0.2.26]: https://github.com/Danceiny/harness/compare/v0.2.25...v0.2.26
 [0.2.25]: https://github.com/Danceiny/harness/compare/v0.2.24...v0.2.25
 [0.2.24]: https://github.com/Danceiny/harness/compare/v0.2.23...v0.2.24
 [0.2.23]: https://github.com/Danceiny/harness/compare/v0.2.22...v0.2.23

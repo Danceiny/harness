@@ -264,7 +264,7 @@ pub fn manage(cmd: &str) -> util::Result<i32> {
 
             let org = organization(&p);
             let target = endpoint(&p);
-            eprintln!("Optional statistics: desktop, Orca and plugin actions, explicit business milestones, feedback and human effort bands, command and operation counts, task outcomes, approvals, decision counts, token usage bands from explicit reports, UTC day, timing buckets, repeat usage, coarse version, OS or host. No text, accounts or persistent IDs. Off by default. Local keeps statistics on this machine.");
+            eprintln!("Optional statistics: desktop, Orca and plugin actions, explicit business milestones, feedback and human effort bands, command and operation counts, evidence checks, retries, reviews, task outcomes, approvals, decision counts, token usage bands from explicit reports, UTC day, timing buckets, repeat usage, coarse version, OS or host. No text, accounts or persistent IDs. Off by default. Local keeps statistics on this machine.");
             if let Some(name) = org {
                 eprintln!("GitHub workspace {name}. Type team to check membership and view the private destination using GitHub CLI. No statistics sent yet.");
             } else if let Some(url) = target {
@@ -290,7 +290,7 @@ pub fn manage(cmd: &str) -> util::Result<i32> {
                     let name = org.unwrap();
                     let profile = telemetry_org::fetch(name).map_err(HarnessError::new)?;
                     check_profile(name, &profile, None)?;
-                    eprint!("Share daily UI actions, explicit business milestones, feedback, human effort bands, operation counts, task outcomes, decision counts, explicit report token bands and latency buckets by UTC day for {name} with {} until disabled? No breakdowns. Network providers see IPs. Merged totals cannot be withdrawn. Stop with 'harness telemetry disable'. Type send: ",profile.endpoint);
+                    eprint!("Share daily UI actions, explicit business milestones, feedback, human effort bands, operation counts, evidence checks, retries, reviews, task outcomes, decision counts, explicit report token bands and latency buckets by UTC day for {name} with {} until disabled? No breakdowns. Network providers see IPs. Merged totals cannot be withdrawn. Stop with 'harness telemetry disable'. Type send: ",profile.endpoint);
                     io::stderr().flush()?;
                     input.clear();
                     io::stdin().read_line(&mut input)?;
@@ -411,7 +411,34 @@ fn dimension(angle: usize) -> (&'static str, &'static str) {
         ),
     }
 }
+fn delivery_family(f: &str) -> bool {
+    f == "delivery" || f.starts_with("op_delivery_")
+}
+
 impl State {
+    fn ready_batch(&self, t: i64) -> Option<usize> {
+        self.pending
+            .iter()
+            .position(|b| b["retry_at"].as_i64().unwrap_or_default() <= t)
+    }
+
+    // Old collectors reject an entire batch when a new operation or metric
+    // is unknown. Keep its receipt key for retry, without blocking other data.
+    fn defer_delivery(&mut self, index: usize, t: i64) -> bool {
+        let batch = &mut self.pending[index];
+        if !batch["body"]["rows"].as_array().is_some_and(|rows| {
+            !rows.is_empty()
+                && rows
+                    .iter()
+                    .all(|r| r["feature"].as_str().is_some_and(delivery_family))
+        }) {
+            return false;
+        }
+        batch["retry_at"] = json!(t + 86400);
+        self.scheduled_until = 0;
+        true
+    }
+
     fn reset_upload(&mut self, fresh: bool) {
         self.daily.clear();
         self.detail.clear();
@@ -463,7 +490,7 @@ impl State {
                     {
                         continue;
                     }
-                    let group = (fields[0], fields[2], fields[3]);
+                    let group = (delivery_family(fields[0]), fields[0], fields[2], fields[3]);
                     groups.entry(group).or_default().push(json!({"feature":fields[0],"metric":fields[1],"dimension":fields[2],"value":fields[3],"count":(*n).min(1000000)}));
                 }
             }
@@ -471,13 +498,16 @@ impl State {
             // split must not separate a numerator from its denominator.
             let mut batch = Vec::new();
             let mut pending = Vec::new();
-            for rows in groups.into_values() {
+            let mut delivery = false;
+            for ((is_delivery, ..), rows) in groups {
                 if rows.len() > 256 {
                     return Err(HarnessError::new("telemetry group exceeds row limit"));
                 }
-                if batch.len() + rows.len() > 256 {
+                if !batch.is_empty() && (delivery != is_delivery || batch.len() + rows.len() > 256)
+                {
                     pending.push(std::mem::take(&mut batch));
                 }
+                delivery = is_delivery;
                 batch.extend(rows);
             }
             if !batch.is_empty() {
@@ -510,7 +540,7 @@ impl State {
             && self.mode == "send"
             && !self.extended_consent
             && (f.starts_with("op_")
-                || matches!(f, "mission" | "quality")
+                || matches!(f, "mission" | "quality" | "delivery")
                 || matches!(m, "request_ok" | "request_error"))
         {
             return;
@@ -529,7 +559,7 @@ impl State {
             if self.detail_rate > 0
                 && !f.starts_with("op_")
                 && !f.starts_with("ui_")
-                && !matches!(f, "mission" | "quality")
+                && !matches!(f, "mission" | "quality" | "delivery")
             {
                 let (d, v) = dimension(self.angle);
                 add(&mut self.detail, format!("{f}/{m}/{d}/{v}"), n)
@@ -569,6 +599,26 @@ impl State {
         }
     }
 }
+/// One aggregate write per closure. Count empty closures in the denominator.
+/// A check failing and later succeeding is not an acceptance or an effort estimate.
+pub(crate) fn delivery_closure(checks: usize, failed: usize, retries: usize) {
+    let _ = capture("delivery", &delivery_counts(checks, failed, retries));
+}
+
+fn delivery_counts(checks: usize, failed: usize, retries: usize) -> [(&'static str, u64); 5] {
+    [
+        ("closures", 1),
+        ("with_checks", u64::from(checks > 0)),
+        ("checks", checks as u64),
+        ("failed_checks", failed as u64),
+        ("recovered_commands", retries as u64),
+    ]
+}
+
+pub(crate) fn delivery_review() {
+    let _ = capture("delivery", &[("reviews", 1)]);
+}
+
 pub fn record(feature: &str, metric: &'static str, count: u64) {
     if feature == "followup" {
         // Bind and delivery events on the stream must use its sole writer.
@@ -795,7 +845,11 @@ fn capture_checked(
     let t = now();
     s.rotate(t / 86400, send, p.initial_rate)?;
     s.mature(send);
-    if !f.starts_with("ui_") && !matches!(f, "mission" | "quality") {
+    // Background evidence preparation is not a new visit to the delivery CLI.
+    if !f.starts_with("ui_")
+        && !matches!(f, "mission" | "quality")
+        && (f != "delivery" || command.is_some())
+    {
         s.use_feature(f);
     }
     if let Some(path) = command {
@@ -813,7 +867,7 @@ fn capture_checked(
             s.count(f, m, n, send)
         }
     }
-    let due = send && !s.pending.is_empty() && s.retry <= t && s.scheduled_until <= t;
+    let due = send && s.ready_batch(t).is_some() && s.retry <= t && s.scheduled_until <= t;
     if due {
         s.scheduled_until = t + 600
     }
@@ -890,16 +944,17 @@ fn flush(p: &Policy, include_today: bool) -> util::Result<i32> {
         save(&file, &s)?;
         return Ok(0);
     }
-    if include_today && s.pending.is_empty() && s.rate == 10000 {
+    if include_today && s.ready_batch(t).is_none() && s.rate == 10000 {
         s.close_batch(t / 86400, true)?;
     }
-    let Some(b) = s.pending.first().cloned() else {
+    let Some(index) = s.ready_batch(t) else {
         if include_today {
             crate::commands::say("No eligible batch. Check sampling and today's counters.");
         }
         save(&file, &s)?;
         return Ok(0);
     };
+    let b = s.pending[index].clone();
     // Persist rotation and the batch key before manual as well as automatic delivery.
     save(&file, &s)?;
     let body = b["body"].to_string();
@@ -951,7 +1006,7 @@ fn flush(p: &Policy, include_today: bool) -> util::Result<i32> {
     written?;
     let _lock = util::locked(&file, Duration::from_millis(50))?;
     let mut s = load(&file)?;
-    if !active(p, &s) || s.pending.first() != Some(&b) {
+    if !active(p, &s) || s.pending.get(index) != Some(&b) {
         return Ok(0);
     }
     let response = String::from_utf8_lossy(&output.stdout);
@@ -963,7 +1018,7 @@ fn flush(p: &Policy, include_today: bool) -> util::Result<i32> {
             s.rate = r.clamp(1, 10000);
             s.detail_rate = if p.aggregate_only { 0 } else { d };
             s.expires = t / 86400 + 7;
-            s.pending.remove(0);
+            s.pending.remove(index);
             s.retry = 0;
             s.scheduled_until = 0;
             save(&file, &s)?;
@@ -972,6 +1027,12 @@ fn flush(p: &Policy, include_today: bool) -> util::Result<i32> {
             }
             return Ok(0);
         }
+    }
+    if output.status.success() && status == "400" && s.defer_delivery(index, t) {
+        save(&file, &s)?;
+        return Err(HarnessError::new(
+            "delivery metrics rejected, retry deferred",
+        ));
     }
     s.retry = if status == "429" {
         (t / 86400 + 1) * 86400
@@ -1021,6 +1082,7 @@ mod tests {
             ("op_task_list", "attempts"),
             ("mission", "task_created"),
             ("quality", "queue_drop"),
+            ("delivery", "closures"),
             ("mcp", "request_ok"),
             ("followup", "lookup_le_1ms"),
         ] {
@@ -1073,12 +1135,69 @@ mod tests {
         assert_eq!(s.totals["followup/l1_hit"], 3);
     }
     #[test]
+    fn delivery_aggregates_include_empty_closures_and_defer_only_unknown_rows() {
+        let mut s = State {
+            mode: "send".into(),
+            extended_consent: true,
+            ..Default::default()
+        };
+        s.rotate(100, true, 10000).unwrap();
+        s.detail_rate = 10000;
+        for (m, n) in delivery_counts(0, 0, 0)
+            .into_iter()
+            .chain(delivery_counts(3, 2, 1))
+        {
+            assert!(valid("metrics", m));
+            if n > 0 {
+                s.count("delivery", m, n, true);
+            }
+        }
+        s.count("delivery", "reviews", 1, true);
+        s.count("op_delivery_review", "attempts", 1, true);
+        assert!(s.detail.is_empty());
+        assert_eq!(s.totals["delivery/closures"], 2);
+        assert_eq!(s.daily["delivery/with_checks/all/all"], 1);
+        assert_eq!(s.daily["delivery/checks/all/all"], 3);
+        assert_eq!(s.daily["delivery/failed_checks/all/all"], 2);
+        assert_eq!(s.daily["delivery/recovered_commands/all/all"], 1);
+        s.count("done", "attempts", 1, true);
+        s.rotate(101, true, 10000).unwrap();
+        assert_eq!(s.pending.len(), 2);
+        assert!(s
+            .pending
+            .iter()
+            .all(|b| crate::telemetry_wire::valid_batch(&b["body"], 101)));
+        let now = 101 * 86400;
+        assert!(!s.defer_delivery(0, now));
+        assert!(s.pending[0]["body"]["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|r| r["feature"] == "done"));
+        s.pending.remove(0);
+        let original = s.pending[0]["body"].clone();
+        assert!(s.defer_delivery(0, now));
+        assert_eq!(s.ready_batch(now), None);
+        s.count("task", "attempts", 1, true);
+        s.close_batch(101, true).unwrap();
+        assert_eq!(s.ready_batch(now + 1), Some(1));
+        assert_eq!(s.ready_batch(now + 86400), Some(0));
+        assert_eq!(s.pending[0]["body"], original);
+    }
+
+    #[test]
     fn split_preserves_feature_groups_and_observation_day() {
         let mut s = State::default();
         s.rotate(100, true, 10000).unwrap();
         let registry: Value =
             serde_json::from_str(include_str!("../../telemetry/registry.json")).unwrap();
-        for f in registry["features"].as_array().unwrap().iter().take(90) {
+        for f in registry["features"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|v| !delivery_family(v.as_str().unwrap()))
+            .take(90)
+        {
             let f = f.as_str().unwrap();
             for metric in ["attempts", "success", "latency_le_100"] {
                 s.count(f, metric, 1, true);

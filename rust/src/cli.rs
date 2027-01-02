@@ -2568,6 +2568,27 @@ fn specs() -> &'static Vec<CmdSpec> {
             vec![int("days", "90", "how far back")],
             vec![],
         );
+        entry(&mut all, "delivery", "Prepare an independent review and follow real deliveries in this project's local records.", true, vec![], vec![]);
+        entry(&mut all, "delivery review", "Prepare a review from local evidence, including failures and missing checks. Does not approve the change.", false,
+            vec![task_opt(), flag("json", ""), flag("record-use", "attach this use of the review tool to the tracked task")], vec![]);
+        entry(&mut all, "delivery track", "Link this task to a delivery from task creation. Use the same labels for its other attempts.", false,
+            vec![task_opt(), required("id","stable business delivery ID"), required("link","reference linking this task to the request"),
+            required("kind","type of delivery"), required("complexity","comparable scope or risk band"), required("model","model version or unknown"),
+            opt("case","same input digest across comparison arms"),
+            ArgSpec {default:Some("baseline"), ..opt("arm","comparison arm").with_choices(&["baseline","repeat","candidate"])}],vec![]);
+        entry(&mut all, "delivery effort", "Record active human effort separately from waiting. Unknown totals stay unknown until confirmed.", false,
+            vec![task_opt(),opt("entry","stable intervention ID"),opt("activity","activity performed").with_choices(&["decision","review","repair","maintenance","other"]),
+            opt("minutes","active human minutes"),opt("wait","waiting minutes"),required("evidence","short receipt reference"),
+            flag("complete","confirm that every intervention on this task is now accounted for"),flag("none","confirm no human involvement in this task")],vec![]);
+        entry(&mut all, "delivery use", "Record an actual versioned capability use, or an explicitly empty inventory.", false,
+            vec![task_opt(),opt("capability","capability ID"),opt("version","immutable version or digest"),required("evidence","execution receipt for this task"),
+            flag("none","confirm no capability was used")],vec![]);
+        entry(&mut all, "delivery outcome", "Record delivery, recipient feedback, rework or rollback, including after task closure.", false,
+            vec![task_opt(),required("entry","stable event ID"),required("event","observed outcome").with_choices(&["delivered","accepted","rejected","adopted","reopened","rollback","reused","recommissioned","paid","lost_followup","severe_miss","unauthorized"]),
+            required("source","who supplied this evidence").with_choices(&["recipient","owner","operator","reviewer"]),
+            required("evidence","short receipt reference"),opt("at","when observed (RFC3339, default now)")],vec![]);
+        entry(&mut all, "delivery report", "Show delivery outcomes, missing effort and follow-ups for this project.", false,
+            vec![int("window","7","observation window in days"),flag("json","structured report"),flag("export","export input for record --deliveries, including evidence references")],vec![]);
         entry(
             &mut all,
             "record",
@@ -2582,6 +2603,8 @@ fn specs() -> &'static Vec<CmdSpec> {
                     )
                     .with_value_name("PERIOD")
                 },
+                opt("deliveries", "read one offline delivery cohort and its evidence instead of the closure periods")
+                    .with_value_name("FILE"),
                 opt("project", "only this project id (default: every project in the record)")
                     .with_value_name("ID"),
                 flag("json", ""),
@@ -4467,6 +4490,7 @@ Remember
   takeover     take on a system or directory: how it runs, whom to ask, what nobody wrote down
   growth       for you alone: a draft of what you did, and what the record does not show
   estimate     for you alone: how the dates you gave compare with what happened
+  delivery     prepare a review, track human effort and follow up with recipients
   record       the engineer's closure record: current vs previous period, per project
 
 Keep the machine clean

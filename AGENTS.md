@@ -39,4 +39,7 @@ This repository is the harness itself. If you are an agent changing it:
 - If a correction applies to future contributors, update or cite the narrowest tracked guidance or
   regression test on first occurrence. Keep private conversation out of Git. See
   [how to record shared rules](docs/concepts.md#shared-rules).
+- Build everyday assistance into the ordinary workflow by default. Test a fresh home with no setup,
+  extra command or manual reporting step. Include local outcome counts and exercise the existing
+  consent-aware aggregate reporting path. Keep manual controls for corrections and exceptional cases.
 - State integration levels honestly: what was run, against what.

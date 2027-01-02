@@ -25,6 +25,7 @@ use serde_json::{json, Value};
 
 use crate::auth;
 use crate::bail;
+use crate::delivery_review::history;
 use crate::evidence;
 use crate::evolve::{self, Kind};
 use crate::hooks;
@@ -101,7 +102,12 @@ fn latest_session_start(session: &str) -> Option<Value> {
 /// closed. Every field is read from records the binary already holds; never fails (the journal
 /// must never be the reason real work fails) and never takes the model's own words.
 pub fn log_closure(project: &Project, task: &Task, results: &[ItemResult], session: &str) -> Value {
-    let index: BTreeMap<String, Value> = evidence::index_rows(&project.id())
+    let rows = evidence::index_rows(&project.id());
+    let (snapshot, _) = history::summarize(
+        rows.iter()
+            .filter(|row| row["task"].as_str() == Some(task.id.as_str())),
+    );
+    let index: BTreeMap<String, Value> = rows
         .into_iter()
         .filter_map(|row| {
             let id = row.get("id").and_then(Value::as_str)?.to_string();
@@ -269,7 +275,14 @@ pub fn log_closure(project: &Project, task: &Task, results: &[ItemResult], sessi
         fields.push(("waived", json!(waived_by_class)));
     }
     fields.extend(crate::track::at_close(project, task));
-    journal::log("closure", Some(project), fields)
+    fields.push(("delivery_review", json!(snapshot)));
+    let line = journal::log("closure", Some(project), fields);
+    crate::telemetry::delivery_closure(
+        snapshot.checks,
+        snapshot.failed_checks,
+        snapshot.recovered_commands,
+    );
+    line
 }
 
 // --- the read-only report -------------------------------------------------------------------------
@@ -278,6 +291,8 @@ pub fn log_closure(project: &Project, task: &Task, results: &[ItemResult], sessi
 /// old journal's `task.state` done line.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 pub struct Closure {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub delivery_review: Option<history::Snapshot>,
     pub task: String,
     pub project: String,
     pub head: String,
@@ -319,7 +334,7 @@ fn nested_count(record: &Value, key: &str, inner: &str) -> usize {
         .unwrap_or(0) as usize
 }
 
-fn closure_from_line(record: &Value) -> Closure {
+pub(crate) fn closure_from_line(record: &Value) -> Closure {
     let dod: Vec<DodFact> = record
         .get("dod")
         .and_then(Value::as_array)
@@ -331,6 +346,9 @@ fn closure_from_line(record: &Value) -> Closure {
         })
         .unwrap_or_default();
     Closure {
+        delivery_review: record
+            .get("delivery_review")
+            .and_then(|v| serde_json::from_value(v.clone()).ok()),
         task: field(record, "task"),
         project: field(record, "project"),
         head: field(record, "head"),
@@ -436,6 +454,7 @@ fn derived_closure(
         .filter(|request| field(request, "state") == "denied")
         .count();
     Closure {
+        delivery_review: None,
         task: task_id.to_string(),
         project: project_id.to_string(),
         head: String::new(),
@@ -542,9 +561,22 @@ pub struct AuthUsage {
     pub grants_created: usize,
 }
 
+/// Only tasks with a snapshot contribute. Older records have unknown coverage.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct ReviewTotals {
+    pub observed: usize,
+    pub with_checks: usize,
+    pub checks: usize,
+    pub failed_checks: usize,
+    pub recovered_commands: usize,
+    pub latest_failures: usize,
+}
+
 /// One period's facts for one project.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct PeriodStats {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub delivery_review: Option<ReviewTotals>,
     pub start: String,
     pub end: String,
     pub counts: Counts,
@@ -711,6 +743,19 @@ fn period_stats(
             continue;
         }
         add_to(&mut stats.counts, closure);
+        if let Some(s) = &closure.delivery_review {
+            let total = stats
+                .delivery_review
+                .get_or_insert_with(ReviewTotals::default);
+            total.observed += 1;
+            total.with_checks += usize::from(s.checks > 0);
+            total.checks = total.checks.saturating_add(s.checks);
+            total.failed_checks = total.failed_checks.saturating_add(s.failed_checks);
+            total.recovered_commands = total
+                .recovered_commands
+                .saturating_add(s.recovered_commands);
+            total.latest_failures = total.latest_failures.saturating_add(s.latest_failures);
+        }
         add_to(
             stats.models.entry(model_label(&closure.model)).or_default(),
             closure,
@@ -1013,6 +1058,14 @@ pub fn render_project(record: &ProjectRecord) -> Vec<String> {
         model_list(&record.current_models),
         model_list(&record.previous_models)
     ));
+    for (period, stats) in [("current", &record.current), ("previous", &record.previous)] {
+        if let Some(s) = &stats.delivery_review {
+            lines.push(format!(
+                "  {period} review: {}/{} closures observed, {} with checks · {} indexed runs, {} failed · commands later passing {}, last failing {}",
+                s.observed, stats.counts.closed_tasks, s.with_checks, s.checks, s.failed_checks, s.recovered_commands, s.latest_failures,
+            ));
+        }
+    }
 
     if record.cross_model {
         lines.push(

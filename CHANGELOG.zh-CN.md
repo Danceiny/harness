@@ -5,6 +5,12 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+
+## [0.2.27] - 2027-01-02
+- 按接收端一次选择遥测类别，同类别后续指标沿用已有授权。 <!-- cli feature category-consent -->
+- 升级时保留原有授权和待发回执，只在需要时集中询问一次。 <!-- cli feature category-migration -->
+- 设备、工作区和私有组织策略可按类别限制外发。 <!-- cli feature category-ceilings -->
+- 按去重后的组织上报批次查看类别覆盖与协议分布。 <!-- cli feature category-coverage -->
 - **恢复工作时提示其他检查的失败，分支复核直接带出任务证据。** <!-- cli feature delivery-defaults -->
   关单和周期报告自动汇总检查与重试。已授权的接收端可在私有看板中查看聚合计数。
 - **从任务整理复核材料，保留重试前的失败，跟踪交付反馈。** <!-- cli feature delivery-review -->

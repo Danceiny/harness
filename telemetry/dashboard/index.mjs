@@ -49,9 +49,17 @@ export async function authorized(request, env, ctx) {
 import { render, windowFor } from './report.mjs';
 export { render };
 const maxGroups = 3200;
-export const dailySQL = `SELECT period,feature,reports,metrics FROM totals
- WHERE period BETWEEN ? AND ? AND length(period)=10 AND dimension='all'
- AND category='all' AND feature NOT GLOB 'op_*' AND feature NOT GLOB 'ui_*'
+export const dailySQL = `WITH scoped AS (
+ SELECT period,feature,reports,metrics,dimension,category FROM totals
+ WHERE period BETWEEN ? AND ? AND length(period)=10
+ AND feature NOT GLOB 'op_*' AND feature NOT GLOB 'ui_*'
+ )
+ SELECT period,feature,reports,metrics FROM scoped WHERE dimension='all' AND category='all'
+ UNION ALL
+ SELECT MAX(period), '_release_' || category, SUM(reports),
+ json_object('attempts', SUM(coalesce(json_extract(metrics,'$.attempts'),0)))
+ FROM scoped WHERE dimension='version' AND category IN ('0.2','other')
+ GROUP BY category
  ORDER BY period DESC,feature LIMIT ${maxGroups + 1}`;
 
 // Fetch only when the user opens the operation view. The database folds

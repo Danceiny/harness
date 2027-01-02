@@ -170,6 +170,15 @@ test('daily and operation SQL remain bounded, exclude breakdowns and merge obser
     const summary = db.prepare(dailySQL).all('2026-12-30', today);
     assert.equal(summary.length, 2);
     assert.equal(summary[0].feature, 'task');
+    insert.run(today, 'task', 'version', '0.2', '{"attempts":63}');
+    insert.run(today, 'task', 'version', 'other', '{"attempts":3}');
+    insert.run(today, '_coverage', 'all', 'all', '{"protocol_2":1}');
+    const results = db.prepare(dailySQL).all('2026-12-30', today);
+    const html = render(results.map(r => r.feature === '_coverage'
+        ? { ...r, reports: 8, metrics: '{"protocol_2":8}' } : r), today);
+    assert.ok(html.includes('0.2.x</td><td>63'));
+    assert.ok(!html.includes('其他</td><td>3'));
+    assert.ok(html.includes('命令样本</span><strong>14</strong>'));
     for (const sql of [operationsSQL, dailySQL]) assert.match(sql, /LIMIT [0-9]+/);
     db.close();
 });
@@ -239,6 +248,8 @@ test('UI events stay in operations and outcome bands use observed denominators',
     assert.doesNotMatch(overview, /desktop_section/);
     const ops = render(rows, today, windowWith('view=ops'));
     assert.match(ops, /界面 · desktop_section/);
+    assert.ok(ops.includes('Desktop</td><td>27</td><td>74.1%'));
+    assert.ok(ops.includes('插件</td><td>—</td><td>—'));
     assert.doesNotMatch(ops, /plugin_open/);
 });
 
@@ -253,8 +264,10 @@ test('private coverage uses received batches under sampling, excluding operation
     for (const query of ['', 'mode=weighted']) {
         const html = render(rows, today, windowWith(query));
         assert.match(html, /去重批次<\/span><strong>15<\/strong>/);
-        assert.match(html, /协议 v1 占比<\/span><strong>40.0%/);
-        assert.match(html, /协议 v2 占比<\/span><strong>60.0%/);
+        assert.doesNotMatch(html, /协议|v[12] 占比/);
+        assert.ok(html.includes('最近数据日</span><strong>' + today.slice(5)));
+        assert.ok(html.includes('有上报的天数</span><strong>2 / 30'));
+        assert.ok(html.includes('客户端版本分布不可用'));
         assert.match(html, /启用采样的批次<\/span><strong>40.0%/);
         assert.match(html, /命令动作与请求结果<\/td><td>8<\/td><td>53.3%<\/td><td>46.7%/);
         // Neither a small numerator nor its complementary total may be recovered.
@@ -263,17 +276,17 @@ test('private coverage uses received batches under sampling, excluding operation
         assert.match(html, /功能报告数<\/span><strong>1<\/strong>/);
         assert.doesNotMatch(html, /_coverage/);
     }
-    assert.doesNotMatch(render(rows, today, windowWith('view=ops')), /上报覆盖与协议版本/);
+    assert.doesNotMatch(render(rows, today, windowWith('view=ops')), /接入与上报覆盖/);
 });
-test('reporting before rollout is unknown; small protocol splits suppress both sides', () => {
+test('reporting before rollout is unknown; no protocol labels, small sampling splits suppressed', () => {
     for (const rows of [[], [row('version', { attempts: 50 })], [row('_coverage', { protocol_1: 1 })]]) {
         const html = render(rows, today);
         assert.match(html, /去重批次不足 5/);
         assert.doesNotMatch(html, /协议 v1 占比/);
     }
     const html = render([{ ...row('_coverage', { protocol_1: 1, protocol_2: 9, sampled: 9 }), reports: 10 }], today);
-    for (const label of ['协议 v1 占比', '协议 v2 占比', '启用采样的批次'])
-        assert.ok(html.includes(label + '</span><strong>—</strong>'));
+    assert.doesNotMatch(html, /协议 v[12]/);
+    assert.ok(html.includes('启用采样的批次</span><strong>—</strong>'));
 });
 
 test('daily delivery evidence is separate from commands, signoff and human effort', () => {

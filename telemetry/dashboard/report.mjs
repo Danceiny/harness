@@ -42,11 +42,17 @@ function aggregate(rows, opts) {
     const features = new Map(),
         daily = new Map(),
         total = record();
-    const coverage = { batches: 0, days: 0, counts: Object.create(null) };
+    const coverage = { batches: 0, days: 0, latest: '', counts: Object.create(null), releases: new Map() };
     let legacy = 0,
         delayed = 0,
         reports = 0;
     for (const row of rows) {
+        if (['_release_0.2', '_release_other'].includes(row.feature)) {
+            const n = JSON.parse(row.metrics).attempts;
+            if (Number.isSafeInteger(n) && n >= threshold)
+                coverage.releases.set(row.feature === '_release_0.2' ? '0.2.x' : '其他', n);
+            continue;
+        }
         if (row.feature === coverageKey) {
             if (opts.ops || !(row.period >= opts.start && row.period <= opts.end)) continue;
             const stats = JSON.parse(row.metrics);
@@ -55,6 +61,7 @@ function aggregate(rows, opts) {
                 (stats.protocol_1 || 0) + (stats.protocol_2 || 0) !== row.reports) continue;
             coverage.batches += row.reports;
             coverage.days++;
+            if (row.period > coverage.latest) coverage.latest = row.period;
             for (const [key, n] of Object.entries(stats))
                 coverage.counts[key] = (coverage.counts[key] || 0) + n;
             continue;
@@ -124,8 +131,8 @@ function table(columns, rows) {
         '</tbody></table></div>'
     );
 }
-function coveragePanel({ batches, days, counts }) {
-    const intro = '<article><h2>上报覆盖与协议版本</h2>';
+function coveragePanel({ batches, days, latest, counts, releases }, windowDays) {
+    const intro = '<article><h2>接入与上报覆盖</h2>';
     if (batches < threshold) return intro +
         '<p>当前窗口内可统计的去重批次不足 5 个。旧记录没有批次汇总，不补算为零。</p></article>';
     // Suppress both sides of a small split so the total cannot reveal it by subtraction.
@@ -144,15 +151,32 @@ function coveragePanel({ batches, days, counts }) {
         ['人工投入', 'effort'],
     ];
     return intro + grid([
-        card('去重批次', number(batches), '有批次汇总的 UTC 日数 ' + days),
-        card('协议 v1 占比', split('protocol_1')[1], '按接收日计入'),
-        card('协议 v2 占比', split('protocol_2')[1], '按发生日计入'),
+        card('去重批次', number(batches), '统计窗口内的有效批次'),
+        card('有上报的天数', days + ' / ' + windowDays, '按 UTC 日历日'),
+        card('最近数据日', latest.slice(5), latest.slice(0, 4) + ' 年 · 窗口内，可能有补投'),
         card('启用采样的批次', split('sampled')[1], '核心采样率低于 100%'),
     ]) + table(
         ['数据类别', '出现批次', '批次覆盖率', '未出现占比'],
         classes.map(([label, key]) => [label, ...split(key)]),
-    ) + `<p>仅统计启用批次汇总后收到的去重批次，不按采样率放大。同一批次可包含多类信号。若一侧只有 1 至 4 个批次，两侧均隐藏。</p>
-    <p>未出现可能源于未触发、未授权、旧版、采样或拆包。无法据此判断用户授权率、团队参与率或实际丢失率。</p></article>`;
+    ) + (releases.size
+        ? table(['客户端版本系列', '采样命令次数'], [...releases].map(([v,n]) => [v, number(n)]))
+        : '<p>客户端版本分布不可用。仅汇总模式不采集版本明细，样本不足时也不展示。</p>') +
+    `<p>仅统计启用批次汇总后收到的去重批次，不按采样率放大。同一批次可包含多类信号。若一侧只有 1 至 4 个批次，两侧均隐藏。</p>
+    <p>未出现可能源于未触发、未授权、旧版、采样或拆包。无法据此判断用户授权率、团队参与率或实际丢失率。接收端无法统计未送达的请求，因此无法计算上报成功率。</p></article>`;
+}
+function surfacePanel(features) {
+    const rows = [['Desktop', 'desktop'], ['Orca', 'orca'], ['插件', 'plugin']].map(([name, id]) => {
+        let attempts = 0, ok = 0;
+        for (const [key, { raw }] of features) {
+            if (!key.startsWith('ui_' + id + '_')) continue;
+            attempts += raw.attempts || 0;
+            ok += raw.success || 0;
+        }
+        return [name, count(attempts), attempts >= threshold ? percent(ok, attempts) : '—'];
+    });
+    return '<article><h2>各宿主的界面使用情况</h2>' +
+        table(['宿主', '操作次数', '操作成功率'], rows) +
+        '<p>按已收到的界面事件汇总，未按采样率放大。插件合并统计，命令行调用不计入。不能据此推算安装数量。</p></article>';
 }
 function delivery(g) {
     if (!g || (!g.raw.closures && !g.raw.reviews)) return '';
@@ -449,9 +473,9 @@ export function render(rows, today, opts = windowFor(today)) {
     ]);
     // Historical feature reports do not carry the deduplicated batch denominator.
     const historical = !data.coverage.batches && !opts.ops && reports >= threshold
-        ? `按功能报告逐项统计，旧协议按接收日计入的报告占 ${percent(legacy, reports)}。`
+        ? `按功能报告逐项统计，缺少发生日、按接收日计入的报告占 ${percent(legacy, reports)}。`
         : '';
-    const completeness = `<article><h2>统计质量</h2><p>${historical}新协议按发生日统计，延迟 2 至 7 天的功能报告有 ${count(delayed)} 份。近期数据可能因补投变化。</p>
+    const completeness = `<article><h2>统计质量</h2><p>${historical}有发生日时按发生日统计，延迟 2 至 7 天的功能报告有 ${count(delayed)} 份。近期数据可能因补投变化。</p>
  ${
      opts.ops
          ? ''
@@ -459,13 +483,13 @@ export function render(rows, today, opts = windowFor(today)) {
  <details><summary>审批和交接</summary>${table(['批准', '拒绝', '交接检查', '可移交率'], [[count(g.raw.approval_granted), count(g.raw.approval_denied), count(g.raw.handoff_checked), ratio(g, 'handoff_portable', 'handoff_checked')]])}<p>审批事件取原始次数。正常拒绝可阻止风险操作，不能计作任务失败。</p></details>`
  }
  </article>`;
-    return `<!doctype html><html lang="zh-CN"><head><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><meta http-equiv=refresh content=3600><title>HotelByte · Harness</title><style>${css}</style></head>
- <body><header><b>HotelByte / Harness</b><span>组织汇总 · UTC</span></header>
+    return `<!doctype html><html lang="zh-CN"><head><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><meta http-equiv=refresh content=3600><title>Harness · 使用情况</title><style>${css}</style></head>
+ <body><header><b>Harness</b><span>私有汇总 · UTC</span></header>
  <main><h1>${opts.ops ? '操作使用情况' : '交付与使用情况'}</h1><p>${opts.start} 至 ${opts.end} · ${windows[opts.period]}</p>
  ${navigation(opts)}<div class="summary">${overview}</div>
  <p>${opts.weighted ? '调用量和比率按采样概率倒数加权，缺少权重时沿用原始计数。样本量和报告数始终为原始观测。' : '仅显示实际收到的观测。若各批次采样率不同，请同时查看采样估算。'} 明细和比率至少需要 5 个原始样本，P95 至少需要 20 个耗时样本。— 表示样本不足、缺测或不可计算。</p>
- ${opts.ops ? '' : coveragePanel(data.coverage) + mission(g) + delivery(features.get('delivery')) + trend(days, daily) + followup(features.get('followup') || record(), features.get('mcp') || record())}
+ ${opts.ops ? surfacePanel(features) : coveragePanel(data.coverage, days.length) + mission(g) + delivery(features.get('delivery')) + trend(days, daily) + followup(features.get('followup') || record(), features.get('mcp') || record())}
  ${acceptance(features, opts.ops)}
  ${ranking(data, opts.ops)}${completeness}
- <p>页面每小时刷新，汇总可能缓存 10 分钟。仅含组织汇总，不展示用户、项目或命令参数。</p></main></body></html>`;
+ <p>页面每小时刷新，汇总可能缓存 10 分钟。仅含汇总，不展示用户、项目或命令参数。</p></main></body></html>`;
 }

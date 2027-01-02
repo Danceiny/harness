@@ -3682,14 +3682,18 @@ pub fn inspect(
         }
         // A change freeze suspends a standing grant: it is kept, not honoured, and works again
         // once the window ends without being earned anew.
-        let grant = find_grant(
-            state.as_ref().expect("the state was just read"),
-            policy.level_of(&rule.scenario, &rule.id, &scope_now),
-            &rule.scenario,
-            &scope_now,
-            &key,
-            "tripwire",
-        );
+        let state = state.as_ref().expect("the state was just read");
+        let level = policy.level_of(&rule.scenario, &rule.id, &scope_now);
+        // A grant kept as the merge itself (`always` said to a declaration) covers the merge
+        // however it is spelled, as a standing grant for the scope would.
+        let operation_grant = || {
+            (rule.scenario == SHARED_CHANGE && rule.id == MERGE_RULE && level != RED)
+                .then(|| merge_operation(command, merge_scope_repository(&scope_now)))
+                .flatten()
+                .and_then(|operation| find_operation_grant(state, &operation, &key))
+        };
+        let grant = find_grant(state, level, &rule.scenario, &scope_now, &key, "tripwire")
+            .or_else(operation_grant);
         let grant = if freeze.is_some() {
             if grant.is_some() {
                 suspended = true;
@@ -4209,6 +4213,9 @@ impl MergeOperation {
     }
 }
 
+/// The built-in rule a pull request merge is asked under.
+const MERGE_RULE: &str = "shared-change.pull-request-merge";
+
 /// The repository a scope names for a pull request merge, when it names one.
 fn merge_scope_repository(scope: &str) -> &str {
     scope
@@ -4320,6 +4327,19 @@ fn beside_a_merge(segment: &Segment, after_the_merge: bool) -> bool {
 /// names none: which method the repository then uses is not ours to assume.
 pub(crate) fn merge_operation(command: &str, named: &str) -> Option<MergeOperation> {
     if command.chars().count() >= 2000 {
+        return None;
+    }
+    // Written plainly, or not read: a `$`, a quote, a brace, a comment mark, a semicolon or a
+    // line break is something the shell acts on in ways the reader could mistake, and a merge
+    // with any of them in its line is asked for itself.
+    if !command.chars().all(|c| {
+        c == ' '
+            || c.is_ascii_alphanumeric()
+            || matches!(
+                c,
+                '_' | '.' | '/' | '|' | '&' | '<' | '>' | '~' | '+' | ',' | '-'
+            )
+    }) {
         return None;
     }
     let part = |s: &str| {
@@ -4447,7 +4467,14 @@ pub(crate) fn merge_operation_of(request: &Value) -> Option<MergeOperation> {
         || request.get("freeze").is_some()
         || !text_field(request, "assistance").is_empty()
         || !text_field(request, "remote").is_empty()
+        // Asked by the built-in rule for merges and nothing laid over it: a rule of the
+        // project's own asks for more, and its yes is not the merge's.
+        || (text_field(request, "origin") == "tripwire"
+            && text_field(request, "rule") != MERGE_RULE)
+        || (text_field(request, "origin") == "declared" && !text_field(request, "rule").is_empty())
         || !matches!(text_field(request, "origin"), "tripwire" | "declared")
+        // A line that trips several wires is asked for the whole of it.
+        || text_field(request, "reason").contains("; and also:")
         || !whole
     {
         return None;
@@ -4991,6 +5018,8 @@ fn file_with(
     // its own: a red line, a freeze or a change on other machines is asked every time.
     let operation = if scenario == SHARED_CHANGE
         && matches!(kind.as_str(), "tripwire" | "declared")
+        && (kind != "tripwire" || rule == MERGE_RULE)
+        && !reason.contains("; and also:")
         && level != RED
         && freeze.is_none()
         && assistance.is_empty()
@@ -5012,9 +5041,12 @@ fn file_with(
             let read = inspect(project, "Bash", command, "", None, &cwd, None);
             as_the_gate_asks = read.action == ASK
                 && read.scenario == SHARED_CHANGE
+                && read.rule == MERGE_RULE
                 && read.level != RED
                 && read.freeze.is_none()
-                && read.remote.is_empty();
+                && read.remote.is_empty()
+                // A declaration that carries a rule of its own asks for that rule.
+                && rule.is_empty();
             let gate_names = merge_scope_repository(&read.scope).to_string();
             if named.is_empty() {
                 named = gate_names;
@@ -5224,10 +5256,11 @@ fn file_with(
                             if refused.is_some() && (linked || refused_as_merge) {
                                 break;
                             }
-                            // Only the tool gate spends a yes given to the same merge in another
-                            // shape: a declaration is answered by it and leaves it for the command.
-                            let spends =
-                                spend && (same || (filing == Filing::Spend && kind == "tripwire"));
+                            // Only a declaration that executes nothing — an agent's, whose
+                            // command comes to the gate after it — is answered by a yes given to
+                            // the same merge in another shape and leaves it. Every other filing
+                            // is itself the action, and spends.
+                            let spends = spend && (same || filing == Filing::Spend);
                             answered_unspent = linked && !spends;
                             if let Some(stored) = state
                                 .get_mut("requests")
@@ -5670,6 +5703,7 @@ fn standing_line(policy: &Policy, request: &Value) -> String {
         || request["prepared"] == true
         || !text_field(request, "assistance").is_empty()
         || kind_of(text_field(request, "origin")) == "contract"
+        || text_field(request, "reason").contains("; and also:")
         || !names_a_target(scenario, scope)
         || policy.mode(scenario) == DENY
     {
@@ -14990,6 +15024,12 @@ mod tests {
             SECRET,
         ));
         assert!(!credential.contains("Always"), "{credential}");
+        // One line that trips several wires is asked for the whole of it: no yes of its own
+        // to stand.
+        let mut several = filed("shared-change", "pull-request-merge:acme/shop", "tripwire");
+        assert!(ask(&several).contains("Always:  "), "{several}");
+        several["reason"] = json!("Something other people use is changed; and also: a push");
+        assert!(!ask(&several).contains("Always"), "{several}");
         let mut elsewhere = gate_in(&main, &repo, "gh pr merge 12 --squash", "t1").request;
         elsewhere["remote"] = json!("box");
         assert!(!ask(&elsewhere).contains("Always"), "{}", ask(&elsewhere));
@@ -15394,10 +15434,22 @@ mod tests {
             grants[0]["operation"].as_str(),
             Some("pull-request-merge:acme/shop#12@any:squash")
         );
-        // The command at the gate, in another shape and another checkout, is covered by it.
+        // The command at the gate, in another shape and another checkout, is covered by it —
+        // as the gate reads it too, so that a client asking in its own prompt is not asked.
+        let read = inspect(
+            Some(&sibling),
+            "Bash",
+            "gh pr merge 12 --squash",
+            "",
+            None,
+            sibling_path.to_str().unwrap(),
+            None,
+        );
+        assert_eq!(read.action, ALLOW, "{}", read.reason);
+        assert_eq!(read.grant["id"], grants[0]["id"], "by that always");
         let run = gate_in(&sibling, &sibling_path, "gh pr merge 12 --squash", "t2");
         assert_eq!(run.action, ALLOW, "{}", run.reason);
-        assert_eq!(run.request["grant"], grants[0]["id"], "by that always");
+        assert_eq!(run.grant["id"], grants[0]["id"], "by that always");
         assert_eq!(
             requests(None, &[]).unwrap().len(),
             1,
@@ -15555,6 +15607,40 @@ mod tests {
             assert_eq!(merge_operation(&command, ""), None, "{command}");
             assert_eq!(merge_operation(&command, "acme/shop"), None, "{command}");
         }
+        // Written with anything the shell acts on beyond the plain words: an expansion, a quote,
+        // a brace, a comment, a semicolon, a second line. Each of these runs `gh pr merge 99` in
+        // a real shell while reading as the merge of 12 to anything that looks at the words.
+        let hidden = "gh pr merge 99 -R evil/other --squash";
+        for command in [
+            format!("{merge} && X=\"$( #)\n{hidden}\n)\""),
+            format!("{merge} && X=\"$(#)\n{hidden}\n)\""),
+            format!("{merge} && X=$(( $({hidden}) ))"),
+            format!("{merge} && X=\"$(( $({hidden}) ))\""),
+            format!("{merge} && X=${{x:-$({hidden})}}"),
+            format!("{merge} && X=${{a[$({hidden})]}}"),
+            format!("{merge} && X=${{x:-`{hidden}`}}"),
+            format!("{hidden} && {merge} | cut -c1-200"),
+            format!("{merge} && A=$(B=$(C=$(D=$(E=$(F=$(G=$({hidden})))))))"),
+            format!("{{ {merge}; }} <<EOF\n$({hidden})\nEOF"),
+            format!("cat <<EOF\n$({hidden})\nEOF && {merge}"),
+            format!("{{ {merge}; }} > /tmp/pwn"),
+            format!("{{ {merge}; }} < /etc/passwd"),
+            format!("{{ {merge}; }}"),
+            format!("( {merge} )"),
+            format!("{merge} # done"),
+            format!("{merge} ; tail -3"),
+            format!("{merge}\t"),
+            format!("{merge}\n"),
+            format!("cd '/work/tree' && {merge}"),
+            format!("cd /work/tree && {merge} | tail -n '3'"),
+            format!("gh \"pr\" merge 12 -R acme/shop --squash --match-head-commit {head}"),
+            format!("gh pr merge 12 -R acme/shop --squash --match-head-commit {head} # x"),
+            format!("gh pr merge 12 -R acme/shop --squash --match-head-commit {head} ;"),
+            format!("gh pr merge 12 -R acme/shop --squash --match-head-commit {head} {{"),
+        ] {
+            assert_eq!(merge_operation(&command, ""), None, "{command:?}");
+            assert_eq!(merge_operation(&command, "acme/shop"), None, "{command:?}");
+        }
         // A command that changes directory names its own repository, or is none.
         assert_eq!(
             merge_operation("cd ../other && gh pr merge 12 --squash", "acme/shop"),
@@ -15594,6 +15680,7 @@ mod tests {
         // A stored command the ledger cut short is not read as one merge.
         let mut cut = json!({
             "scenario": SHARED_CHANGE, "origin": "tripwire", "level": ORDINARY,
+            "rule": "shared-change.pull-request-merge",
             "scope": "pull-request-merge:acme/shop#abcdef0123",
             "command": format!("gh pr merge 12 -R acme/shop --squash && echo {}", "a".repeat(1980)),
         });
@@ -15606,6 +15693,26 @@ mod tests {
         ));
         assert!(merge_operation_of(&cut).is_none(), "cut short");
         cut["command"] = json!(merge);
+        // Asked under a rule of the project's own, or for several wires: not the merge's question.
+        cut["rule"] = json!("release-merge");
+        assert!(
+            merge_operation_of(&cut).is_none(),
+            "a rule of the project's own"
+        );
+        cut["rule"] = json!("shared-change.pull-request-merge");
+        cut["reason"] = json!("Merging; and also: a push");
+        assert!(merge_operation_of(&cut).is_none(), "several wires");
+        cut["reason"] = json!("");
+        cut["origin"] = json!("declared");
+        cut["rule"] = json!("tool:helper");
+        assert!(merge_operation_of(&cut).is_none(), "a tool's declaration");
+        cut["rule"] = json!("");
+        assert!(
+            merge_operation_of(&cut).is_some(),
+            "a declaration with no rule of its own"
+        );
+        cut["origin"] = json!("tripwire");
+        cut["rule"] = json!("shared-change.pull-request-merge");
         assert_eq!(
             merge_operation_of(&cut),
             merge_operation(&merge, "acme/shop")
@@ -15768,8 +15875,9 @@ mod tests {
         assert_eq!(status, "pending");
         assert_ne!(declared["id"].as_str(), frozen.request["id"].as_str());
 
-        // After it, asked plainly and approved once: the agent's declaration and the human's own
-        // are answered by that yes and leave it for the command.
+        // After it, asked plainly and approved once: the agent's declaration is answered by that
+        // yes and leaves it for the command; a declaration the human types is the action itself,
+        // and spends it.
         home.set_more("HARNESS_NOW", "2026-12-25T16:00:00Z");
         let plain = gate_in(
             &project,
@@ -15804,12 +15912,70 @@ mod tests {
         .unwrap();
         assert_eq!(status, "approved");
         assert_eq!(typed["id"].as_str(), Some(ident.as_str()));
-        assert_eq!(typed["left_for_command"], true);
+        assert!(typed.get("left_for_command").is_none(), "{typed}");
         assert_eq!(
             get_request(&ident).unwrap()["state"],
-            "approved",
-            "left for the command"
+            "used",
+            "the human's own declaration is the action"
         );
+    }
+
+    #[test]
+    fn a_rule_of_the_projects_own_asks_for_itself_and_a_tool_that_runs_the_merge_is_its_own_question(
+    ) {
+        let _home = Home::new("auth-merge-own-rule-");
+        let (_dir, repo) = repo_dir("auth-merge-own-rule-");
+        shop(&repo);
+        let plain = project_with(&repo, "");
+        let strict_path = linked_worktree(&repo, "strict");
+        let strict = project_with(
+            &strict_path,
+            "\n[[auth.rule]]\nid = \"release-merge\"\nscenario = \"shared-change\"\n\
+             scope = \"release-merge\"\ncommand = 'gh pr merge'\n",
+        );
+        let merge = "gh pr merge 12 --repo acme/shop --squash";
+        // The built-in question, approved with `always`: its grant covers the built-in wire only.
+        let first = gate_in(&plain, &repo, merge, "t1");
+        let ident = first.request["id"].as_str().unwrap().to_string();
+        decide(&ident, true, "tty", false, "", true, "").unwrap();
+        // The same merge under a rule the project laid over it: that rule's question, asked
+        // for itself. The merge's yes is left whole.
+        let asked = gate_in(&strict, &strict_path, merge, "t2");
+        assert_eq!(asked.action, ASK, "{}", asked.reason);
+        assert_eq!(asked.rule, "release-merge");
+        assert_ne!(asked.request["id"].as_str(), Some(ident.as_str()));
+        assert!(
+            asked.request["grant"].is_null(),
+            "no grant covers that rule"
+        );
+        assert_eq!(get_request(&ident).unwrap()["state"], "approved");
+        // A declaration that carries a rule of its own — a tool's `harness x` — is too.
+        let (tool, status) = file_request(
+            Some(&plain),
+            SHARED_CHANGE,
+            "pull-request-merge:acme/shop",
+            "merge pull request 12",
+            merge,
+            "tool:merge-helper",
+            "declared",
+            "T-1",
+            "S",
+            "",
+            "",
+            "",
+        )
+        .unwrap();
+        assert_eq!(status, "pending", "{tool}");
+        assert_ne!(tool["id"].as_str(), Some(ident.as_str()));
+        assert_eq!(get_request(&ident).unwrap()["state"], "approved");
+        // Both wires uncovered: one question for the whole line, and not the merge's.
+        for grant in grants(Some(&plain)).unwrap() {
+            revoke(grant["id"].as_str().unwrap()).unwrap();
+        }
+        let whole = gate_in(&strict, &strict_path, merge, "t3");
+        assert_eq!(whole.action, ASK, "{}", whole.reason);
+        assert!(whole.reason.contains("and also"), "{}", whole.reason);
+        assert_ne!(whole.request["id"].as_str(), Some(ident.as_str()));
     }
 
     // --- change freezes -------------------------------------------------------------------------

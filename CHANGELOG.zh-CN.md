@@ -11,6 +11,7 @@
 - 同一契约问题在一个仓库里只答一次：别的检出给出同一段文字的答复，会决定后来来到这段文字的检出，同意记一个月；不开单，也不再问人。 <!-- cli feature approval-contract-per-repository -->
 - 针对有自己目标的普通问题——某个接收方、某个仓库、某条依赖或所问的那件事本身——求批通知末尾多一行 `Always:`：带 `--always` 的批准写法，以及这个目标此前被批准的次数。 <!-- cli feature approval-always-line -->
 - `harness auth replay` 的 `operation_chains` 读出推送方式和触发工作流的仓库，不把不同仓库的合并相连，`chains` 只数有重提的操作，并报告 `same_second_ties`。 <!-- cli fix approval-chains-hardening -->
+- shell 读取器读得出算术展开、参数展开和定界符没加引号的 here-document 里运行的命令，不再让 `#` 提前闭合 `$(…)`，重定向到闭合 `}` 上的东西和深于读取深度的内容也各自留成一段：这些都不能藏在一行看起来是别的命令的文字后面。一条合并只有在整行都是平实的字——没有被 shell 展开、引住或分组的东西——旁边最多一个 `cd` 和一个输出过滤时才算一个操作；一次触发多条绊线的一行、项目自己的规则，各问各的；人自己敲的声明就是动作本身，用掉那次同意。 <!-- cli fix shell-reader-expansions -->
 
 ## [Desktop 0.0.6] - 2027-01-02
 - 从侧栏打开当前任务的统计设置。

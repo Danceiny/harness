@@ -459,6 +459,8 @@ fn between(chars: &[char], start: usize, end: usize) -> String {
 }
 
 /// Index of the parenthesis that closes the one at `start` (`len` when it is never closed).
+/// Inside, a `#` that begins a word starts a comment to the end of its line — the shell does not
+/// see a `)` within one — and `$'…'` is taken as the string it is.
 fn closing(chars: &[char], start: usize) -> usize {
     let (mut depth, mut i, n) = (0usize, start, chars.len());
     while i < n {
@@ -471,12 +473,20 @@ fn closing(chars: &[char], start: usize) -> usize {
             i = find_from(chars, i + 1, '\'').map_or(n, |end| end + 1);
             continue;
         }
+        if c == '$' && chars.get(i + 1) == Some(&'\'') {
+            i = until(chars, i + 2, '\'') + 1;
+            continue;
+        }
         if c == '"' {
             i += 1;
             while i < n && chars[i] != '"' {
                 i += if chars[i] == '\\' { 2 } else { 1 };
             }
             i += 1;
+            continue;
+        }
+        if c == '#' && i > 0 && matches!(chars[i - 1], ' ' | '\t' | '\n' | '(' | ';' | '&' | '|') {
+            i = find_from(chars, i, '\n').unwrap_or(n);
             continue;
         }
         if c == '(' {
@@ -488,6 +498,94 @@ fn closing(chars: &[char], start: usize) -> usize {
             if depth > 1 {
                 depth -= 1;
             }
+        }
+        i += 1;
+    }
+    n
+}
+
+/// The commands written inside a stretch of a line that is not read as commands of its own —
+/// an arithmetic expansion, a parameter expansion: every `$(…)` and `` `…` `` in it, as text.
+fn embedded(text: &[char], from: usize, to: usize) -> Vec<String> {
+    let mut found = Vec::new();
+    let mut i = from;
+    while i < to {
+        let c = text[i];
+        if c == '\\' {
+            i += 2;
+            continue;
+        }
+        if c == '\'' {
+            i = find_from(text, i + 1, '\'').map_or(to, |end| end + 1);
+            continue;
+        }
+        if c == '$' && text.get(i + 1) == Some(&'\'') {
+            i = until(text, i + 2, '\'') + 1;
+            continue;
+        }
+        if c == '"' {
+            i += 1;
+            while i < to && text[i] != '"' {
+                i += if text[i] == '\\' { 2 } else { 1 };
+            }
+            i += 1;
+            continue;
+        }
+        if starts(text, i, "$((") {
+            let end = closing(text, i + 1).min(to);
+            found.extend(embedded(text, i + 3, end));
+            i = end + 1;
+        } else if starts(text, i, "$(") {
+            let end = closing(text, i + 1).min(to);
+            found.push(between(text, i + 2, end));
+            i = end + 1;
+        } else if c == '`' {
+            let end = until(text, i + 1, '`').min(to);
+            found.push(between(text, i + 1, end).replace("\\`", "`"));
+            i = end + 1;
+        } else if starts(text, i, "${") {
+            let end = brace_end(text, i + 2).min(to);
+            found.extend(embedded(text, i + 2, end));
+            i = end + 1;
+        } else {
+            i += 1;
+        }
+    }
+    found
+}
+
+/// Index of the `}` that closes the `${` whose body starts at `start` (`len` when never closed).
+fn brace_end(chars: &[char], start: usize) -> usize {
+    let (mut depth, mut i, n) = (0usize, start, chars.len());
+    while i < n {
+        let c = chars[i];
+        if c == '\\' {
+            i += 2;
+            continue;
+        }
+        if c == '\'' {
+            i = find_from(chars, i + 1, '\'').map_or(n, |end| end + 1);
+            continue;
+        }
+        if c == '$' && chars.get(i + 1) == Some(&'\'') {
+            i = until(chars, i + 2, '\'') + 1;
+            continue;
+        }
+        if c == '"' {
+            i += 1;
+            while i < n && chars[i] != '"' {
+                i += if chars[i] == '\\' { 2 } else { 1 };
+            }
+            i += 1;
+            continue;
+        }
+        if c == '{' {
+            depth += 1;
+        } else if c == '}' {
+            if depth == 0 {
+                return i;
+            }
+            depth -= 1;
         }
         i += 1;
     }
@@ -641,6 +739,8 @@ fn lex(text: &[char]) -> Vec<Token> {
                 i = end + 1;
             } else if starts(text, i, "$((") {
                 let end = closing(text, i + 1);
+                // What runs inside an arithmetic expansion runs.
+                subs.extend(embedded(text, i + 3, end));
                 parts.extend(between(text, i, end + 1).chars());
                 opened = true;
                 i = end + 1;
@@ -651,7 +751,9 @@ fn lex(text: &[char]) -> Vec<Token> {
                 opened = true;
                 i = end + 1;
             } else if starts(text, i, "${") {
-                let end = find_from(text, i, '}').unwrap_or(n.saturating_sub(1));
+                let end = brace_end(text, i + 2).min(n.saturating_sub(1));
+                // And inside a parameter expansion.
+                subs.extend(embedded(text, i + 2, end));
                 parts.extend(between(text, i, end + 1).chars());
                 opened = true;
                 i = end + 1;
@@ -959,9 +1061,41 @@ fn simple(
             .filter_map(|redirect| redirect.target.as_ref())
             .flat_map(|word| word.subs.iter().cloned()),
     );
+    for redirect in redirects
+        .iter()
+        .filter(|redirect| matches!(redirect.operator.as_str(), "<<" | "<<-"))
+    {
+        // A here-document whose delimiter is not quoted is expanded by the shell: what runs
+        // inside its body runs.
+        if let Some(body) = redirect
+            .target
+            .as_ref()
+            .filter(|word| word.bare)
+            .map(|_| redirect.body.as_str())
+            .filter(|body| !body.is_empty())
+        {
+            let body: Vec<char> = body.chars().collect();
+            nested.extend(embedded(&body, 0, body.len()));
+        }
+    }
     if depth < MAX_DEPTH {
         for sub in &nested {
             read_str(sub, &mut scope.child(None), out, depth + 1);
+        }
+    } else {
+        // Deeper than the reader goes: what is written there is kept as it stands, so that
+        // nothing reads the line as if it held only what lies outside.
+        for sub in &nested {
+            out.push(Segment::new(
+                vec![sub.clone()],
+                "",
+                &Bindings::new(),
+                Vec::new(),
+                String::new(),
+                Vec::new(),
+                scope,
+                &[format!("more than {MAX_DEPTH} commands deep")],
+            ));
         }
     }
     let mut env = Bindings::new();
@@ -1217,6 +1351,25 @@ fn command(
             values.remove(0);
         }
         if values.is_empty() || DROP_WORDS.contains(&values[0].as_str()) {
+            // A word that closes a block still carries what was redirected onto it: `{ gh …; }
+            // > file` writes the file, and `} <<EOF` reads the body. It is a segment of its own,
+            // not nothing.
+            if !values.is_empty()
+                && (!redirects.is_empty() || !stdin.is_empty() || !inputs.is_empty())
+            {
+                let segment = Segment::new(
+                    values.clone(),
+                    &values[0],
+                    &env,
+                    redirects.clone(),
+                    stdin.clone(),
+                    inputs.clone(),
+                    scope,
+                    &[],
+                );
+                out.push(segment.clone());
+                made.push(segment);
+            }
             return made;
         }
         let program = values[0].clone();
@@ -1837,6 +1990,95 @@ mod tests {
         assert_eq!(
             read(dir.path(), "env A=b npm publish").last().unwrap().env,
             bindings(&serde_json::json!({"A": "b"}))
+        );
+    }
+
+    #[test]
+    fn what_runs_inside_an_expansion_a_block_or_a_here_document_is_read() {
+        let dir = scratch_dir();
+        let hidden = "gh pr merge 99 -R evil/other --squash";
+        let merge = "gh pr merge 12 -R acme/shop --squash";
+        // A comment inside a substitution does not close it; what follows on the next lines runs.
+        for command in [
+            format!("{merge} && X=\"$( #)\n{hidden}\n)\""),
+            format!("{merge} && X=\"$(#)\n{hidden}\n)\""),
+            format!("{merge} && X=\"$(( $({hidden}) ))\""),
+            format!("{merge} && X=$(( $({hidden}) ))"),
+            format!("{merge} && X=${{x:-$({hidden})}}"),
+            format!("{merge} && X=${{a[$({hidden})]}}"),
+            format!("{merge} && X=${{x:-`{hidden}`}}"),
+            // A here-document whose delimiter is not quoted is expanded.
+            format!("{{ {merge}; }} <<EOF\n$({hidden})\nEOF"),
+        ] {
+            let segments = read(dir.path(), &command);
+            assert!(
+                segments.iter().any(|segment| segment.text() == hidden),
+                "{command:?}: {segments:?}"
+            );
+            assert!(
+                segments.iter().any(|segment| segment.text() == merge),
+                "{command:?}: {segments:?}"
+            );
+        }
+        for command in [
+            format!("cat <<EOF\n`{hidden}`\nEOF"),
+            format!("cat <<-EOF\n$({hidden})\nEOF"),
+        ] {
+            let segments = read(dir.path(), &command);
+            assert!(
+                segments.iter().any(|segment| segment.text() == hidden),
+                "{command:?}: {segments:?}"
+            );
+        }
+        // A quoted delimiter: nothing in the body runs, and nothing is read.
+        let quoted = format!("cat <<'EOF'\n$({hidden})\nEOF");
+        let segments = read(dir.path(), &quoted);
+        assert!(
+            !segments.iter().any(|segment| segment.text() == hidden),
+            "{quoted:?}: {segments:?}"
+        );
+        // Deeper than the reader goes, the text is kept as it stands rather than dropped.
+        let deep = format!("{merge} && A=$(B=$(C=$(D=$(E=$(F=$(G=$({hidden})))))))");
+        let segments = read(dir.path(), &deep);
+        let kept: Vec<&Segment> = segments
+            .iter()
+            .filter(|segment| segment.through.iter().any(|what| what.contains("deep")))
+            .collect();
+        assert_eq!(kept.len(), 1, "{deep:?}: {segments:?}");
+        assert!(kept[0].words[0].contains(hidden), "{kept:?}");
+        // What is redirected onto a block is the block's: written, read, or fed to it.
+        for (command, redirect, target) in [
+            (format!("{{ {merge}; }} > /tmp/pwn"), ">", "/tmp/pwn"),
+            (format!("{{ {merge}; }} < /etc/passwd"), "<", "/etc/passwd"),
+            (
+                format!("{{ {merge}; }} <<EOF\n$({hidden})\nEOF"),
+                "<<",
+                "EOF",
+            ),
+        ] {
+            let segments = read(dir.path(), &command);
+            let closing: Vec<&Segment> = segments
+                .iter()
+                .filter(|segment| segment.name() == "}")
+                .collect();
+            assert_eq!(closing.len(), 1, "{command:?}: {segments:?}");
+            assert!(
+                closing[0]
+                    .redirects
+                    .iter()
+                    .any(|(operator, written)| operator == redirect && written == target),
+                "{command:?}: {closing:?}"
+            );
+            assert!(
+                segments.iter().any(|segment| segment.text() == merge),
+                "{command:?}: {segments:?}"
+            );
+        }
+        assert!(
+            read(dir.path(), &format!("{{ {merge}; }}"))
+                .iter()
+                .all(|segment| segment.name() == "gh"),
+            "a block with nothing on it is only what it holds"
         );
     }
 

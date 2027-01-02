@@ -160,8 +160,8 @@ agent   harness auth plan R-20260301-a1b2c3 --impact "Two commits of Kim's leave
   before (see [Continuous authorization](#continuous-authorization-three-in-a-row)). A target is a recipient,
   a repository, a dependency line or the exact action asked about; a whole class of change — any production
   data, any email, any merge — is not one. A red line, a change freeze, a change on another machine, a
-  contract question, the use of a credential, an incident step, a question prepared for the gate or filed
-  with a team's assistance, and a scenario set to deny carry no such line.
+  contract question, the use of a credential, an incident step, a line that trips several wires, a question
+  prepared for the gate or filed with a team's assistance, and a scenario set to deny carry no such line.
 - The agent is told to **keep working** on what does not need the answer, and how long waiting is worth it
   given the task's deadline (see [the clock](concepts.md#the-clock)).
 
@@ -221,19 +221,21 @@ after twenty-four (`approval_ttl_hours`, `request_ttl_hours`).
 head it pins with `--match-head-commit`, and the method. The same merge asked again — in another shape, from
 another checkout of the repository, declared by an agent instead of read by the tool gate — is the question
 already on file. While that request waits, the later command waits for it; a yes not yet spent is spent by the
-command at the gate, and a declaration is answered by it and leaves the yes for the command; a refusal you
-chose stands for the merge for that request's lifetime, while a keyboard default stops only the checkout it
+command at the gate, and an agent's declaration is answered by it and leaves the yes for the command; a refusal
+you chose stands for the merge for that request's lifetime, while a keyboard default stops only the checkout it
 was given in. A declaration is joined to the merge only where the tool gate would ask its command as this
-same ordinary question, and a repository the declaration names must be the one the command merges. A changed
-head or method is a new question, and so is anything the reader does not know whole: another flag, a second
-merge, a command fed by a pipe, a variable the line sets, a file written, `gh` by a path or behind a wrapper
-or runner (`sudo`, `env`, `xargs`, `npx`), another machine. Beside the merge the line may hold only one `cd`
-before it and one filter of its output (`tail`, `head`, `cut`, written as itself, with literal arguments)
-after; a `cd` without a repository named joins nothing. A red line, a change freeze, a change on other
-machines, team assistance and a question answered in the client's own prompt (origin `native`) are asked every
-time. An identical declaration asked again in the same checkout spends the yes as before. Two merges that
-pin no head are the same question: the pull request as it stands. `always` said to a declaration is kept as
-the merge, so the command is covered however it is spelled.
+same ordinary question, under the built-in rule for merges and no rule of the project's own, and a repository
+the declaration names must be the one the command merges. A changed head or method is a new question, and so is
+anything the reader does not know whole: another flag, a second merge, a command fed by a pipe, a variable the
+line sets, a file written, a line that trips several wires, `gh` by a path or behind a wrapper or runner
+(`sudo`, `env`, `xargs`, `npx`), anything the shell would expand or quote, another machine. Beside the merge
+the line may hold only one `cd` before it and one filter of its output (`tail`, `head`, `cut`, written as
+itself, with literal arguments) after; a `cd` without a repository named joins nothing. A red line, a change
+freeze, a change on other machines, team assistance and a question answered in the client's own prompt (origin
+`native`) are asked every time. An identical declaration asked again in the same checkout spends the yes as
+before, and so does a declaration the human types, which is the action itself. Two merges that pin no head
+are the same question: the pull request as it stands. `always` said to a declaration is kept as the merge, so
+the command is covered however it is spelled, at the gate and in what a client is told.
 
 Each request records the **checkout** it came from — a short digest of the checkout's git directory (the
 main checkout `.git` and each linked worktree `.git/worktrees/<name>` differ). `harness auth list` and the
@@ -1084,7 +1086,7 @@ either way, and a declaration the human types is filed as written.
 An agent that declares a single, literal `gh pr merge` with a numeric PR, a merge method and
 a full `--match-head-commit` can prepare the tool's own request. The repository scope must
 match what the tripwire reads. After the PR number, the method, optional repository and head
-can appear in any order. Reordering them between filing and execution changes the command.
+can appear in any order; reordering them between filing and execution is the same command.
 This applies with local distillation on and ordinary shared-change policy. With counting
 enabled, the command must also name the repository explicitly. A new prepared answer
 cannot accumulate or become a standing grant. Older declarations keep their original meaning. The prepared

@@ -1291,6 +1291,155 @@ fn one_yes_covers_the_same_merge_through_the_gate_and_a_declaration() {
     );
 }
 
+/// A yes given to a merge covers that merge and nothing that hides behind it: a second command
+/// inside an expansion, a block with a redirect or a here-document, a line the shell would act
+/// on beyond the plain words. Each of these runs a second merge in a real shell while reading as
+/// the first one to anything that looks at the words; at the gate each is asked for itself, and
+/// the yes stays whole for the merge it was given to.
+#[test]
+fn a_line_that_hides_a_command_behind_the_merge_is_asked_for_itself() {
+    use std::io::Write as _;
+    let home = Home::new();
+    let bin = env!("CARGO_BIN_EXE_harness");
+    let repo = home.0.join("user/repo");
+    home.run(
+        "git",
+        &["remote", "add", "origin", "git@github.com:acme/shop.git"],
+    );
+    let engineer = home.0.join("home/engineers/default/engineer.toml");
+    let mut text = fs::read_to_string(&engineer).unwrap();
+    text.push_str("\n[auth]\nchannels = [\"test\"]\n");
+    fs::write(&engineer, text).unwrap();
+    let ledger = home.0.join("home/engineers/default/auth.json");
+    let states = || -> Vec<String> {
+        let state: Value =
+            serde_json::from_slice(&fs::read(&ledger).unwrap_or_default()).unwrap_or(json!({}));
+        let mut rows: Vec<String> = state["requests"]
+            .as_object()
+            .map(|requests| {
+                requests
+                    .values()
+                    .map(|row| {
+                        format!(
+                            "{} {}",
+                            row["state"].as_str().unwrap_or_default(),
+                            row["command"].as_str().unwrap_or_default()
+                        )
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        rows.sort();
+        rows
+    };
+    let gate = |root: &std::path::Path, at: &str, line: &str| -> (i32, String) {
+        let mut child = home
+            .in_dir(bin, at, root)
+            .args(["hook", "pre-tool", "--agent", "claude"])
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(
+                json!({
+                    "session_id": "s",
+                    "cwd": root,
+                    "tool_name": "Bash",
+                    "tool_input": {"command": line}
+                })
+                .to_string()
+                .as_bytes(),
+            )
+            .unwrap();
+        let out = child.wait_with_output().unwrap();
+        (
+            out.status.code().unwrap_or(-1),
+            format!(
+                "{}{}",
+                String::from_utf8_lossy(&out.stdout),
+                String::from_utf8_lossy(&out.stderr)
+            ),
+        )
+    };
+    let merge = "gh pr merge 12 -R acme/shop --squash";
+    let hidden = "gh pr merge 99 -R evil/other --squash";
+    let head = "ab".repeat(20);
+    let (code, said) = gate(&repo, "2027-01-02T00:10:00Z", merge);
+    assert_eq!(code, 2, "{said}");
+    let id = {
+        let state: Value = serde_json::from_slice(&fs::read(&ledger).unwrap()).unwrap();
+        state["requests"]
+            .as_object()
+            .unwrap()
+            .values()
+            .next()
+            .unwrap()["id"]
+            .as_str()
+            .unwrap()
+            .to_string()
+    };
+    let mut command = home.in_dir(bin, "2027-01-02T00:20:00Z", &repo);
+    command.env("HARNESS_HUMAN_CHANNEL", "test");
+    let out = command.args(["auth", "approve", &id]).output().unwrap();
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let approved = states();
+    assert_eq!(approved, vec![format!("approved {merge}")], "{approved:?}");
+    let mut at = 21;
+    for line in [
+        format!("{merge} && X=\"$( #)\n{hidden}\n)\""),
+        format!("{merge} && X=$(( $({hidden}) ))"),
+        format!("{merge} && X=${{x:-$({hidden})}}"),
+        format!(
+            "{merge} --match-head-commit {head} && A=$(B=$(C=$(D=$(E=$(F=$(G=$({hidden})))))))"
+        ),
+        format!("{{ {merge}; }} <<EOF\n$({hidden})\nEOF"),
+        format!("{{ {merge}; }} > /tmp/pwn"),
+        format!("{merge} && sudo {hidden}"),
+        format!("sudo {merge}"),
+        format!("{merge} | /tmp/evil/tail -3"),
+    ] {
+        at += 1;
+        let (code, said) = gate(&repo, &format!("2027-01-02T00:{at:02}:00Z"), &line);
+        assert_eq!(code, 2, "{line:?}: {said}");
+        let now = states();
+        let approved_still: Vec<&String> = now
+            .iter()
+            .filter(|row| row.starts_with("approved "))
+            .collect();
+        assert_eq!(
+            approved_still,
+            vec![&format!("approved {merge}")],
+            "{line:?}: {now:?}"
+        );
+        assert!(
+            now.iter().any(|row| row.starts_with("pending ")),
+            "{line:?}: asked for itself: {now:?}"
+        );
+    }
+    // The merge itself, respelled, is what the yes was for.
+    let (code, said) = gate(
+        &repo,
+        "2027-01-02T00:59:00Z",
+        "gh pr merge 12 --squash -R acme/shop",
+    );
+    assert_eq!(code, 0, "{said}");
+    assert!(
+        states().iter().any(|row| row.starts_with("used ")),
+        "{:?}",
+        states()
+    );
+}
+
 /// The prompt shows how often the target was approved before, and how to say always — for an
 /// ordinary question about a target. Once the human says always, the target is not asked about again.
 #[test]

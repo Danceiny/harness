@@ -4,6 +4,7 @@
 //! an interactive reserve, a priority queue that ages waiting jobs, and a per-parent slot budget.
 mod cold;
 mod stock;
+pub(crate) use stock::recovery;
 
 use super::say;
 use crate::{
@@ -1503,6 +1504,7 @@ fn cmd_run(args: &Args) -> Result<i32> {
     if status.success() {
         stock::after_success(&root, program_name.as_deref().unwrap_or(""), argv);
     }
+    recovery::kick();
     Ok(status
         .code()
         .unwrap_or_else(|| 128 + status.signal().unwrap_or_default()))
@@ -1678,7 +1680,7 @@ fn report(disk: Option<&Args>) -> Result<i32> {
     }
     say(
         &json!({"slots":cfg.slots,"cpus":std::thread::available_parallelism().ok().map(|n|n.get()),
-        "memory_kib":memory_kib(),"filesystem":output("df",&["-Pk",root.to_str().unwrap_or(".")]),
+        "cache_recovery":recovery::status(&root),"memory_kib":memory_kib(),"filesystem":output("df",&["-Pk",root.to_str().unwrap_or(".")]),
         "pressure":pressure,"interactive_slots":cfg.reserve,"parent_slots":cfg.parent_slots,
         "aging_per_sec":cfg.aging_per_sec,
         "heavy_limit":heavy_limit(cfg.slots, pressure["level"].as_str().unwrap_or("ok")),
@@ -1784,6 +1786,7 @@ fn cmd_reclaim(args: &Args) -> Result<i32> {
                 &target,
                 args.flag("apply"),
                 mode,
+                None,
                 None,
             )?);
             continue;

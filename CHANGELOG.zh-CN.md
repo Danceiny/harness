@@ -26,6 +26,7 @@
   `harness resource run` 根据直接运行的工具选择 Go、TypeScript、Rust、Gradle、PHPUnit 或 Python，
   仅在空闲时回收七天未修改且可重建的缓存。设置 HARNESS_RESOURCE_AUTOCLEAN=off 可关闭。
   [查看范围及手动预览方法](docs/host-resources.zh-CN.md)。
+- 磁盘空间紧张时，自动跨工作区回收冷缓存，正在构建时让路。 <!-- cli feature cache-pressure-recovery -->
 - **一次盘点多个工作树的编译缓存。** <!-- cli feature workspace-cache-reclamation -->
   `harness resource prune --under ~/work` 发现嵌套缓存并按目录预览可回收字节。加 --apply 后分批执行。
   [范围和限制](docs/host-resources.zh-CN.md)。

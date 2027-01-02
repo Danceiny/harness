@@ -1,8 +1,13 @@
-//! Opt-in, one-filesystem discovery. No process-wide cwd or environment changes.
+//! Manual and pressure-triggered, one-filesystem discovery. No process-wide cwd or environment changes.
 //! Each row describes a cache root. Keep a bounded set of validated files in memory.
 use super::super::{cargo_target, cold};
 use super::*;
+use recovery::Recovery;
 use std::collections::{BTreeMap, BTreeSet};
+
+fn pause(policy: Option<&Recovery>, runtime: &Path) -> bool {
+    policy.is_some_and(|p| !p.proceed(runtime))
+}
 
 #[derive(Default)]
 struct Inventory {
@@ -12,7 +17,7 @@ struct Inventory {
     errors: usize,
 }
 
-fn plain_dir(path: &Path, dev: u64) -> bool {
+pub(super) fn plain_dir(path: &Path, dev: u64) -> bool {
     path.symlink_metadata()
         .is_ok_and(|m| m.is_dir() && m.dev() == dev)
         && path.canonicalize().ok().as_deref() == Some(path)
@@ -23,6 +28,8 @@ pub(super) fn skip(name: &str) -> bool {
         name,
         ".git"
             | ".harness"
+            | "evidence"
+            | ".evidence"
             | "node_modules"
             | "vendor"
             | "site-packages"
@@ -37,9 +44,32 @@ pub(super) fn skip(name: &str) -> bool {
 }
 
 impl Inventory {
-    fn discover(&mut self, root: &Path, dev: u64, kinds: &[&str]) {
+    fn discover(
+        &mut self,
+        root: &Path,
+        dev: u64,
+        kinds: &[&str],
+        runtime: &Path,
+        policy: Option<&Recovery>,
+    ) {
+        let mut checked = std::time::Instant::now();
         let mut pending = vec![(root.to_path_buf(), None::<PathBuf>)];
         while let Some((path, mut repo)) = pending.pop() {
+            if policy.is_some() && checked.elapsed() >= Duration::from_millis(250) {
+                if pause(policy, runtime) {
+                    self.errors += 1;
+                    return;
+                }
+                checked = std::time::Instant::now();
+            }
+            if policy.is_some()
+                && path.symlink_metadata().is_ok_and(|m| {
+                    // SAFETY: geteuid only reads the worker's effective uid.
+                    m.uid() != unsafe { libc::geteuid() } || m.mode() & 0o022 != 0
+                })
+            {
+                continue;
+            }
             if !plain_dir(&path, dev) {
                 continue;
             }
@@ -168,7 +198,11 @@ fn go_cache(
     dev: u64,
     apply: bool,
     stats: &mut Stats,
+    policy: Option<&Recovery>,
 ) -> Result<&'static str> {
+    if policy.is_some() && !recovery::go_idle() {
+        return Ok("busy_or_unknown");
+    }
     if env::var_os("GOCACHEPROG").is_some() {
         return Ok("custom_cache");
     }
@@ -189,12 +223,12 @@ fn go_cache(
         let _guard = if apply {
             // Discovery can be long. Recheck independent writers before each
             // admission window, without blocking jobs during process inspection.
-            if !cold::unused(path) {
+            if !cold::unused(path) || (policy.is_some() && !recovery::go_idle()) {
                 state = "busy_or_unknown";
                 return Ok(false);
             }
             let guard = util::locked(&queue_path(runtime), Duration::from_secs(1))?;
-            if !idle(runtime)? {
+            if !idle(runtime)? || pause(policy, runtime) {
                 state = "busy";
                 return Ok(false);
             }
@@ -245,8 +279,12 @@ fn project_cache(
     dev: u64,
     apply: bool,
     stats: &mut Stats,
+    policy: Option<&Recovery>,
 ) -> Result<&'static str> {
     loop {
+        if pause(policy, runtime) {
+            return Ok("busy");
+        }
         if !plain_dir(dir, dev) {
             return Ok("changed");
         }
@@ -262,7 +300,7 @@ fn project_cache(
         } else {
             dir
         };
-        let r = sweep_at(runtime, &[kind], apply, false, Some(at))?;
+        let r = sweep_at(runtime, &[kind], apply, false, Some(at), policy)?;
         if r["state"] == "busy" {
             return Ok("busy");
         }
@@ -288,12 +326,20 @@ fn project_cache(
     }
 }
 
-fn record(rows: &mut Vec<Value>, runtime: &Path, dir: &Path, kind: &str, dev: u64, apply: bool) {
+fn record(
+    rows: &mut Vec<Value>,
+    runtime: &Path,
+    dir: &Path,
+    kind: &str,
+    dev: u64,
+    apply: bool,
+    policy: Option<&Recovery>,
+) {
     let mut stats = Stats::default();
     let outcome = if kind == "go" {
-        go_cache(runtime, dir, dev, apply, &mut stats)
+        go_cache(runtime, dir, dev, apply, &mut stats, policy)
     } else {
-        project_cache(runtime, dir, kind, dev, apply, &mut stats)
+        project_cache(runtime, dir, kind, dev, apply, &mut stats, policy)
     };
     let mut row = stats.row(
         dir,
@@ -307,7 +353,14 @@ fn record(rows: &mut Vec<Value>, runtime: &Path, dir: &Path, kind: &str, dev: u6
     rows.push(row);
 }
 
-fn builds(rows: &mut Vec<Value>, runtime: &Path, root: &Path, dev: u64, apply: bool) -> Result<()> {
+fn builds(
+    rows: &mut Vec<Value>,
+    runtime: &Path,
+    root: &Path,
+    dev: u64,
+    apply: bool,
+    policy: Option<&Recovery>,
+) -> Result<()> {
     if !root
         .join(".harness/project.toml")
         .symlink_metadata()
@@ -331,11 +384,11 @@ fn builds(rows: &mut Vec<Value>, runtime: &Path, root: &Path, dev: u64, apply: b
             if checkout_root(root)? != root || cargo_target(root, rel)? != path {
                 return Err(HarnessError::new("Cargo root changed"));
             }
-            if apply && !idle(runtime)? {
+            if apply && (!idle(runtime)? || pause(policy, runtime)) {
                 rows.push(json!({"path":path,"kind":mode,"state":"busy"}));
                 return Ok(());
             }
-            let r = cold::inspect(root, &path, apply, mode, Some(runtime))?;
+            let r = cold::inspect(root, &path, apply, mode, Some(runtime), policy)?;
             let stats = Stats {
                 count: r["files"].as_u64().unwrap_or(0),
                 logical: r["logical_bytes"].as_u64().unwrap_or(0),
@@ -362,6 +415,17 @@ pub(in crate::commands::resource) fn run(
     include_builds: bool,
     apply: bool,
 ) -> Result<Value> {
+    sweep(runtime, dir, kinds, include_builds, apply, None)
+}
+
+pub(super) fn sweep(
+    runtime: &Path,
+    dir: &Path,
+    kinds: &[&str],
+    include_builds: bool,
+    apply: bool,
+    policy: Option<&Recovery>,
+) -> Result<Value> {
     check_context()?;
     if include_builds && !kinds.contains(&"rust") {
         return Err(HarnessError::new(
@@ -380,28 +444,45 @@ pub(in crate::commands::resource) fn run(
         ));
     }
     let dev = root.metadata()?.dev();
+    if policy.is_some_and(|p| !p.covers(&root, dev)) {
+        return Err(HarnessError::new("workspace changed before recovery"));
+    }
     let mut inventory = Inventory::default();
-    inventory.discover(&root, dev, kinds);
+    inventory.discover(&root, dev, kinds, runtime, policy);
+    let mut paused = false;
     let mut rows = Vec::new();
     for p in &inventory.go {
-        record(&mut rows, runtime, p, "go", dev, apply);
+        if pause(policy, runtime) {
+            paused = true;
+            break;
+        }
+        record(&mut rows, runtime, p, "go", dev, apply, policy);
     }
     for p in &inventory.java {
-        record(&mut rows, runtime, p, "java", dev, apply);
+        if pause(policy, runtime) {
+            paused = true;
+            break;
+        }
+        record(&mut rows, runtime, p, "java", dev, apply, policy);
     }
     for (p, ks) in &inventory.projects {
+        if pause(policy, runtime) {
+            paused = true;
+            break;
+        }
         for k in ks {
-            record(&mut rows, runtime, p, k, dev, apply);
+            record(&mut rows, runtime, p, k, dev, apply, policy);
         }
         if include_builds && ks.contains("rust") {
-            if let Err(e) = builds(&mut rows, runtime, p, dev, apply) {
+            if let Err(e) = builds(&mut rows, runtime, p, dev, apply, policy) {
                 rows.push(
                     json!({"path":p,"kind":"cold-builds","state":"error","reason":e.message}),
                 );
             }
         }
     }
-    let incomplete = inventory.errors > 0
+    let incomplete = paused
+        || inventory.errors > 0
         || rows.iter().any(|r| {
             matches!(
                 r["state"].as_str(),

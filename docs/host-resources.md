@@ -516,6 +516,27 @@ by this operation. No automatic adoption of old build directories.
 
 ## Automatic cold cache reclamation
 
+**Pressure recovery is on by default.** Session start, prompt, stop, session end,
+`harness brief` and the end of a foreground `harness resource run` sample free bytes on
+the volume containing ~/work. At or below 3% free a low-priority worker discovers all six
+cache kinds and eligible cold Cargo builds across checkouts. It checks again before each
+batch and stops at 4% free. Both thresholds scale with volume capacity. No resident daemon.
+If pressure persists, the next event retries after 30 seconds for an incomplete pass or
+15 minutes for a completed one. A single machine lock prevents concurrent recovery passes.
+Use `harness resource status` to see cache_recovery, its watermarks and last receipt.
+
+Discovery skips links, other volumes, evidence directories and directories owned by others
+or writable by group or world. A managed build holds a slot through its child. The worker
+yields to occupied slots during discovery and rechecks admission before deletion.
+It also requires lsof, checks for independent Go compilers and respects Cargo and Gradle
+locks. Open-file and process checks are snapshots. Use a shared machine home and the
+resource wrapper to exclude new builds during deletion.
+
+Set cache_workspace in the engineer's [resources] table for another trusted absolute
+directory. A nonstandard HARNESS_HOME requires this explicit root. Set auto_reclaim to
+false or HARNESS_HOUSEKEEPING=off to disable background recovery. HARNESS_RESOURCE_AUTOCLEAN
+also applies to pressure recovery, including tool lists and off.
+
 **Inventory a workspace.** Run from outside the trusted directory. The first command previews,
 the second rechecks before applying. Each row reports a cache root, item count, logical and
 allocated bytes and the outcome. Allocated bytes count filesystem blocks. Snapshots, shared
@@ -534,7 +555,7 @@ admission at each commit. --cold-builds also tries all three Cargo cold modes be
 Harness projects, respecting their age, lock and checkout requirements. Checking independent
 users requires lsof. If incomplete is true, inspect scan_errors and the individual rows.
 Non-Go previews reaching a batch limit report partial. Apply continues in batches.
-Stop independent writers before applying. Regular jobs never walk the whole workspace.
+Stop independent writers before applying. Foreground jobs never wait for workspace traversal.
 
 By default, `harness resource run` collects existing caches for the directly invoked tool.
 It recognizes go, tsc/npm/pnpm/yarn/bun/npx, cargo/rustc, gradle/gradlew,
@@ -550,7 +571,7 @@ HARNESS_RESOURCE_AUTOCLEAN=off harness resource run -- cargo test
 HARNESS_RESOURCE_AUTOCLEAN=go,ts harness resource run -- make test
 ```
 
-Only successful foreground jobs trigger a scan. Allow one completed sweep per selection
+Only successful jobs trigger the separate per-tool scan. Allow one completed sweep per selection
 and resolved roots per 24 hours. A batch stops after 512 entries or once the selected
 logical size reaches 256 MiB. A full batch can continue on the next success.
 Automatic errors do not change the build exit code. The admission lock excludes new

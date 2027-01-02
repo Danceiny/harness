@@ -336,11 +336,7 @@ pub fn summarize(days: i64, project: Option<&Project>) -> Result<Vec<String>> {
         // Older tty receipts cannot tell these apart from an explicit no.
         let explicit = denied
             .iter()
-            .filter(|event| match field(event, "via") {
-                None | Some("" | "asker") => false,
-                Some("tty") => event["implicit_denial"] == false,
-                Some(_) => true,
-            })
+            .filter(|event| crate::auth::explicit_denial(event))
             .count();
         if explicit >= 2 {
             suggestions.push(format!(

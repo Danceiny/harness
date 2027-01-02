@@ -908,8 +908,11 @@ cases needs fresh validation. Its `target_met` applies only to the experiment. I
 request, the main score or permission.
 
 The separate `shadow` section asks whether the requester will withdraw an ordinary shared
-change in under 30 seconds. This is not a vote. The score cannot grant permission, change
-a prompt or delay a request. A withdrawal may follow a human response.
+change in under 30 seconds with no recorded answer or external merge observation.
+Version 2 excludes returned approvals from positive examples. It ignores older weights
+and reports earlier predictions under `legacy` for coverage only. A withdrawal cannot
+prove that a person saw or avoided a prompt. The score cannot grant permission, change
+a prompt or delay a request.
 
 The personal distillation worker or `harness distill --tick` refreshes an encrypted local
 snapshot for this checkout. No resident process, download or network call is required.
@@ -933,7 +936,10 @@ Pausing distillation and managed profiles disable this personal prediction.
   `settled_by_review` groups graded records by the requirement captured at filing. A system-level
   or higher task or mandatory interrogation raises the bar. A missing record stays unknown.
 
-An agent checking a command sees related refusals and repeat patterns. At system level and above,
+An agent checking a command sees related refusals. Repeat advice requires the same project,
+checkout, scope, literal command and fingerprint. A shared target alone cannot establish a repeat.
+The dashboard counts manual decisions only when a terminal refusal is explicit.
+At system level and above,
 or when the project requires interrogation, challenge the precedent against the new target.
 When the configured notification command accepted a pending request and the latest response and a majority of the last three outcomes in seven days
 used the same registered channel without an intervening refusal, the agent may see a short receipt check before a second prompt. This is bounded by
@@ -959,7 +965,9 @@ check the actual result before asking again. The old approval cannot authorize a
 
 An agent that declares a single, literal `gh pr merge` with a numeric PR, a merge method and
 a full `--match-head-commit` can prepare the tool's own request. The repository scope must
-match what the tripwire reads. This applies with local distillation on, counting off and
+match what the tripwire reads. After the PR number, the method, optional repository and head
+can appear in any order. Reordering them between filing and execution changes the command.
+This applies with local distillation on, counting off and
 ordinary shared-change policy. Older declarations keep their original meaning. The prepared
 answer is for one exact command in the original checkout. The tool gate consumes it.
 A fresh refusal holds for that request's lifetime. Changing the head needs a new decision.

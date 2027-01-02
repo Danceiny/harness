@@ -23,7 +23,8 @@ impl Counts {
                 self.prompt_estimate += ascii.div_ceil(4) + text.chars().count() - ascii;
             }
             "auth.request" => self.requests += 1,
-            "auth.approve" | "auth.denied" => self.decisions += 1,
+            "auth.approve" => self.decisions += 1,
+            "auth.denied" if crate::auth::explicit_denial(event) => self.decisions += 1,
             "task.state" if event["state"] == "done" => self.completed += 1,
             _ => {}
         }
@@ -87,6 +88,8 @@ pub fn report(days: i64, include_usage: bool) -> Result<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testutil::Home;
+
     #[test]
     fn only_standing_grant_hits_avoid_an_approval() {
         let mut counts = Counts::default();
@@ -100,7 +103,7 @@ mod tests {
             "auth.withdraw",
             "auth.promote",
         ] {
-            counts.add(&json!({"kind":kind, "what":"test一下"}));
+            counts.add(&json!({"kind":kind, "what":"test一下", "via":"chat"}));
         }
         assert_eq!(
             (
@@ -111,5 +114,35 @@ mod tests {
             ),
             (1, 1, 2, 3)
         );
+    }
+
+    #[test]
+    fn manual_decisions_exclude_unconfirmed_stops_in_both_daily_and_total_counts() {
+        let mut home = Home::new("impact-");
+        home.set_more("HARNESS_NOW", "2026-11-01T12:00:00Z");
+        journal::log("auth.request", None, vec![]);
+        journal::log(
+            "auth.denied",
+            None,
+            vec![("via", json!("tty")), ("implicit_denial", json!(true))],
+        );
+        for via in ["tty", "asker", ""] {
+            journal::log("auth.denied", None, vec![("via", json!(via))]);
+        }
+        journal::log("auth.denied", None, vec![]);
+
+        home.set_more("HARNESS_NOW", "2026-11-02T12:00:00Z");
+        journal::log(
+            "auth.denied",
+            None,
+            vec![("via", json!("tty")), ("implicit_denial", json!(false))],
+        );
+        journal::log("auth.denied", None, vec![("via", json!("channel:desktop"))]);
+        journal::log("auth.approve", None, vec![("via", json!("native"))]);
+        let impact = report(2, false).unwrap();
+        assert_eq!(impact["daily"]["2026-11-01"]["requests"], 1);
+        assert_eq!(impact["daily"]["2026-11-01"]["decisions"], 0);
+        assert_eq!(impact["daily"]["2026-11-02"]["decisions"], 3);
+        assert_eq!(impact["counts"]["decisions"], 3);
     }
 }

@@ -7,6 +7,10 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **Keep one approval request for a pinned merge.** <!-- cli fix approval-pinned-order -->
+  The method, repository and full head can appear in any order after the PR number.
+  The command must match exactly at execution. Manual decision counts exclude unconfirmed
+  terminal stops. Withdrawal forecasts separate returned approvals from unanswered requests.
 - **Separate policy stops, timeouts and expired approvals in replay.** <!-- cli fix approval-wait-recovery -->
   The end of a task's wait budget leaves the request open. Concurrent retries share one form
   suggestion for five seconds when the initial wait ends.

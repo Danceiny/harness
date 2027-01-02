@@ -4071,17 +4071,50 @@ fn spend_covered(state: &mut Value, grant: &Value, to_state: &str) -> Result<()>
 }
 
 pub(crate) fn pinned_merge(command: &str) -> bool {
-    // Only a literal, head-pinned merge with one numeric target. The tripwire
-    // itself resolves the repository, scope, risk and content fingerprint.
-    static PINNED: OnceLock<Regex> = OnceLock::new();
-    let pinned = PINNED.get_or_init(|| {
-        Regex::new(concat!(
-            r"^gh pr merge [0-9]+ (?:(?:-R|--repo) [A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+ )?",
-            r"--(?:merge|squash|rebase) --match-head-commit [0-9a-fA-F]{40}$"
-        ))
-        .expect("literal head-pinned merge")
-    });
-    command.len() <= 300 && pinned.is_match(command)
+    // Recognise each option once, in any order. Never canonicalise the
+    // command: the tool gate must still see the exact bytes that were filed.
+    let Some(rest) = command.strip_prefix("gh pr merge ") else {
+        return false;
+    };
+    let mut args = rest.split(' ');
+    if command.len() > 300
+        || !args.next().is_some_and(|n| {
+            n.bytes().all(|b| b.is_ascii_digit()) && n.parse::<u64>().is_ok_and(|v| v > 0)
+        })
+    {
+        return false;
+    }
+    let part = |s: &str| {
+        !s.is_empty()
+            && s.bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"_.-".contains(&b))
+    };
+    let (mut repo, mut method, mut head) = (false, false, false);
+    while let Some(flag) = args.next() {
+        match flag {
+            "-R" | "--repo" if !repo => {
+                let Some((owner, name)) = args.next().and_then(|s| s.split_once('/')) else {
+                    return false;
+                };
+                if !part(owner) || !part(name) {
+                    return false;
+                }
+                repo = true;
+            }
+            "--merge" | "--squash" | "--rebase" if !method => method = true,
+            "--match-head-commit" if !head => {
+                if !args
+                    .next()
+                    .is_some_and(|s| s.len() == 40 && s.bytes().all(|b| b.is_ascii_hexdigit()))
+                {
+                    return false;
+                }
+                head = true;
+            }
+            _ => return false,
+        }
+    }
+    method && head
 }
 
 /// An agent can name the precise tripwire before the tool runs. Prepare that
@@ -4708,8 +4741,13 @@ fn file_with(
     }
     if fresh.is_none() {
         if let Some(mut previous) = refused {
+            let reason = if explicit_denial(&previous) {
+                "The human refused this exact command"
+            } else {
+                "This exact command was stopped without a confirmed refusal"
+            };
             previous["reason"] = json!(format!(
-                "The human refused this exact command ({}). Do not ask again.",
+                "{reason} ({}). Do not ask again.",
                 text_field(&previous, "id")
             ));
             return Ok((previous, DENY.into()));
@@ -5277,6 +5315,16 @@ pub(crate) fn decide_checked(
 enum Reply {
     Explicit(bool),
     KeyboardDefault,
+}
+
+/// A denied request or journal event always stops execution. Only a
+/// documented choice can be attributed to the human in a report.
+pub(crate) fn explicit_denial(event: &Value) -> bool {
+    match event["via"].as_str() {
+        None | Some("" | "asker") => false,
+        Some("tty") => event["implicit_denial"] == false,
+        Some(_) => true,
+    }
 }
 
 /// Empty input, EOF and a misspelled target still stop the operation.
@@ -7587,6 +7635,59 @@ mod tests {
     use crate::testutil::{self, Home};
     use crate::util::TempDir;
     use std::path::PathBuf;
+
+    #[test]
+    fn pinned_merge_requires_one_literal_target_method_and_head() {
+        let head = format!("--match-head-commit {}", "aB".repeat(20));
+        for method in ["--merge", "--rebase", "--squash"] {
+            for options in [
+                format!("{head} {method}"),
+                format!("{method} {head}"),
+                format!("{method} -R owner/name {head}"),
+                format!("{head} {method} --repo owner/name"),
+                format!("--repo owner/name {head} {method}"),
+                format!("{head} -R owner/name {method}"),
+                format!("--repo owner/name {method} {head}"),
+                format!("{method} {head} --repo owner/name"),
+            ] {
+                assert!(
+                    pinned_merge(&format!("gh pr merge 1 {options}")),
+                    "{options}"
+                );
+            }
+        }
+        let base = format!("gh pr merge 1 {head} --merge");
+        for tail in [
+            " --admin",
+            " --auto",
+            " --merge",
+            " --rebase",
+            " --repo a/b -R a/b",
+            " -R a/b/c",
+            " -R a/",
+            " -R /b",
+            " -R a/b;echo",
+            " --repo",
+            " ",
+            "\n",
+            " && ls",
+        ] {
+            assert!(!pinned_merge(&format!("{base}{tail}")), "{tail}");
+        }
+        for invalid in [
+            format!("{base} {head}"),
+            format!("gh pr merge 1 {head}"),
+            format!("env {base}"),
+            base.replace(" 1 ", " 0 "),
+            base.replace(" 1 ", "  1 "),
+            base.replace(" 1 ", " +1 "),
+            base.replace("aB", "a"),
+            base.replace("aB", "zz"),
+            base.replace("--merge", "--auto"),
+        ] {
+            assert!(!pinned_merge(&invalid), "{invalid}");
+        }
+    }
 
     fn work_dir(prefix: &str) -> (TempDir, PathBuf) {
         let dir = TempDir::new(prefix).expect("a scratch directory");

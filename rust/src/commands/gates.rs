@@ -952,11 +952,17 @@ pub(crate) fn approval_help(request: &Value) {
                 return;
             }
             if request["state"] == auth::PENDING && request["origin"] == "declared" {
+                let command = text_of(request, "command");
+                let local = request["project"] == auth::project_key(Some(&project))
+                    && request["checkout"] == paths::checkout(&project.root)
+                    && request["fingerprint"] == auth::fingerprint(&command);
                 approval_advice(
                     &project,
                     &text_of(request, "scenario"),
                     &text_of(request, "scope"),
                     &text_of(request, "task"),
+                    if local { &command } else { "" },
+                    &text_of(request, "fingerprint"),
                 );
             }
         }
@@ -1022,8 +1028,17 @@ fn approval_agent() -> bool {
     crate::commands::is_agent() || !auth::agent_origin().is_empty()
 }
 
-fn approval_advice(project: &Project, scenario: &str, scope: &str, task_id: &str) {
-    if let Some(hint) = crate::distillation::approval::advice(project, scenario, scope, task_id) {
+fn approval_advice(
+    project: &Project,
+    scenario: &str,
+    scope: &str,
+    task_id: &str,
+    command: &str,
+    mark: &str,
+) {
+    if let Some(hint) =
+        crate::distillation::approval::advice(project, scenario, scope, task_id, command, mark)
+    {
         say(&hint);
     }
 }
@@ -1987,7 +2002,15 @@ pub fn cmd_auth_check(args: &Args) -> Result<i32> {
         ));
         if approval_agent() {
             if let Some(project) = project.as_ref() {
-                approval_advice(project, &decision.scenario, &decision.scope, "");
+                // The tripwire mark can include the actual commits a push will rewrite.
+                approval_advice(
+                    project,
+                    &decision.scenario,
+                    &decision.scope,
+                    "",
+                    &command,
+                    &decision.mark,
+                );
             }
         }
     } else {
@@ -6651,10 +6674,21 @@ mod command_tests {
 
     #[test]
     fn approval_preflight_prepares_one_question_spent_only_by_the_real_gate() {
+        check_pinned_approval(PINNED_MERGE);
+    }
+
+    #[test]
+    fn approval_preflight_binds_reordered_options_to_the_original_literal_only() {
+        check_pinned_approval(
+            &PINNED_MERGE.replace("--repo acme/shop --squash", "--squash --repo acme/shop"),
+        );
+    }
+
+    fn check_pinned_approval(command: &str) {
         let mut sandbox = Sandbox::new("merge-preparation-");
         sandbox.home.set_more("HARNESS_DISTILL", "on");
         sandbox.policy("[defaults]\nauto_after = 0\n");
-        agent_merge(&mut sandbox, PINNED_MERGE).ends_with("pending", auth::EXIT_ASK);
+        agent_merge(&mut sandbox, command).ends_with("pending", auth::EXIT_ASK);
         let project = sandbox.project();
         let gate = |command: &str| {
             auth::gate(
@@ -6677,7 +6711,7 @@ mod command_tests {
             .as_str()
             .unwrap()
             .to_owned();
-        let waiting = gate(PINNED_MERGE);
+        let waiting = gate(command);
         assert_eq!(waiting.action, auth::ASK);
         assert_eq!(waiting.request["id"], id);
         assert_eq!(
@@ -6692,19 +6726,22 @@ mod command_tests {
         sandbox
             .human("auth approve", &[&id, "--once"])
             .ends_with("yes", EXIT_OK);
-        agent_merge(&mut sandbox, PINNED_MERGE)
+        agent_merge(&mut sandbox, command)
             .ends_with("still reserved", auth::EXIT_ASK)
             .says("reserved for the tool gate");
         assert_eq!(
-            gate(&PINNED_MERGE.replace("pr merge", "pr  merge")).action,
+            gate(&command.replace("pr merge", "pr  merge")).action,
             auth::ASK
         );
-        let changed = PINNED_MERGE.replace("11111", "22222");
+        let changed = command.replace("11111", "22222");
         assert_eq!(gate(&changed).action, auth::ASK);
+        if command != PINNED_MERGE {
+            assert_eq!(gate(PINNED_MERGE).action, auth::ASK);
+        }
         assert_eq!(auth::get_request(&id).unwrap()["state"], "approved");
-        assert_eq!(gate(PINNED_MERGE).action, auth::ALLOW);
+        assert_eq!(gate(command).action, auth::ALLOW);
         assert_eq!(auth::get_request(&id).unwrap()["state"], "used");
-        assert_ne!(gate(PINNED_MERGE).action, auth::ALLOW);
+        assert_ne!(gate(command).action, auth::ALLOW);
     }
 
     #[test]
@@ -7035,11 +7072,25 @@ targets = ["pull-request-merge:*"]
         let decision: Value = serde_json::from_str(&check.out).unwrap();
         assert_eq!(decision["action"], auth::ASK);
         let project_key = auth::project_key(Some(&project().unwrap()));
+        let checkout = paths::checkout(&sandbox.project().root);
+        let command = "git push --force origin main";
+        let mark = auth::inspect(
+            Some(&sandbox.project()),
+            "",
+            command,
+            "",
+            None,
+            &sandbox.repo.to_string_lossy(),
+            None,
+        )
+        .mark;
+        assert_ne!(mark, auth::fingerprint(command));
         let mut state = json!({"requests": {}, "agents": [], "streaks": {}, "grants": []});
         for minute in [1, 2] {
             let id = format!("R-20261218-{minute:06}");
             state["requests"][&id] = json!({
                 "id": id, "project": project_key, "what": "private example",
+                "checkout": checkout, "command": command, "fingerprint": mark,
                 "scenario": decision["scenario"], "scope": decision["scope"],
                 "origin": "hook", "once": true, "via": "tty", "state": "used",
                 "created": format!("2026-12-18T09:0{minute}:00Z"),
@@ -7071,6 +7122,63 @@ targets = ["pull-request-merge:*"]
             .ends_with("paused", auth::EXIT_ASK);
         assert_eq!(paused.out, human.out);
         assert_eq!(sandbox.run("auth check", &argv, agent).out, check.out);
+        // The family alone is insufficient. Even a whitespace change that
+        // leaves the fingerprint intact is a different literal command.
+        for (field, value) in [
+            ("project", json!("demo@other")),
+            ("checkout", json!("sibling")),
+            (
+                "scope",
+                json!(format!("{}#other", text_of(&decision, "scope"))),
+            ),
+            ("fingerprint", json!("different")),
+            ("command", json!("git  push --force origin main")),
+            ("command", json!("git push --force origin another")),
+            ("command", Value::Null),
+        ] {
+            let mut different = state.clone();
+            different["requests"]["R-20261218-000002"][field] = value;
+            fs::write(paths::auth_state(), serde_json::to_vec(&different).unwrap()).unwrap();
+            let result = sandbox
+                .run("auth check", plain, agent)
+                .ends_with("different action", auth::EXIT_ASK);
+            assert_eq!(result.out, human.out, "{field}");
+        }
+        let mut expired = state.clone();
+        expired["requests"]["R-20261218-000002"]["state"] = json!("expired");
+        let bytes = serde_json::to_vec(&expired).unwrap();
+        fs::write(paths::auth_state(), &bytes).unwrap();
+        let result = sandbox
+            .run("auth check", plain, agent)
+            .ends_with("expired receipt", auth::EXIT_ASK);
+        assert!(result.out.contains("Check the actual result"));
+        assert!(result.out.contains("Do not retry"));
+        assert!(!result.out.contains("Repeated question"));
+        assert_eq!(fs::read(paths::auth_state()).unwrap(), bytes);
+        for text in [
+            "".to_owned(),
+            " ".to_owned(),
+            "x".repeat(2000),
+            "x…".to_owned(),
+        ] {
+            for r in expired["requests"].as_object_mut().unwrap().values_mut() {
+                r["command"] = json!(text);
+                r["fingerprint"] = json!(auth::fingerprint(&text));
+            }
+            fs::write(paths::auth_state(), serde_json::to_vec(&expired).unwrap()).unwrap();
+            assert_eq!(
+                crate::distillation::approval::advice(
+                    &sandbox.project(),
+                    &text_of(&decision, "scenario"),
+                    &text_of(&decision, "scope"),
+                    "",
+                    &text,
+                    &auth::fingerprint(&text),
+                ),
+                None
+            );
+        }
+        fs::write(paths::auth_state(), &before).unwrap();
         sandbox.ok(
             "task new",
             &[
@@ -7088,6 +7196,8 @@ targets = ["pull-request-merge:*"]
             &text_of(&decision, "scenario"),
             &text_of(&decision, "scope"),
             &high.id,
+            command,
+            &mark,
         )
         .unwrap();
         assert!(hint.contains("High-bar review"), "{hint}");
@@ -7102,8 +7212,16 @@ targets = ["pull-request-merge:*"]
                 &text_of(&decision, "scenario"),
                 &text_of(&decision, "scope"),
                 &high.id,
+                command,
+                &mark,
             )
         };
+        assert_eq!(advice(), None);
+        state["requests"]["R-20261218-000002"]
+            .as_object_mut()
+            .unwrap()
+            .remove("implicit_denial");
+        fs::write(paths::auth_state(), serde_json::to_vec(&state).unwrap()).unwrap();
         assert_eq!(advice(), None);
         let earlier = &mut state["requests"]["R-20261218-000001"];
         earlier["state"] = json!("denied");

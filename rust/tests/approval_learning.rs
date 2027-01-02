@@ -64,8 +64,9 @@ fn approval_shadow_learns_without_changing_authorization() {
     let mut ledger = json!({"requests": {}, "grants": [], "streaks": {}, "agents": []});
     for i in 0..10 {
         let id = format!("R-20270101-{i:06x}");
-        // The withdrawal exactly 30 seconds after filing is outside the window.
-        let second = if i % 3 == 0 { 30 } else { 10 };
+        // Early returns of approvals and external observations are negatives,
+        // as is a withdrawal exactly 30 seconds after filing.
+        let second = if i == 9 { 30 } else { 10 };
         ledger["requests"][&id] = json!({
             "id": id, "project": project, "scenario": "shared-change", "level": "scenario",
             "scope": format!("protected-push:demo-{i}"), "what":"private-fixture",
@@ -74,6 +75,13 @@ fn approval_shadow_learns_without_changing_authorization() {
             "decided":format!("2027-01-01T23:{i:02}:{second:02}Z"),
             "state":"withdrawn", "via":"asker"
         });
+        let r = &mut ledger["requests"][&id];
+        match i {
+            0 => r["by"] = json!("unverified"),
+            3 => r["once"] = json!(true),
+            6 => r["external_merge_observation"] = json!(true),
+            _ => {}
+        }
     }
     let file = engineer.join("auth.json");
     let original = serde_json::to_vec(&ledger).unwrap();
@@ -128,7 +136,7 @@ fn approval_shadow_learns_without_changing_authorization() {
     let id = logged[0]["request"].as_str().unwrap();
     assert!(prompt.contains(id) && retry.contains(id));
     let prediction = &logged[0]["approval_shadow"];
-    assert_eq!(prediction["version"], 1);
+    assert_eq!(prediction["version"], 2);
     assert_eq!(prediction["review"], "unbound");
     assert!(prediction["score_bp"].as_u64().unwrap() <= 10_000);
     assert_eq!(prediction["action"], "check_first");
@@ -141,6 +149,9 @@ fn approval_shadow_learns_without_changing_authorization() {
     assert!(!String::from_utf8_lossy(&replay).contains("private-fixture"));
     let report: Value = serde_json::from_slice(&replay).unwrap();
     let shadow = &report["shadow"];
+    assert_eq!(shadow["version"], 2);
+    assert_eq!(shadow["question"], "requester_without_answer_evidence");
+    assert_eq!(shadow["legacy"]["total"], 0);
     assert_eq!(shadow["rolling"]["total"], 10);
     assert_eq!(shadow["rolling"]["scored"], 6);
     assert_eq!(shadow["rolling"]["positives"], 6);

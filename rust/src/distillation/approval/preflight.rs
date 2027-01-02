@@ -35,7 +35,7 @@ fn eligible(row: &Value) -> bool {
 // Giving back an unused approval overwrites via and decided, but leaves
 // by (even "unverified") and once. No answer evidence says nothing about
 // whether a person saw the request.
-fn requester_without_answer_evidence(row: &Value) -> bool {
+pub(super) fn requester_without_answer_evidence(row: &Value) -> bool {
     row["state"] == "withdrawn"
         && row["via"] == "asker"
         && row.get("by").is_none()
@@ -86,8 +86,7 @@ fn prior_proof(row: &Value, candidate: &Value) -> bool {
         || !auth::pinned_merge(command)
         || (command
             .split_ascii_whitespace()
-            .nth(4)
-            .is_some_and(|flag| matches!(flag, "-R" | "--repo"))
+            .any(|flag| matches!(flag, "-R" | "--repo"))
             && crate::github_sync::merge_target(candidate).is_none())
         || !command
             .split_whitespace()
@@ -603,6 +602,13 @@ mod tests {
         let mut wrong_target = current.clone();
         wrong_repo["scope"] = json!("pull-request-merge:org/other");
         wrong_target["scope"] = wrong_repo["scope"].clone();
+        assert_eq!(check(&wrong_repo, &wrong_target), 0);
+        let reordered = PINNED.replace("-R org/shop --squash", "--squash -R org/shop");
+        let wrapped = format!("harness prove -- {reordered}");
+        wrong_repo["command"] = json!(wrapped);
+        wrong_repo["fingerprint"] = json!(auth::fingerprint(&wrapped));
+        wrong_target["command"] = json!(reordered);
+        wrong_target["fingerprint"] = json!(auth::fingerprint(&reordered));
         assert_eq!(check(&wrong_repo, &wrong_target), 0);
         let mut last = current.clone();
         last["created"] = json!(util::iso(at(16) - chrono::Duration::seconds(1)));

@@ -546,6 +546,8 @@ pub(crate) fn advice(
     scenario: &str,
     scope: &str,
     task_id: &str,
+    command: &str,
+    fingerprint: &str,
 ) -> Option<String> {
     if !super::permits_local_recall(project) {
         return None;
@@ -554,42 +556,60 @@ pub(crate) fn advice(
     let rows = auth::requests(Some(project), &[]).ok()?;
     // A default stop is not a preference. It must not make the remaining
     // positive examples look unanimous to the live advice path either.
-    let default_stop = rows.iter().any(|row| {
-        implicit_denial(row)
+    let unconfirmed_stop = rows.iter().any(|row| {
+        let answer = first(row);
+        answer["state"] == "denied"
+            && !auth::explicit_denial(answer)
             && row["scenario"] == scenario
             && family(field(row, "scope")) == family(scope)
     });
-    let h = history(
-        &cases(&rows, now),
-        now,
-        &auth::project_key(Some(project)),
-        scenario,
-        scope,
-    );
+    let key = auth::project_key(Some(project));
+    let mut answers = cases(&rows, now);
+    // Preserve old terminal rows in historical metrics only. Live advice
+    // must not attribute an unconfirmed terminal stop to the human.
+    answers.retain(|c| c.yes || auth::explicit_denial(first(c.row)));
+    let h = history(&answers, now, &key, scenario, scope);
     let high = high_bar(project, task_id);
-    // Reuse distillation's coverage check for choosing the next investigation.
-    // Its output never enters the permission check.
-    let rule = if high || h.related.no > 0 {
-        Rule::AlwaysAsk
-    } else {
-        Rule::CheckCoverage
-    };
-    let check = rule.decide(
-        false,
-        h.predict() == Some(true) && h.related.yes >= 2,
-        false,
-    );
     if h.related.no > 0 {
-        Some("A similar request was refused. Check what changed before asking again. Prior decisions give no permission.".into())
-    } else if default_stop {
-        None
-    } else if check == "check" {
-        Some("Repeated question. Check the existing receipt and actual result before prompting again. Prior answers give no permission.".into())
-    } else if high && h.related.yes > 0 {
-        Some("High-bar review: challenge the earlier example against the current target and rollback plan. A fresh decision is still required.".into())
-    } else {
-        None
+        return Some("A similar request was refused. Check what changed before asking again. Prior decisions give no permission.".into());
     }
+    if unconfirmed_stop {
+        return None;
+    }
+    if high && h.related.yes > 0 {
+        return Some("High-bar review: challenge the earlier example against the current target and rollback plan. A fresh decision is still required.".into());
+    }
+    // A family is useful for finding a refusal, but it can contain unrelated
+    // commands. Fingerprints also collapse whitespace inside quoted arguments.
+    // The ledger's 2000-character truncation can trim spaces before the ellipsis.
+    if h.exact.yes == 0
+        || fingerprint.is_empty()
+        || command.trim().is_empty()
+        || command.ends_with('…')
+        || command.chars().count() >= 2000
+    {
+        return None;
+    }
+    let checkout = crate::paths::checkout(&project.root);
+    let mut exact = answers.iter().rev().filter(|c| {
+        c.yes
+            && c.answered < now
+            && c.row["project"] == key
+            && !checkout.is_empty()
+            && c.row["checkout"] == checkout
+            && c.row["scenario"] == scenario
+            && c.row["scope"] == scope
+            && c.row["command"] == command
+            && c.row["fingerprint"] == fingerprint
+    });
+    let last = exact.next()?;
+    if last.row["state"] == "expired" {
+        return Some("The earlier approval for this exact command expired. Check the actual result before asking again. Do not retry with that receipt.".into());
+    }
+    // Keep the two-answer threshold for repeated questions. This advice
+    // never enters the permission check.
+    let check = Rule::CheckCoverage.decide(false, exact.next().is_some(), false);
+    (check == "check").then(|| "Repeated question. Check the existing receipt and actual result before prompting again. Prior answers give no permission.".into())
 }
 
 fn may_wait(request: &Value) -> bool {

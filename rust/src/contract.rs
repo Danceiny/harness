@@ -1662,6 +1662,14 @@ pub fn describe(verdict: &Value) -> String {
             );
         }
     }
+    if state == "pending" && !crate::hooks::chat_approval_enabled() {
+        let remedy = if changes == UNIDENTIFIED {
+            "make `layerfs workspace list` answer here"
+        } else {
+            "revert the change"
+        };
+        return format!("The accepted contract remains in force ({changes}). Chat approval is off. To proceed, {remedy} or check `harness auth codex {request}` for available decision routes. Verify the receipt before retrying.");
+    }
     if state == "pending" && changes == UNIDENTIFIED {
         return format!(
             "{} and the human has not accepted the file: request {} — make `layerfs workspace list` \
@@ -2523,7 +2531,31 @@ mod tests {
     }
 
     #[test]
+    fn approval_contract_does_not_offer_a_disabled_chat_route() {
+        let _home = Home::new("contract-no-chat-");
+        crate::config::set_value(
+            &crate::paths::engineer_config(),
+            "auth",
+            "chat_approval",
+            &serde_json::json!(false),
+        )
+        .unwrap();
+        crate::config::forget();
+        for change in [UNIDENTIFIED, "verification changed"] {
+            let hint = describe(
+                &serde_json::json!({"state":"pending","request":"R-20261218-abcdef","changes":[change]}),
+            );
+            assert!(
+                hint.contains("harness auth codex R-20261218-abcdef"),
+                "{hint}"
+            );
+            assert!(!hint.contains("present_request") && !hint.contains("approve "));
+        }
+    }
+
+    #[test]
     fn describe_names_whats_wrong_and_who_can_settle_it() {
+        let _home = Home::new("contract-format-");
         let mut verdict: Map<String, Value> = Map::new();
         put(&mut verdict, "state", Value::String("pending".into()));
         put(

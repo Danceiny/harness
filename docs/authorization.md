@@ -1023,10 +1023,26 @@ An agent that declares a single, literal `gh pr merge` with a numeric PR, a merg
 a full `--match-head-commit` can prepare the tool's own request. The repository scope must
 match what the tripwire reads. After the PR number, the method, optional repository and head
 can appear in any order. Reordering them between filing and execution changes the command.
-This applies with local distillation on, counting off and
-ordinary shared-change policy. Older declarations keep their original meaning. The prepared
+This applies with local distillation on and ordinary shared-change policy. With counting
+enabled, the command must also name the repository explicitly. A new prepared answer
+cannot accumulate or become a standing grant. Older declarations keep their original meaning. The prepared
 answer is for one exact command in the original checkout. The tool gate consumes it.
 A fresh refusal holds for that request's lifetime. Changing the head needs a new decision.
+
+For a standard-review task, an agent declaring an explicit repository and PR without
+a head can first get a reminder to verify the PR state and reviewed commit. This works
+even on a first encounter. A resolved example in the same project and repository in
+the last seven days suspends the reminder unless the requester withdrew it without
+recorded answer evidence. Only matching ordinary declarations inform this check.
+The reminder runs no command. It cannot pin a new commit on the human's behalf.
+Use the normal gate for the verified command. The tool hook does not wait for this check.
+`preflight_estimate.missing_head` separates first encounters from earlier evidence and
+counterexamples. `observed_preflight.missing_head` links exact retries only. A later
+pinned request is different, so an absent link cannot establish a saved interruption.
+
+For an ordinary agent declaration, a documented refusal also stops an identical retry
+in the same task and checkout for the request lifetime, including an explicit wait.
+Without a task this needs the same named session. An expired wait is no evidence of refusal.
 
 If another checkout or an earlier filing may already cover the work, check the actual result
 first. The same check applies when two distinct commands among the last three outcomes for
@@ -1060,7 +1076,9 @@ after an answer, confirmed automatic closures and unknown sources. Missing evide
 cannot establish that the human was undisturbed.
 
 During an interactive retry the agent can get a receipt check instead of another form
-instruction for up to 90 seconds. When guidance resumes, concurrent retries check the
+or terminal instruction for up to 90 seconds. The channels use separate timers so a
+restored form can appear immediately. `requests_with_repeat_terminal_held` counts
+requests with repeated terminal guidance held back. When guidance resumes, concurrent retries check the
 same receipt for up to five seconds from that offer. Checks never extend either window.
 Both waits are bounded by the task budget. A Codex form answer does
 not establish that an external notification works. Both retry clocks use bounded private

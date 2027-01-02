@@ -1,11 +1,13 @@
 //! Learn when to check for an unnecessary request. This path can only stop
 //! before filing. A retry always goes through the full authorization gate.
+mod head;
 use super::{family, field, first, label, review_at_filing, shadow, Review, Rule};
 use crate::{
     auth, journal,
     paths::{self, Project},
     util,
 };
+pub(crate) use head::check_head;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -326,6 +328,7 @@ pub(super) fn estimate(rows: &[Value], now: util::Moment) -> Value {
     let withdrawn = withdrawals.total();
     json!({"candidates":eligible_count,"prior_receipt":receipt,"prior_withdrawals":recheck,
         "withdrawal_breakdown":withdrawals,
+        "missing_head":head::estimate(rows, now),
         "prior_proof":proof,
         "proof_state_shape":{"matches":proof_shapes,"rapid_withdrawals":rapid},
         "later_withdrawn":withdrawn,"later_answered":answered,"other":receipt+proof+recheck-withdrawn-answered})
@@ -481,6 +484,16 @@ pub(crate) fn check(
         ),
     };
     let key = check_key(&current, task, &decision.mark);
+    offer(project, key, cause, detail, now)
+}
+
+fn offer(
+    project: &Project,
+    key: String,
+    cause: &str,
+    detail: &str,
+    now: util::Moment,
+) -> Option<String> {
     if !first_check(&key, now) {
         return None;
     }
@@ -506,7 +519,9 @@ fn follow_up(rows: &[Value], checks: &BTreeMap<&str, util::Moment>, now: util::M
     let window = chrono::Duration::seconds(RETRY_SECONDS);
     let retained = if checks.is_empty() { &[] } else { rows };
     for row in retained {
-        if row["origin"] != "tripwire" || !eligible(row) || field(row, "fingerprint").is_empty() {
+        if (row["origin"] != "tripwire" || !eligible(row)) && head::repository(row).is_none()
+            || field(row, "fingerprint").is_empty()
+        {
             continue;
         }
         let key = check_key(row, field(row, "task"), field(row, "fingerprint"));
@@ -565,15 +580,17 @@ pub(super) fn observations(
     let project_id = project.id();
     let events = journal::tail(
         usize::MAX,
-        &["auth.preflight", "auth.form_repeat"],
+        &["auth.preflight", "auth.form_repeat", "auth.terminal_repeat"],
         if everywhere { "" } else { &project_id },
     );
     let ids: BTreeSet<_> = rows.iter().map(|r| field(r, "id")).collect();
     let place = util::digest(&auth::project_key(Some(project)), 32);
     let mut checks = BTreeMap::new();
     let mut proof_checks = BTreeMap::new();
+    let mut head_checks = BTreeMap::new();
     let mut check_times = BTreeSet::new();
     let mut repeats = BTreeSet::new();
+    let mut terminal_repeats = BTreeSet::new();
     for e in &events {
         let Ok(at) = util::parse_iso(field(e, "ts")) else {
             continue;
@@ -591,16 +608,26 @@ pub(super) fn observations(
             if e["cause"] == "proof_state" {
                 let proof = proof_checks.entry(field(e, "key")).or_insert(at);
                 *proof = (*proof).min(at);
+            } else if e["cause"] == "missing_head" {
+                let head = head_checks.entry(field(e, "key")).or_insert(at);
+                *head = (*head).min(at);
             }
         }
-        if e["kind"] == "auth.form_repeat" && ids.contains(field(e, "request")) {
-            repeats.insert(field(e, "request"));
+        let id = field(e, "request");
+        if !id.is_empty() && ids.contains(id) {
+            if e["kind"] == "auth.form_repeat" {
+                repeats.insert(id);
+            } else if e["kind"] == "auth.terminal_repeat" {
+                terminal_repeats.insert(id);
+            }
         }
     }
     json!({"days":7,"distinct_checks":checks.len(),"follow_up":follow_up(rows,&checks,now),
         "proof_state":{"distinct_checks":proof_checks.len(),"follow_up":follow_up(rows,&proof_checks,now)},
+        "missing_head":{"distinct_checks":head_checks.len(),"follow_up":follow_up(rows,&head_checks,now)},
         "repeat_check_events":check_times.len()-checks.len(),
-        "requests_with_repeat_form_held":repeats.len()})
+        "requests_with_repeat_form_held":repeats.len(),
+        "requests_with_repeat_terminal_held":terminal_repeats.len()})
 }
 
 #[cfg(test)]

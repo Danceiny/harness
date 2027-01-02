@@ -811,16 +811,14 @@ fn offer_window(value: &Value) -> Option<(i64, i64)> {
     Some((value.get("recovery")?.as_i64()?, RECOVERY))
 }
 
-// Sending a form instruction does not prove a person saw it. Serialize the
+// Suggesting a channel does not prove a person saw it. Serialize the
 // first suggestion with receipt writes, and let normal guidance recover if
 // its presenter disappeared. Neither a retry nor a new session buys more time.
-fn repeat_offer(project: &Project, request: &Value, budget: i64) -> Option<String> {
-    if !matches!(
-        field(request, "origin"),
-        "declared" | "tripwire" | "contract"
-    ) || crate::hooks::chat_unavailable().is_some()
-    {
-        return None;
+fn repeat_offer(project: &Project, request: &Value, budget: i64, terminal: bool) -> Option<String> {
+    match field(request, "origin") {
+        "declared" | "tripwire" => {}
+        "contract" if !terminal => {}
+        _ => return None,
     }
     let id = field(request, "id");
     let path = crate::paths::auth_state();
@@ -856,7 +854,10 @@ fn repeat_offer(project: &Project, request: &Value, budget: i64) -> Option<Strin
     let cache = crate::paths::home().join("approval-forms.json");
     let mut offers = util::read_json_or(&cache, json!({})).ok()?;
     let map = offers.as_object_mut()?;
-    let key = util::digest(&format!("{id}|{opened}"), 64);
+    // Preserve existing form keys. A terminal suggestion cannot suppress
+    // the first interactive offer for this receipt, or vice versa.
+    let prefix = if terminal { "terminal|" } else { "" };
+    let key = util::digest(&format!("{prefix}{id}|{opened}"), 64);
     let stamp = now.timestamp();
     let mut seconds = 0;
     if let Some(value) = map.get(&key) {
@@ -884,15 +885,28 @@ fn repeat_offer(project: &Project, request: &Value, budget: i64) -> Option<Strin
         return None;
     }
     drop(guard);
+    let (event, channel) = if terminal {
+        ("auth.terminal_repeat", "A terminal reply")
+    } else {
+        ("auth.form_repeat", "A form")
+    };
     crate::journal::log(
-        "auth.form_repeat",
+        event,
         Some(project),
         vec![("request", json!(id)), ("wait_seconds", json!(seconds))],
     );
-    Some(format!("A form was already suggested. Do not prompt again. Continue independent work. Check `harness auth wait {id} --timeout {seconds}s`. Respect cancellation. Never proceed without approval."))
+    Some(format!("{channel} was already suggested. Do not prompt again. Continue independent work. Check `harness auth wait {id} --timeout {seconds}s`. Respect cancellation. Never proceed without approval."))
 }
 
 pub(crate) fn quiet_wait(project: &Project, request: &Value) -> Option<String> {
+    quiet_wait_for(
+        project,
+        request,
+        std::env::var_os("CODEX_THREAD_ID").is_some(),
+    )
+}
+
+pub(crate) fn quiet_wait_for(project: &Project, request: &Value, codex: bool) -> Option<String> {
     static ID: std::sync::LazyLock<regex::Regex> =
         std::sync::LazyLock::new(|| regex::Regex::new(r"^R-[0-9]{8}-[0-9a-f]{6}$").unwrap());
     if !ID.is_match(field(request, "id"))
@@ -910,8 +924,12 @@ pub(crate) fn quiet_wait(project: &Project, request: &Value) -> Option<String> {
         return None;
     }
     let rows = auth::requests(Some(project), &[]).ok()?;
+    // A driven prompt cannot carry a human reply, but a separate
+    // registered presenter can still show the first Codex form.
+    let terminal = crate::hooks::chat_unavailable().is_some()
+        && !(codex && crate::hooks::chat_approval_enabled());
     let Some(remaining) = grace(&rows, request, util::now()) else {
-        return repeat_offer(project, request, budget);
+        return repeat_offer(project, request, budget, terminal);
     };
     let remaining = remaining.min(budget);
     let id = field(request, "id");
@@ -922,7 +940,12 @@ pub(crate) fn quiet_wait(project: &Project, request: &Value) -> Option<String> {
         Some(project),
         vec![("request", json!(id)), ("wait_seconds", json!(remaining))],
     );
-    Some(format!("The notification channel accepted this request. Avoid a second prompt. Continue independent work. Check the receipt with `harness auth wait {id} --timeout {remaining}s`. If still pending afterwards, use the registered form once. Never proceed without approval."))
+    let fallback = if !terminal {
+        "use the registered form once"
+    } else {
+        "offer the human the terminal option once"
+    };
+    Some(format!("The notification channel accepted this request. Avoid a second prompt. Continue independent work. Check the receipt with `harness auth wait {id} --timeout {remaining}s`. If still pending afterwards, {fallback}. Never proceed without approval."))
 }
 
 #[cfg(test)]
@@ -1003,6 +1026,63 @@ mod tests {
     }
 
     #[test]
+    fn terminal_retries_do_not_hide_the_first_form_or_change_the_receipt() {
+        use crate::{config, paths, testutil::Home};
+        let mut home = Home::new("approval-terminal-");
+        home.set_more("HARNESS_DISTILL", "on");
+        home.set_more("HARNESS_NOW", "2026-12-01T12:00:00Z");
+        home.set_more("HARNESS_DRIVEN", "1");
+        home.set_more("CLAUDE_CODE_ENTRYPOINT", "");
+        config::forget();
+        let project = Project::new(home.dir.path().join("repo"));
+        std::fs::create_dir_all(project.dir()).unwrap();
+        std::fs::write(
+            project.config_path(),
+            config::project_toml("demo", "Demo", "true", "", ""),
+        )
+        .unwrap();
+        let id = "R-20261201-abcdef";
+        let row = json!({"id":id,"project":auth::project_key(Some(&project)),"scenario":"shared-change",
+            "scope":"docs","origin":"declared","created":util::iso(util::now()),"state":"pending"});
+        util::write_json(
+            &paths::auth_state(),
+            &json!({"requests":{id:row}}),
+            util::PRIVATE_MODE,
+        )
+        .unwrap();
+        let mut contract = row.clone();
+        contract["origin"] = json!("contract");
+        assert!(repeat_offer(&project, &contract, 30, true).is_none());
+        let counts =
+            || preflight::observations(&project, false, std::slice::from_ref(&row), util::now());
+        assert!(quiet_wait_for(&project, &row, false).is_none());
+        for _ in 0..2 {
+            let repeat = repeat_offer(&project, &row, 12, true).unwrap();
+            assert!(repeat.contains("--timeout 12s") && repeat.contains("terminal"));
+            assert!(!repeat.contains("auth approve") && !repeat.contains("form"));
+        }
+        assert_eq!(counts()["requests_with_repeat_terminal_held"], 1);
+        assert_eq!(counts()["requests_with_repeat_form_held"], 0);
+        home.set_more("HARNESS_DRIVEN", "");
+        home.set_more("HARNESS_NOW", "2026-12-01T12:00:01Z");
+        assert!(quiet_wait_for(&project, &row, false).is_none());
+        assert!(quiet_wait_for(&project, &row, false)
+            .unwrap()
+            .contains("A form"));
+        assert_eq!(counts()["requests_with_repeat_form_held"], 1);
+        home.set_more("HARNESS_DRIVEN", "1");
+        assert!(quiet_wait_for(&project, &row, false)
+            .unwrap()
+            .contains("--timeout 89s"));
+        home.set_more("HARNESS_NOW", "2026-12-01T12:01:30Z");
+        assert!(quiet_wait_for(&project, &row, false).is_none());
+        assert!(quiet_wait_for(&project, &row, false)
+            .unwrap()
+            .contains("--timeout 5s"));
+        assert_eq!(auth::get_request(id).unwrap(), row);
+    }
+
+    #[test]
     fn a_retry_checks_the_receipt_without_renewing_the_first_offer() {
         use crate::{config, paths, testutil::Home};
         let mut home = Home::new("approval-offer-");
@@ -1060,7 +1140,7 @@ mod tests {
         assert!(quiet_wait(&project, &r).unwrap().contains("--timeout 5s"));
         home.set_more("HARNESS_NOW", "2026-12-01T12:01:31Z");
         assert!(quiet_wait(&project, &r).unwrap().contains("--timeout 4s"));
-        assert!(repeat_offer(&project, &r, 2)
+        assert!(repeat_offer(&project, &r, 2, false)
             .unwrap()
             .contains("--timeout 2s"));
         home.set_more("HARNESS_NOW", "2026-12-01T12:01:35Z");

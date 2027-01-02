@@ -53,6 +53,11 @@ All notable changes to this project are recorded here. The format follows
   The method, repository and full head can appear in any order after the PR number.
   The command must match exactly at execution. Manual decision counts exclude unconfirmed
   terminal stops. Withdrawal forecasts separate returned approvals from unanswered requests.
+- **Check the PR head before sending a merge question.** <!-- cli fix approval-declaration-retries -->
+  Standard tasks can check an unpinned declaration first. A matching counterexample suspends
+  the hint. With an explicit repository, a pinned declaration can prepare one single-use
+  question even when counting is on. Identical retries respect a fresh explicit refusal.
+  Terminal reminders have a separate timer so the first available form can still appear.
 - **Separate policy stops, timeouts and expired approvals in replay.** <!-- cli fix approval-wait-recovery -->
   The end of a task's wait budget leaves the request open. Concurrent retries share one form
   suggestion for five seconds when the initial wait ends.

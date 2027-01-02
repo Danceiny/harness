@@ -4078,6 +4078,16 @@ fn spend_covered(state: &mut Value, grant: &Value, to_state: &str) -> Result<()>
 }
 
 pub(crate) fn pinned_merge(command: &str) -> bool {
+    literal_merge(command, true)
+}
+
+/// An unpinned declaration is only a reason to verify the PR. Never use it
+/// to match a receipt or prepare a command for execution.
+pub(crate) fn unpinned_merge(command: &str) -> bool {
+    literal_merge(command, false)
+}
+
+fn literal_merge(command: &str, pinned: bool) -> bool {
     // Recognise each option once, in any order. Never canonicalise the
     // command: the tool gate must still see the exact bytes that were filed.
     let Some(rest) = command.strip_prefix("gh pr merge ") else {
@@ -4121,7 +4131,7 @@ pub(crate) fn pinned_merge(command: &str) -> bool {
             _ => return false,
         }
     }
-    method && head
+    method && head == pinned && (pinned || repo)
 }
 
 /// An agent can name the precise tripwire before the tool runs. Prepare that
@@ -4137,9 +4147,11 @@ pub(crate) fn prepare_merge(
     session: &str,
     wait: bool,
 ) -> Result<Option<(Value, String)>> {
-    if !scope.starts_with("pull-request-merge:")
-        || !scope.contains('/')
-        || !pinned_merge(command)
+    let unpinned = !wait && !task.is_empty() && unpinned_merge(command);
+    if (!unpinned
+        && (!scope.starts_with("pull-request-merge:")
+            || !scope.contains('/')
+            || !pinned_merge(command)))
         || std::env::var_os("HARNESS_TEAM_ASSIST").is_some()
         || !crate::distillation::permits_local_recall(project)
     {
@@ -4159,9 +4171,13 @@ pub(crate) fn prepare_merge(
         return Ok(Some((json!({"reason":d.reason}), DENY.into())));
     }
     let policy = load_policy(Some(project), false);
-    let exact = format!("{scope}#{}", &fingerprint(command)[..10]);
-    if policy.threshold(SHARED_CHANGE) != 0
-        || policy.mode(SHARED_CHANGE) != ASK
+    let target = if scope.is_empty() {
+        SHARED_CHANGE
+    } else {
+        scope
+    };
+    let exact = format!("{target}#{}", &fingerprint(command)[..10]);
+    if policy.mode(SHARED_CHANGE) != ASK
         || (policy.level_of(SHARED_CHANGE, "", &exact) == RED && d.level != RED)
         || (crate::freeze::active(&policy.freezes, util::now(), SHARED_CHANGE, &exact).is_some()
             && d.freeze.is_none())
@@ -4170,10 +4186,21 @@ pub(crate) fn prepare_merge(
     }
     if d.action != ASK
         || d.rule != "shared-change.pull-request-merge"
-        || d.scope != scope
+        || (d.scope != scope && (!unpinned || scope.starts_with("pull-request-merge:")))
         || d.scenario != SHARED_CHANGE
         || !d.remote.is_empty()
         || !d.grants.is_empty()
+    {
+        return Ok(None);
+    }
+    // With counting on, only prepare new ordinary requests with an explicit
+    // repository. A prepared reply is always single-use and cannot promote.
+    let elevated = d.freeze.is_some() || d.level == RED;
+    if !unpinned
+        && policy.threshold(SHARED_CHANGE) != 0
+        && !command
+            .split_ascii_whitespace()
+            .any(|s| matches!(s, "--repo" | "-R"))
     {
         return Ok(None);
     }
@@ -4188,14 +4215,26 @@ pub(crate) fn prepare_merge(
                 && r["scope"] == exact
                 && r["origin"] == "declared"
                 && (r["checkout"] == checkout || text_field(r, "checkout").is_empty())
-                && matches!(state_of(r), PENDING | NEEDS_PLAN | "approved")
+                && (matches!(state_of(r), PENDING | NEEDS_PLAN | "approved")
+                    || (state_of(r) == "denied"
+                        && fresh_refusal(r)
+                        && text_field(r, "command") == command))
         })
     {
         return Ok(None);
     }
     // Reassess risk on the same wire, even if the CLI rechecks first.
     // Stronger requirements use a normal planned/emergency request.
-    let elevated = d.freeze.is_some() || d.level == RED;
+    if unpinned {
+        if !elevated {
+            if let Some(hint) = crate::distillation::approval::preflight::check_head(
+                project, &d, command, task, &exact,
+            ) {
+                return Ok(Some((json!({"hint":hint}), "preflight".into())));
+            }
+        }
+        return Ok(None);
+    }
     if !wait && !elevated {
         if let Some(hint) =
             crate::distillation::approval::preflight::check(project, &d, command, task)
@@ -4226,6 +4265,42 @@ pub(crate) fn prepare_merge(
         },
     )
     .map(Some)
+}
+
+// Ordinary agent declarations also need to honour an explicit refusal.
+// Keep the extra DENY result private to callers that understand it.
+pub(crate) fn agent_declaration(
+    project: Option<&Project>,
+    scenario: &str,
+    scope: &str,
+    what: &str,
+    command: &str,
+    task: &str,
+    session: &str,
+) -> Result<(Value, String)> {
+    file_with(
+        project,
+        scenario,
+        scope,
+        what,
+        command,
+        "",
+        "declared",
+        task,
+        session,
+        "",
+        "",
+        "",
+        &[],
+        &reached(command),
+        Filing::Agent,
+    )
+}
+
+fn fresh_refusal(request: &Value) -> bool {
+    let hours = settings().request_ttl_hours;
+    let ttl = chrono::TimeDelta::hours(if hours == 0 { 24 } else { hours });
+    when(request.get("created")).is_some_and(|start| util::now() - start <= ttl)
 }
 
 /// Ask the human. Returns (request, status): `granted` | `approved` | `pending` | `needs-plan`.
@@ -4345,6 +4420,7 @@ fn reached(command: &str) -> String {
 #[derive(Clone, Copy, PartialEq)]
 enum Filing {
     Spend,
+    Agent,
     Unspent,
     Prepare,
 }
@@ -4367,7 +4443,7 @@ fn file_with(
     remote: &str,
     filing: Filing,
 ) -> Result<(Value, String)> {
-    let spend = filing == Filing::Spend;
+    let spend = matches!(filing, Filing::Spend | Filing::Agent);
     let policy = load_policy(project, false);
     if !policy.scenarios.contains_key(scenario) {
         let mut known: Vec<&String> = policy.scenarios.keys().collect();
@@ -4474,6 +4550,45 @@ fn file_with(
             util::PRIVATE_MODE,
             |state| {
                 normalise(state)?;
+                let same_filing = |r: &Value| {
+                    let same_checkout = match text_field(r, "checkout") {
+                        // Before requests carried a checkout they belonged to the main one.
+                        "" => checkout.is_none() || main_checkout,
+                        stored => Some(stored) == checkout.as_deref(),
+                    };
+                    r["scenario"] == scenario
+                        && r["scope"] == scope
+                        && r["project"] == key
+                        && same_checkout
+                        && text_field(r, "assistance") == assistance
+                };
+                // A later filing by another task can share the same scope.
+                // Check the refusal first, before modifying or spending any
+                // receipt. A digest alone loses whitespace and clipped text.
+                if filing == Filing::Agent && assistance.is_empty() {
+                    let blocked = state["requests"].as_object().unwrap().values().find(|r| {
+                        r["state"] == "denied"
+                            && r["origin"] == "declared"
+                            && r["fingerprint"] == mark
+                            && same_filing(r)
+                            && explicit_denial(r)
+                            && ((!task.is_empty() && r["task"] == task)
+                                || (task.is_empty()
+                                    && text_field(r, "task").is_empty()
+                                    && !session.is_empty()
+                                    && r["session"] == session))
+                            && text_field(r, "command") == command
+                            && !command.ends_with('…')
+                            && command.chars().count() < 2000
+                            && (!command.trim().is_empty()
+                                || (!what.is_empty() && !what.ends_with('…') && r["what"] == what))
+                            && fresh_refusal(r)
+                    });
+                    if let Some(previous) = blocked {
+                        refused = Some(previous.clone());
+                        return Ok(());
+                    }
+                }
                 // A change freeze suspends standing grants: the question is asked (or refused) again.
                 let grant = if freeze.is_some() {
                     None
@@ -4493,22 +4608,7 @@ fn file_with(
                         .unwrap_or_default();
                     for ident in idents {
                         let request = state["requests"][ident.as_str()].clone();
-                        let stored_checkout = request
-                            .get("checkout")
-                            .and_then(Value::as_str)
-                            .filter(|checkout| !checkout.is_empty());
-                        let same_checkout = match stored_checkout {
-                            Some(stored) => Some(stored) == checkout.as_deref(),
-                            // A request filed before requests carried a checkout is the main checkout's.
-                            None => checkout.is_none() || main_checkout,
-                        };
-                        let same_filing = request.get("scenario").and_then(Value::as_str)
-                            == Some(scenario.as_str())
-                            && request.get("scope").and_then(Value::as_str) == Some(scope.as_str())
-                            && request.get("project").and_then(Value::as_str) == Some(key.as_str())
-                            && same_checkout
-                            && text_field(&request, "assistance") == assistance;
-                        if !same_filing {
+                        if !same_filing(&request) {
                             continue;
                         }
                         let request_mark = request
@@ -4546,11 +4646,7 @@ fn file_with(
                                     && text_field(&request, "command") == command
                                     && pinned_merge(&command)))
                         {
-                            let hours = settings().request_ttl_hours;
-                            let ttl = chrono::TimeDelta::hours(if hours == 0 { 24 } else { hours });
-                            if when(request.get("created"))
-                                .is_some_and(|start| util::now() - start <= ttl)
-                            {
+                            if fresh_refusal(&request) {
                                 refused = Some(request);
                             }
                             continue;
@@ -4748,7 +4844,9 @@ fn file_with(
     }
     if fresh.is_none() {
         if let Some(mut previous) = refused {
-            let reason = if explicit_denial(&previous) {
+            let reason = if explicit_denial(&previous) && command.is_empty() {
+                "The human refused this exact request"
+            } else if explicit_denial(&previous) {
                 "The human refused this exact command"
             } else {
                 "This exact command was stopped without a confirmed refusal"

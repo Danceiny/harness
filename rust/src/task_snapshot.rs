@@ -133,7 +133,7 @@ pub(crate) fn compare(repo: &Path, base: &Baseline, exclude: &str) -> Option<Del
     // A clean start and clean finish need no per-file comparison. Share
     // the status read by the commit and pre-push checks. A missing status
     // is never clean, and a dirty start must detect even a clean reversal.
-    if before.is_empty() && util::git_status(repo).is_some_and(|entries| entries.is_empty()) {
+    if before.is_empty() && current_status(repo).is_some_and(|entries| entries.is_empty()) {
         return Some(Delta::default());
     }
     let head = util::git_head(repo);
@@ -166,10 +166,8 @@ pub(crate) fn compare(repo: &Path, base: &Baseline, exclude: &str) -> Option<Del
     Some(delta)
 }
 
-fn read(repo: &Path, head: &str, exclude: &str) -> Option<Files> {
-    // Split a rename into its old and new paths. A nested checkout owns its
-    // own dirt; a change to the gitlink still belongs to the superproject.
-    let status = util::git_ask_raw(
+fn status(repo: &Path, submodules: &str) -> util::Captured {
+    util::git_ask_raw(
         repo,
         &[
             "-c",
@@ -181,9 +179,99 @@ fn read(repo: &Path, head: &str, exclude: &str) -> Option<Files> {
             "--no-ahead-behind",
             "--untracked-files=all",
             "--no-renames",
-            "--ignore-submodules=dirty",
+            submodules,
         ],
-    );
+    )
+}
+
+/// Verification, signing, and uncertain or dirty worktrees keep the full index path.
+pub(crate) fn content_id(repo: &Path, exclude: &str) -> String {
+    let _timer = crate::review_timing::stage("snapshot");
+    if tasks::reviewing(repo) {
+        if let Some(tree) = clean_tree(repo, exclude) {
+            return tree;
+        }
+        crate::review_timing::count("index_fallback", 1);
+        return util::git_content_id_unwritten(repo, exclude);
+    }
+    util::git_content_id(repo, exclude)
+}
+
+/// Only for a read-only review. Git already stores a tree for every committed
+/// snapshot. Use its index to check for deltas first, sharing the exact status
+/// with the ownership check. Raw records matter: even an untracked file that
+/// ownership would filter out can change the content id. Never reuse a previous
+/// page's verdict, a LayerFS count or a directory timestamp.
+pub(crate) fn clean_review_head(repo: &Path) -> Option<String> {
+    if !tasks::reviewing(repo) {
+        return None;
+    }
+    clean_pair(repo).map(|(head, _)| head)
+}
+
+/// A fully clean status already covers untracked files and submodule dirt.
+/// Preserve the original porcelain-v1 entries for every other case.
+pub(crate) fn current_status(repo: &Path) -> Option<Vec<util::StatusEntry>> {
+    if clean_review_head(repo).is_some() {
+        Some(Vec::new())
+    } else {
+        util::git_status(repo)
+    }
+}
+
+fn valid(id: &str) -> bool {
+    matches!(id.len(), 40 | 64) && id.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+fn clean_oid(status: &util::Captured) -> Option<&str> {
+    if status.code != 0 || !status.err.is_empty() || !status.out.ends_with(&[0]) {
+        return None;
+    }
+    let mut rows = std::str::from_utf8(&status.out)
+        .ok()?
+        .split_terminator('\0');
+    let oid = rows.next()?.strip_prefix("# branch.oid ")?;
+    if !valid(oid) || rows.any(|row| !row.starts_with("# ")) {
+        return None;
+    }
+    Some(oid)
+}
+
+fn clean_pair(repo: &Path) -> Option<(String, String)> {
+    let status = status(repo, "--ignore-submodules=none");
+    let oid = clean_oid(&status)?;
+    let tree = util::git_ask_raw(repo, &["rev-parse", "HEAD", "HEAD^{tree}"]);
+    let text = std::str::from_utf8(&tree.out).ok()?;
+    let (head, id) = text.strip_suffix('\n')?.split_once('\n')?;
+    if tree.code != 0 || !tree.err.is_empty() || head != oid || !valid(id) {
+        return None;
+    }
+    Some((head.to_owned(), id.to_owned()))
+}
+
+fn clean_tree(repo: &Path, exclude: &str) -> Option<String> {
+    let (_, id) = clean_pair(repo)?;
+    // A tracked state directory must be removed from the temporary index
+    // even on an otherwise clean tree. Use the same pathspec as git rm.
+    if !exclude.is_empty() {
+        let tracked = util::git_ask_raw(repo, &["ls-files", "-z", "--", exclude]);
+        if tracked.code != 0 || !tracked.out.is_empty() || !tracked.err.is_empty() {
+            return None;
+        }
+    }
+    crate::review_timing::count("committed_tree", 1);
+    Some(id)
+}
+
+fn read(repo: &Path, head: &str, exclude: &str) -> Option<Files> {
+    // Split a rename into its old and new paths. A nested checkout owns its
+    // own dirt; a change to the gitlink still belongs to the superproject.
+    // Only a fully clean observation can answer the less strict ownership
+    // question. Otherwise keep Git's own distinction between gitlink and dirt.
+    if clean_review_head(repo).as_deref() == Some(head) {
+        return Some(Files::new());
+    }
+    let status = status(repo, "--ignore-submodules=dirty");
     if status.code != 0 || !status.err.is_empty() || !status.out.ends_with(&[0]) {
         return None;
     }
@@ -301,6 +389,41 @@ mod tests {
             ],
         );
         (home, repo)
+    }
+
+    #[test]
+    fn review_shares_the_clean_index_but_never_a_prior_verdict() {
+        let (_home, repo) = fixture();
+        let expected = util::git_content_id(&repo, EXCLUDE);
+        assert!(!expected.is_empty());
+        {
+            let _roots = tasks::review_roots(&repo).unwrap();
+            let _reads = util::Reading::begin();
+            assert_eq!(clean_tree(&repo, EXCLUDE), Some(expected.clone()));
+            assert_eq!(content_id(&repo, EXCLUDE), expected);
+        }
+        assert!(!tasks::reviewing(&repo));
+        fs::write(repo.join("new"), "untracked").unwrap();
+        {
+            let _roots = tasks::review_roots(&repo).unwrap();
+            let _reads = util::Reading::begin();
+            assert!(clean_tree(&repo, EXCLUDE).is_none());
+            assert_ne!(content_id(&repo, EXCLUDE), expected);
+            git(&repo, &["add", "new"]);
+            assert!(clean_tree(&repo, EXCLUDE).is_none());
+            git(&repo, &["reset", "-q", "--", "new"]);
+        }
+        fs::remove_file(repo.join("new")).unwrap();
+        fs::write(repo.join("file"), "B").unwrap();
+        assert!(clean_tree(&repo, "").is_none());
+        git(&repo, &["restore", "file"]);
+        assert_eq!(clean_tree(&repo, ""), Some(expected));
+        assert!(
+            clean_tree(&repo, "file").is_none(),
+            "tracked state must be excluded"
+        );
+        git(&repo, &["mv", "file", "renamed"]);
+        assert!(clean_tree(&repo, EXCLUDE).is_none());
     }
 
     fn start(repo: &Path) -> Baseline {

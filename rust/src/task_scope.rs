@@ -111,7 +111,7 @@ impl Scope {
         // Porcelain v1 also lists untracked nested checkouts and dirty
         // submodules. Their own snapshots carry that work. The parent still
         // answers for a changed gitlink, which appears in its v2 delta.
-        if let Some(entries) = util::git_status(repo) {
+        if let Some(entries) = task_snapshot::current_status(repo) {
             for entry in entries {
                 if !scope.paths.contains(&entry.path)
                     && !scope.excluded.contains(&entry.path)

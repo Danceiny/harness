@@ -14,7 +14,7 @@
 //! handle, `<sandbox>:<name>`, which every `layerfs workspace` command takes, `host:<name>` included: see
 //! [`subject`]. Nothing of harness is installed in a Sandbox, so nothing of it is the
 //! agent's to change.
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
@@ -254,12 +254,16 @@ fn answer(args: &[&str]) -> Result<std::result::Result<Value, Value>> {
     let mut argv = vec!["layerfs"];
     argv.extend(args);
     argv.extend(["--detail", "--json", "--caller", "harness"]);
-    let (code, out, error) = util::capture(
-        &util::strings(&argv),
-        Path::new("/"),
-        request_timeout(args),
-        &[],
-    );
+    let argv = util::strings(&argv);
+    let cwd = Path::new("/");
+    let timeout = request_timeout(args);
+    // These queries read the mount. Keep Git answers from the same read-only
+    // pass. Every other LayerFS command still invalidates them.
+    let (code, out, error) = if matches!(args, ["workspace", "list" | "status" | "changes", ..]) {
+        util::capture_reading(&argv, cwd, timeout, &[], util::null()).text()
+    } else {
+        util::capture(&argv, cwd, timeout, &[])
+    };
     if code == 0 {
         if let Ok(answer) = serde_json::from_str::<Value>(&out) {
             return Ok(Ok(answer));
@@ -275,33 +279,119 @@ fn answer(args: &[&str]) -> Result<std::result::Result<Value, Value>> {
     }
 }
 
-/// Every uncommitted change of a Workspace: its path from the root, what happened, whether it is a folder.
-fn changes(workspace: &str) -> Result<Vec<(String, String, bool)>> {
+/// Path in the Workspace, change, whether a directory.
+type Change = (String, String, bool);
+
+fn change(item: &Value) -> Option<Change> {
+    let path = text(item, "path")?;
+    if !path.starts_with('/')
+        || path.contains('\0')
+        || path.split('/').any(|p| matches!(p, "." | ".."))
+    {
+        return None;
+    }
+    let folder = match item["type"].as_str()? {
+        "file" | "symlink" => false,
+        "dir" => true,
+        _ => return None,
+    };
+    Some((path, text(item, "change")?, folder))
+}
+
+/// LayerFS 2.0.2 returns up to 20 changes in status, with a null count
+/// when they fit. Even partial=false can mean a preview (21 changes,
+/// 20 rows). Never treat an incomplete list as a clean Workspace.
+fn complete_status(status: &Value) -> Option<Vec<Change>> {
+    let rows = status["changes"].as_array()?;
+    let complete = match status.get("changes_count")? {
+        Value::Null => rows.len() <= 20,
+        n => n.as_u64()? == rows.len() as u64,
+    };
+    if !complete
+        || status["state"] != "ready"
+        || status["partial"] != false
+        || !status["next_cursor"].is_null()
+    {
+        return None;
+    }
+    let mut paths = HashSet::new();
+    rows.iter()
+        .map(|row| {
+            let entry = change(row)?;
+            paths.insert(entry.0.clone()).then_some(entry)
+        })
+        .collect()
+}
+
+fn changes(workspace: &str, status: &Value) -> Result<Vec<Change>> {
+    all_changes(workspace, status, ask)
+}
+
+fn all_changes(
+    workspace: &str,
+    status: &Value,
+    mut query: impl FnMut(&[&str]) -> Result<Value>,
+) -> Result<Vec<Change>> {
+    if status.get("state").is_some_and(|s| s != "ready")
+        || ["branch_moved", "pending_merge", "writeback"]
+            .iter()
+            .any(|k| status[*k] == true)
+    {
+        bail!("LayerFS Workspace {workspace} is not stable");
+    }
+    if let Some(rows) = complete_status(status) {
+        crate::review_timing::count("layerfs_inline", 1);
+        return Ok(rows);
+    }
     let mut found = Vec::new();
+    let mut paths = HashSet::new();
+    let mut cursors = HashSet::new();
     let mut cursor = String::new();
     loop {
         let mut args = vec!["workspace", "changes", workspace, "--limit", "1000"];
         if !cursor.is_empty() {
             args.extend(["--cursor", &cursor]);
         }
-        let page = ask(&args)?;
-        let Some(items) = page.get("items").and_then(Value::as_array) else {
+        crate::review_timing::count("layerfs_pages", 1);
+        let page = query(&args)?;
+        let Some(items) = page["items"].as_array() else {
             bail!("`layerfs workspace changes {workspace}` listed nothing harness can read");
         };
-        if page.get("partial").and_then(Value::as_bool) != Some(false) {
+        if page["partial"] != false {
             bail!("`layerfs workspace changes {workspace}` could not list every change");
         }
         for item in items {
-            let (Some(path), Some(change)) = (text(item, "path"), text(item, "change")) else {
-                bail!("`layerfs workspace changes {workspace}` gave a change with no path");
+            let Some(entry) = change(item) else {
+                bail!("`layerfs workspace changes {workspace}` gave an incomplete change");
             };
-            found.push((path, change, text(item, "type").as_deref() == Some("dir")));
+            if !paths.insert(entry.0.clone()) {
+                bail!("LayerFS repeated a change while reading {workspace}");
+            }
+            found.push(entry);
         }
-        match text(&page, "next_cursor") {
-            Some(next) => cursor = next,
-            None => return Ok(found),
+        // A missing cursor on a full page is not evidence of the end.
+        if items.len() > 1000 || (items.len() == 1000 && page.get("next_cursor").is_none()) {
+            bail!("LayerFS change listing ended ambiguously for {workspace}");
+        }
+        match &page["next_cursor"] {
+            Value::Null => break,
+            Value::String(next)
+                if !next.is_empty() && !items.is_empty() && cursors.insert(next.clone()) =>
+            {
+                cursor.clone_from(next)
+            }
+            _ => bail!("LayerFS change listing did not advance for {workspace}"),
         }
     }
+    // With partial=true, 2.0.2 caps its count at 256 even when the
+    // workspace has thousands of changes. It is only a lower bound.
+    if let Some(n) = status["changes_count"].as_u64() {
+        let listed = found.len() as u64;
+        if listed < n || (status["partial"] == false && listed != n) {
+            bail!("LayerFS change count changed while reading {workspace}");
+        }
+    }
+    Ok(found)
 }
 
 /// What a check at `root` can read and git does not see: the Commit the Workspace stands on, and its
@@ -320,6 +410,7 @@ pub fn unseen(root: &Path, state: &str) -> Option<Option<String>> {
 }
 
 fn unseen_in(workspace: &str, mount: &Path, root: &Path, state: &str) -> Result<String> {
+    let _timer = crate::review_timing::stage("layerfs");
     let status = ask(&["workspace", "status", workspace])?;
     let Some(commit) = text(&status, "commit") else {
         bail!("`layerfs workspace status {workspace}` named no Commit");
@@ -328,7 +419,9 @@ fn unseen_in(workspace: &str, mount: &Path, root: &Path, state: &str) -> Result<
     let own = (!state.is_empty()).then(|| util::realpath(root).join(state));
     let mut asked = String::new();
     let mut rows = Vec::new();
-    for (path, change, folder) in changes(workspace)? {
+    let changed = changes(workspace, &status)?;
+    crate::review_timing::count("layerfs_changes", changed.len());
+    for (path, change, folder) in changed {
         let path = mount.join(path.trim_start_matches('/'));
         if own.as_ref().is_some_and(|own| path.starts_with(own)) {
             continue;
@@ -359,22 +452,25 @@ fn unseen_in(workspace: &str, mount: &Path, root: &Path, state: &str) -> Result<
         })
         .map(|(path, change, _)| {
             use std::os::unix::fs::MetadataExt;
-            let now = std::fs::symlink_metadata(&path)
-                .map(|now| {
-                    format!(
-                        "{} {} {}.{} {}.{}",
-                        now.mode(),
-                        now.size(),
-                        now.mtime(),
-                        now.mtime_nsec(),
-                        now.ctime(),
-                        now.ctime_nsec()
-                    )
-                })
-                .unwrap_or_default();
-            format!("{change} {} {now}", path.display())
+            let now = match std::fs::symlink_metadata(&path) {
+                Ok(now) if change != "removed" => format!(
+                    "{} {} {}.{} {}.{}",
+                    now.mode(),
+                    now.size(),
+                    now.mtime(),
+                    now.mtime_nsec(),
+                    now.ctime(),
+                    now.ctime_nsec()
+                ),
+                Ok(_) => bail!("a removed LayerFS path reappeared during the read"),
+                Err(e) if change == "removed" && e.kind() == std::io::ErrorKind::NotFound => {
+                    String::new()
+                }
+                Err(e) => return Err(e.into()),
+            };
+            Ok(format!("{change} {} {now}", path.display()))
         })
-        .collect();
+        .collect::<Result<Vec<_>>>()?;
     seen.sort();
     seen.dedup();
     Ok(util::digest(&format!("{commit}\0{}", seen.join("\0")), 24))
@@ -383,6 +479,8 @@ fn unseen_in(workspace: &str, mount: &Path, root: &Path, state: &str) -> Result<
 /// Which of the NUL-ended `paths` git ignores in the repository at `top`.
 fn ignored(top: &Path, paths: &str) -> Result<std::collections::HashSet<PathBuf>> {
     use std::process::{Command, Stdio};
+    let _git = crate::review_timing::stage("git");
+    let launch = crate::review_timing::stage("spawn");
     let mut child = Command::new(util::git_program())
         .args(["check-ignore", "-z", "--stdin"])
         .current_dir(top)
@@ -390,6 +488,8 @@ fn ignored(top: &Path, paths: &str) -> Result<std::collections::HashSet<PathBuf>
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()?;
+    drop(launch);
+    let _wait = crate::review_timing::stage("child_wait");
     let mut input = child.stdin.take().expect("a piped stdin");
     let paths = paths.to_string();
     // git answers while it reads: written from here, a long list would fill both pipes.
@@ -473,7 +573,7 @@ impl Subject {
                 self.workspace, self.branch
             )));
         }
-        let mut changed = changes(&self.workspace)?;
+        let mut changed = changes(&self.workspace, &status)?;
         // `git status` alone writes these, and they say nothing the Commit does not.
         changed.retain(|(path, ..)| {
             path != "/.git" && path != "/.git/index" && !path.starts_with("/.git/objects")
@@ -919,7 +1019,7 @@ END
             );
             let items: Vec<Value> = changes
                 .iter()
-                .map(|(path, change)| serde_json::json!({"path": path, "change": change}))
+                .map(|(path, change)| serde_json::json!({"path": path, "change": change, "type": "file"}))
                 .collect();
             self.say(
                 "workspace-changes",
@@ -979,6 +1079,140 @@ END
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn complete_workspace_status_spares_a_second_read() {
+        use serde_json::json;
+        let row = json!({"path":"/work/.git", "change":"added", "type":"file"});
+        for rows in [vec![], vec![row.clone()]] {
+            let status =
+                json!({"state":"ready","partial":false,"changes_count":null,"changes":rows});
+            let listed = all_changes("host:test", &status, |_| panic!("unexpected page")).unwrap();
+            assert_eq!(listed.len(), rows.len());
+        }
+        for status in [
+            json!({"state":"ready","partial":false,"changes_count":null,"changes":[{}]}),
+            json!({"state":"ready","changes_count":null,"changes":[row]}),
+            json!({"state":"ready","partial":false,"changes_count":null,"changes":[row,row]}),
+            json!({"state":"ready","partial":false,"changes":[]}),
+        ] {
+            let listed = all_changes("host:test", &status, |_| {
+                Ok(json!({"partial":false, "items":[row]}))
+            })
+            .unwrap();
+            assert_eq!(listed, [("/work/.git".into(), "added".into(), false)]);
+        }
+    }
+
+    #[test]
+    fn reading_the_same_inline_paths_again_still_sees_an_ignored_edit() {
+        let mut home = crate::testutil::Home::new("layerfs-inline-");
+        let computer = fake::Computer::new();
+        home.set_more("PATH", &computer.path());
+        let root = computer.dir.path().join("a");
+        crate::testutil::repository(&root);
+        std::fs::write(root.join(".gitignore"), "dep\n").unwrap();
+        std::fs::write(root.join("dep"), "one").unwrap();
+        computer.mount(&[(&root, "shop/api", "a")]);
+        let mut status = serde_json::json!({
+            "commit":"c1", "state":"ready", "changes_count":null, "partial":false,
+            "changes":[{"path":"/dep", "change":"modified", "type":"file"}]
+        });
+        // No changes command is available. The status comes from the mount,
+        // but the fingerprint must still read each ignored file on every pass.
+        computer.say("workspace-status", status.clone());
+        let read = || unseen(&root, ".harness").unwrap();
+        let original = read().unwrap();
+        assert_eq!(read().unwrap(), original);
+        std::fs::write(root.join("dep"), "different bytes").unwrap();
+        assert_ne!(read().unwrap(), original);
+        std::fs::remove_file(root.join("dep")).unwrap();
+        assert!(
+            read().is_none(),
+            "a missing modified file cannot be trusted"
+        );
+        status["changes"][0]["change"] = serde_json::json!("removed");
+        computer.say("workspace-status", status.clone());
+        assert!(read().is_some());
+        std::fs::write(root.join("dep"), "back").unwrap();
+        assert!(read().is_none(), "the deletion is no longer current");
+        status["partial"] = Value::Bool(true);
+        computer.say("workspace-status", status);
+        assert_eq!(read(), None, "no complete change list, no receipt reuse");
+    }
+
+    #[test]
+    fn a_preview_with_a_count_is_not_the_whole_workspace() {
+        use serde_json::json;
+        let rows = |n| {
+            (0..n)
+                .map(|i| json!({"path": format!("/work/{i}"), "change":"added","type":"dir"}))
+                .collect::<Vec<_>>()
+        };
+        // Observed on 2.0.2 at 21 changes and at 1,010 changes respectively.
+        for (n, partial, count) in [(21, false, 21), (1010, true, 256)] {
+            let status =
+                json!({"state":"ready","partial":partial,"changes_count":count,"changes":rows(20)});
+            let items = rows(n);
+            let mut pages = 0;
+            let listed = all_changes("host:test", &status, |args| {
+                pages += 1;
+                if n > 1000 && pages == 1 {
+                    Ok(json!({"items":items[..1000],"partial":false,"next_cursor":"next"}))
+                } else {
+                    if n > 1000 {
+                        assert_eq!(args.last(), Some(&"next"));
+                    }
+                    Ok(json!({"items":items[n / 1000 * 1000..],"partial":false,"next_cursor":null}))
+                }
+            })
+            .unwrap();
+            assert_eq!(pages, if n > 1000 { 2 } else { 1 });
+            assert_eq!(listed.len(), n);
+            assert!(listed.iter().all(|row| row.2));
+        }
+    }
+
+    #[test]
+    fn a_stalled_page_or_incomplete_view_cannot_reuse_evidence() {
+        use serde_json::json;
+        let row = json!({"path":"/lib","type":"file","change":"removed"});
+        let full: Vec<_> = (0..1000)
+            .map(|n| json!({"path":format!("/{n}"), "type":"file","change":"added"}))
+            .collect();
+        assert!(all_changes(
+            "host:test",
+            &json!({"partial":true,"changes_count":256}),
+            |_| Ok(json!({"partial":false,"items":full}))
+        )
+        .is_err());
+        for bad in [
+            json!({"items":[row],"partial":true}),
+            json!({"items":[],"partial":false,"next_cursor":"more"}),
+            json!({"items":[row],"partial":false,"next_cursor":42}),
+            json!({"items":[{"change":"added"}],"partial":false}),
+            json!({"items":[row,row],"partial":false}),
+        ] {
+            assert!(all_changes("host:test", &Value::Null, |_| Ok(bad.clone())).is_err());
+        }
+        let mut calls = 0;
+        assert!(all_changes("host:test", &Value::Null, |_| {
+            calls += 1;
+            assert!(calls <= 2);
+            Ok(json!({"items":[{"path":format!("/{calls}"),"change":"added","type":"file"}],"partial":false,"next_cursor":"loop"}))
+        }).is_err());
+        assert_eq!(calls, 2);
+        for status in [
+            json!({"state":"busy"}),
+            json!({"branch_moved":true}),
+            json!({"changes_count":1,"partial":false,"changes":[]}),
+        ] {
+            assert!(all_changes("host:test", &status, |_| Ok(
+                json!({"items":[],"partial":false})
+            ))
+            .is_err());
+        }
+    }
 
     #[test]
     fn startup_budget_is_only_for_mounting() {

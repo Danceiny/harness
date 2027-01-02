@@ -32,9 +32,13 @@ impl Home {
     }
 
     fn command(&self, program: &str, at: &str) -> Command {
+        self.in_dir(program, at, &self.0.join("user/repo"))
+    }
+
+    fn in_dir(&self, program: &str, at: &str, dir: &std::path::Path) -> Command {
         let mut command = Command::new(program);
         command
-            .current_dir(self.0.join("user/repo"))
+            .current_dir(dir)
             .env_clear()
             .env("HARNESS_PATIENCE", "600")
             .env("HARNESS_HOOK_TIMEOUT", "600")
@@ -617,4 +621,477 @@ fn approval_replay_compares_bounded_and_override_merges_without_acting() {
     assert_eq!(pilot["rolling"]["abstained"], 1);
     assert_eq!(pilot["holdout"]["false_positive"], 2);
     assert_eq!(pilot["target_met"], false);
+}
+
+/// An agent that names a command is answered by the tripwires when they
+/// already know: a command that needs no approval is no question, and one
+/// they read as a red line is not declared as something else. Nothing is
+/// filed, nothing runs, and what the human declares is not second-guessed.
+#[test]
+fn an_agent_that_names_a_command_is_answered_by_the_tripwires() {
+    let home = Home::new();
+    let bin = env!("CARGO_BIN_EXE_harness");
+    let ledger = home.0.join("home/engineers/default/auth.json");
+    let agent = |args: &[&str], code: i32| {
+        let out = home
+            .command(bin, "2027-01-02T00:00:00Z")
+            .env("HARNESS_DRIVEN", "1")
+            .args(args)
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(code), "{args:?}: {out:?}");
+        String::from_utf8(out.stdout).unwrap()
+    };
+    let filed = || -> usize {
+        fs::read(&ledger)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+            .map_or(0, |state| {
+                state["requests"].as_object().map_or(0, |r| r.len())
+            })
+    };
+    let push = [
+        "auth",
+        "request",
+        "shared-change",
+        "--what",
+        "push a feature branch for review",
+        "--scope",
+        "proj",
+        "--command",
+        "git push -u origin feat/x",
+    ];
+    // A branch nobody else builds on needs no approval.
+    let said = agent(&push, 0);
+    assert!(
+        said.contains("No request filed") && said.contains("needs no approval"),
+        "{said}"
+    );
+    assert!(said.contains("ask without --command"), "{said}");
+    assert_eq!(filed(), 0);
+    // Said in words instead, it is the declaration it always was.
+    let said = agent(&push[..7], 3);
+    assert!(said.contains("Waiting for the human"), "{said}");
+    assert_eq!(filed(), 1);
+    // A red line read from the command is not asked about as an ordinary change.
+    let publish = [
+        "auth",
+        "request",
+        "shared-change",
+        "--what",
+        "publish the package",
+        "--scope",
+        "pkg",
+        "--command",
+        "npm publish",
+    ];
+    let said = agent(&publish, 3);
+    assert!(
+        said.contains("No request filed under shared-change")
+            && said.contains("reads as publish, a red line"),
+        "{said}"
+    );
+    assert_eq!(filed(), 1);
+    // Declared as what it reads, the question is the red line's own.
+    let said = agent(
+        &[
+            "auth",
+            "request",
+            "publish",
+            "--what",
+            "publish the package",
+            "--command",
+            "npm publish",
+        ],
+        3,
+    );
+    assert!(
+        said.contains("Waiting for the human")
+            || said.contains("needs-plan")
+            || said.contains("plan"),
+        "{said}"
+    );
+    assert_eq!(filed(), 2);
+    // What the human declares is filed as they said it.
+    let said = String::from_utf8(home.run_at(bin, &push, "2027-01-02T00:00:00Z", 3)).unwrap();
+    assert!(said.contains("Waiting for the human"), "{said}");
+    assert_eq!(filed(), 3);
+}
+
+/// Replay reads the same operation however it was filed: a merge by its pull
+/// request, a contract question by its words. The state of the earlier
+/// filing is what it was when the later one opened. A link moves no answer.
+#[test]
+fn replay_links_a_refiling_to_the_operation_it_repeats() {
+    let home = Home::new();
+    let bin = env!("CARGO_BIN_EXE_harness");
+    let engineer = home.0.join("home/engineers/default");
+    let project = format!("demo@{}", harness::paths::place(&home.0.join("user/repo")));
+    let pin =
+        |head: &str| format!("gh pr merge 12 --repo acme/shop --squash --match-head-commit {head}");
+    let merge = |id: &str, created: &str, decided: &str, state: &str, via: &str, head: &str| {
+        let command = pin(head);
+        json!({
+            "id": id, "project": project, "scenario": "shared-change", "level": "scenario",
+            "scope": "pull-request-merge:acme/shop#abc", "what": "merge 12", "origin": "tripwire",
+            "rule": "shared-change.pull-request-merge", "command": command,
+            "fingerprint": harness::auth::fingerprint(&command), "created": created,
+            "decided": decided, "state": state, "via": via, "notified": true
+        })
+    };
+    let contract = |id: &str, created: &str, words: &str, prompted: bool| {
+        json!({
+            "id": id, "project": project, "scenario": "owner-decision", "level": "scenario",
+            "scope": format!("contract#{words}"), "what": "private-fixture", "origin": "contract",
+            "rule": "contract", "command": "", "created": created, "decided": "",
+            "state": "pending", "via": "", "notified": prompted
+        })
+    };
+    let a = "000000000000000000000000000000000000000a";
+    let b = "000000000000000000000000000000000000000b";
+    let ledger = json!({"requests": {
+        "R-20270101-000001": merge("R-20270101-000001", "2027-01-01T00:00:00Z", "2027-01-01T00:10:00Z", "expired", "tty", a),
+        "R-20270101-000002": merge("R-20270101-000002", "2027-01-01T01:00:00Z", "2027-01-01T01:10:00Z", "used", "chat", b),
+        "R-20270101-000003": contract("R-20270101-000003", "2027-01-01T02:00:00Z", "7f63a39d1139", true),
+        "R-20270101-000004": contract("R-20270101-000004", "2027-01-01T02:05:00Z", "7f63a39d1139", true),
+        "R-20270101-000005": contract("R-20270101-000005", "2027-01-01T03:00:00Z", "20cfc6649183", false)
+    }, "grants": [], "streaks": {}, "agents": []});
+    fs::write(
+        engineer.join("auth.json"),
+        serde_json::to_vec(&ledger).unwrap(),
+    )
+    .unwrap();
+    let replay = home.run_at(
+        bin,
+        &["auth", "replay", "--everywhere"],
+        "2027-01-02T00:00:00Z",
+        0,
+    );
+    assert!(!String::from_utf8_lossy(&replay).contains("private-fixture"));
+    let report: Value = serde_json::from_slice(&replay).unwrap();
+    let chains = &report["operation_chains"];
+    assert_eq!(chains["schema"], "harness.auth.chains/v1");
+    assert_eq!(chains["chains"], 2);
+    assert_eq!(chains["first_asks"], 3);
+    assert_eq!(chains["refiled"], 2);
+    assert_eq!(chains["prompted_first_asks"], 2);
+    assert_eq!(chains["prompted_refiled"], 2);
+    assert_eq!(chains["at_refiling"]["approved_unused"], 1);
+    assert_eq!(chains["at_refiling"]["pending"], 1);
+    assert_eq!(chains["at_refiling"]["after_refusal"], 0);
+    assert_eq!(chains["refiled_outcome"]["used"], 1);
+    assert_eq!(chains["refiled_outcome"]["pending"], 1);
+    assert_eq!(chains["heads"]["changed"], 1);
+    assert_eq!(chains["refiled_by_kind"]["pull-request-merge"], 1);
+    assert_eq!(chains["refiled_by_kind"]["contract"], 1);
+    assert_eq!(chains["repeat_decisions"], 1);
+    assert_eq!(chains["differing_answer_pairs"], 0);
+    // A refused earlier filing is read as that, and the pair is counted.
+    let mut refused = ledger.clone();
+    refused["requests"]["R-20270101-000001"]["state"] = json!("denied");
+    refused["requests"]["R-20270101-000001"]["implicit_denial"] = json!(false);
+    fs::write(
+        engineer.join("auth.json"),
+        serde_json::to_vec(&refused).unwrap(),
+    )
+    .unwrap();
+    let replay = home.run_at(
+        bin,
+        &["auth", "replay", "--everywhere"],
+        "2027-01-02T00:00:00Z",
+        0,
+    );
+    let report: Value = serde_json::from_slice(&replay).unwrap();
+    assert_eq!(
+        report["operation_chains"]["at_refiling"]["after_refusal"],
+        1
+    );
+    assert_eq!(report["operation_chains"]["differing_answer_pairs"], 1);
+    // The ledger is read, never written.
+    assert_eq!(
+        fs::read(engineer.join("auth.json")).unwrap(),
+        serde_json::to_vec(&refused).unwrap()
+    );
+}
+
+/// The declaration is read where its command lands, and refused where the
+/// tool gate refuses, before anyone is asked. A red line under an ordinary
+/// scenario is not asked about as an ordinary question.
+#[test]
+fn a_declaration_is_read_the_way_the_tool_gate_reads_it() {
+    let home = Home::new();
+    let bin = env!("CARGO_BIN_EXE_harness");
+    let ledger = home.0.join("home/engineers/default/auth.json");
+    let outside = home.0.join("outside");
+    fs::create_dir_all(&outside).unwrap();
+    let declared = |dir: &std::path::Path, args: &[&str]| -> (i32, String) {
+        let out = home
+            .in_dir(bin, "2027-01-02T00:00:00Z", dir)
+            .env("HARNESS_DRIVEN", "1")
+            .args(args)
+            .output()
+            .unwrap();
+        let said = String::from_utf8(out.stdout).unwrap() + &String::from_utf8_lossy(&out.stderr);
+        (out.status.code().unwrap_or(-1), said)
+    };
+    let filed = || -> usize {
+        fs::read(&ledger)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+            .map_or(0, |state| {
+                state["requests"].as_object().map_or(0, |r| r.len())
+            })
+    };
+    fn request(command: &str) -> Vec<&str> {
+        vec![
+            "auth",
+            "request",
+            "shared-change",
+            "--what",
+            "fixture declaration",
+            "--scope",
+            "proj",
+            "--command",
+            command,
+        ]
+    }
+    // Outside any repository the tripwires still answer.
+    let (code, said) = declared(&outside, &request("git push -u origin feat/x"));
+    assert_eq!(code, 0, "{said}");
+    assert!(
+        said.contains("No request filed") && said.contains("needs no approval"),
+        "{said}"
+    );
+    // A command that reads as a red line is not declared as an ordinary change, there or here.
+    for dir in [&outside, &home.0.join("user/repo")] {
+        let (code, said) = declared(dir, &request("rm -rf /"));
+        assert_eq!(code, 3, "{said}");
+        assert!(
+            said.contains("No request filed under shared-change")
+                && said.contains("data-loss, a red line"),
+            "{said}"
+        );
+    }
+    // What the gate refuses before asking is refused here too.
+    let repo = home.0.join("user/repo");
+    let (code, said) = declared(&repo, &request("git push origin main"));
+    assert_eq!(code, 4, "{said}");
+    assert!(said.starts_with("Not filed, and not to be run:"), "{said}");
+    assert_eq!(filed(), 0);
+    // A repository may raise one of its rules to a red line under an ordinary scenario.
+    let mut project = fs::read_to_string(repo.join(".harness/project.toml")).unwrap();
+    project.push_str("\n[[auth.rule]]\nid = \"ship\"\nscenario = \"shared-change\"\nlevel = \"red\"\ncommand = '^make ship'\n");
+    fs::write(repo.join(".harness/project.toml"), project).unwrap();
+    let (code, said) = declared(&repo, &request("make ship"));
+    assert_eq!(code, 3, "{said}");
+    assert!(
+        said.contains("under shared-change this command is a red line (rule ship)")
+            && said.contains("tool gate asks with a plan"),
+        "{said}"
+    );
+    assert_eq!(filed(), 0);
+    // Reading one answer does not wait on another, and blank words are no command.
+    let mut waiting = request("git push -u origin feat/x");
+    waiting.extend(["--wait", "5s"]);
+    let (code, said) = declared(&repo, &waiting);
+    assert_eq!(code, 0, "{said}");
+    assert!(said.contains("needs no approval"), "{said}");
+    let blank = request("   ");
+    let (code, said) = declared(&repo, &blank);
+    assert_eq!(code, 3, "{said}");
+    assert!(said.contains("Waiting for the human"), "{said}");
+    assert_eq!(filed(), 1);
+}
+
+/// One contract question is one answer in a repository. What the human
+/// answered in one checkout settles the same words in a checkout that comes
+/// later: nothing is filed and nobody is asked again.
+#[test]
+fn the_same_contract_question_is_answered_once_in_a_repository() {
+    let home = Home::new();
+    let bin = env!("CARGO_BIN_EXE_harness");
+    // A repository whose first contract already runs a real check: another
+    // verification command is a weakening of it.
+    let repo = home.0.join("user/proj");
+    fs::create_dir_all(&repo).unwrap();
+    let _ = home
+        .in_dir("git", "2027-01-02T00:00:00Z", &repo)
+        .args(["init", "-q", "-b", "main"])
+        .output();
+    let said = home
+        .in_dir(bin, "2027-01-02T00:00:00Z", &repo)
+        .args(["init", "--verify", "test -f app.txt", "--id", "proj"])
+        .output()
+        .unwrap();
+    assert!(said.status.success(), "{said:?}");
+    let engineer = home.0.join("home/engineers/default");
+    let ledger = engineer.join("auth.json");
+    let author = [
+        "-c",
+        "user.name=test",
+        "-c",
+        "user.email=test@example.invalid",
+    ];
+    let git = |root: &std::path::Path, args: &[&str]| {
+        let mut command = home.in_dir("git", "2027-01-02T00:00:00Z", root);
+        command.args(author).args(args).output().unwrap();
+    };
+    let verify = |root: &std::path::Path, command: &str| {
+        let path = root.join(".harness/project.toml");
+        let text = fs::read_to_string(&path).unwrap();
+        let rewritten: Vec<String> = text
+            .lines()
+            .map(|line| {
+                if line.starts_with("verify = ") {
+                    format!("verify = \"{command}\"")
+                } else {
+                    line.to_string()
+                }
+            })
+            .collect();
+        fs::write(path, rewritten.join("\n") + "\n").unwrap();
+    };
+    // Start a task in `root`, record its state, commit, and ask whether it is done.
+    // `done` reviews the contract, which is where a weakening becomes a question.
+    let close = |root: &std::path::Path, at: &str, title: &str| -> String {
+        let say = |args: &[&str]| {
+            String::from_utf8_lossy(
+                &home
+                    .in_dir(bin, at, root)
+                    .args(args)
+                    .output()
+                    .unwrap()
+                    .stdout,
+            )
+            .into_owned()
+        };
+        say(&["task", "new", title, "--dod", "the fixture item is checked"]);
+        say(&["checkpoint", "-m", "fixture state"]);
+        git(root, &["add", "-A"]);
+        git(root, &["commit", "-q", "-m", "fixture"]);
+        say(&["done", "--summary", "The fixture task is finished"])
+    };
+    let contract_requests = || -> Vec<(String, String)> {
+        let bytes = fs::read(&ledger).unwrap_or_default();
+        let state: Value = serde_json::from_slice(&bytes).unwrap_or(json!({"requests": {}}));
+        state["requests"]
+            .as_object()
+            .map(|requests| {
+                requests
+                    .values()
+                    .filter(|row| {
+                        row["scope"]
+                            .as_str()
+                            .unwrap_or_default()
+                            .starts_with("contract#")
+                    })
+                    .map(|row| {
+                        (
+                            row["id"].as_str().unwrap_or_default().to_string(),
+                            row["state"].as_str().unwrap_or_default().to_string(),
+                        )
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    let settled_by = |root: &std::path::Path| -> String {
+        let checkout = harness::paths::checkout(root);
+        fs::read_dir(engineer.join("contracts"))
+            .unwrap()
+            .flatten()
+            .filter(|entry| entry.path().extension().is_some_and(|e| e == "json"))
+            .filter_map(|entry| serde_json::from_slice::<Value>(&fs::read(entry.path()).ok()?).ok())
+            .find_map(|data| {
+                data["checkouts"][checkout.as_str()]["by"]
+                    .as_str()
+                    .map(str::to_string)
+            })
+            .unwrap_or_default()
+    };
+
+    // What the repository runs before anything is weakened.
+    fs::write(repo.join("app.txt"), "ok\n").unwrap();
+    git(&repo, &["add", "-A"]);
+    git(&repo, &["commit", "-q", "-m", "app"]);
+    close(&repo, "2027-01-02T00:10:00Z", "first sight");
+    // A second checkout of the same repository, with the same contract.
+    git(
+        &repo,
+        &["worktree", "add", "-q", "-b", "sibling", "../sibling"],
+    );
+    let sibling = home.0.join("user/sibling");
+    fs::create_dir_all(sibling.join(".harness")).unwrap();
+    fs::copy(
+        repo.join(".harness/project.toml"),
+        sibling.join(".harness/project.toml"),
+    )
+    .unwrap();
+    close(&sibling, "2027-01-02T00:20:00Z", "sibling sight");
+    // A third, whose turn comes by a month later.
+    git(&repo, &["worktree", "add", "-q", "-b", "late", "../late"]);
+    let late = home.0.join("user/late");
+    fs::create_dir_all(late.join(".harness")).unwrap();
+    fs::copy(
+        repo.join(".harness/project.toml"),
+        late.join(".harness/project.toml"),
+    )
+    .unwrap();
+    close(&late, "2027-01-02T00:30:00Z", "late sight");
+    assert!(contract_requests().is_empty(), "{:?}", contract_requests());
+
+    // All three weaken the contract the same way.
+    verify(&repo, "true");
+    verify(&sibling, "true");
+    verify(&late, "true");
+    let first = close(&repo, "2027-01-02T01:00:00Z", "weakened here");
+    assert!(first.contains("weakens the accepted contract"), "{first}");
+    let asked = contract_requests();
+    assert_eq!(asked.len(), 1, "one question: {asked:?}");
+    assert_eq!(asked[0].1, "pending");
+    let id = asked[0].0.as_str();
+    // The human answers through a registered channel: this is the test's stand-in terminal.
+    let engineer_file = engineer.join("engineer.toml");
+    let mut text = fs::read_to_string(&engineer_file).unwrap();
+    text.push_str("\n[auth]\nchannels = [\"test\"]\n");
+    fs::write(&engineer_file, text).unwrap();
+    // The human says yes, once.
+    let said = {
+        let mut command = home.in_dir(bin, "2027-01-02T01:05:00Z", &repo);
+        command
+            .env("HARNESS_HUMAN_CHANNEL", "test")
+            .args(["auth", "approve", id])
+            .output()
+            .unwrap()
+    };
+    assert!(said.status.success(), "{said:?}");
+
+    // The checkout that comes later is settled by that answer.
+    let later = close(&sibling, "2027-01-02T01:10:00Z", "weakened there too");
+    assert!(!later.contains("weakens the accepted contract"), "{later}");
+    assert!(!later.contains("R-2027"), "nobody is asked again: {later}");
+    let after = contract_requests();
+    assert_eq!(
+        after.iter().map(|row| &row.0).collect::<Vec<_>>(),
+        [&asked[0].0],
+        "no request was filed for the sibling"
+    );
+    assert_eq!(
+        settled_by(&sibling),
+        id,
+        "the sibling keeps a record naming the answer"
+    );
+
+    // A yes is remembered for a month, not for good: the third checkout, closing
+    // its weakened contract by a month later, is asked again.
+    let late_said = close(&late, "2027-02-20T01:00:00Z", "a month later");
+    assert!(
+        late_said.contains("weakens the accepted contract"),
+        "{late_said}"
+    );
+    let again = contract_requests();
+    assert_eq!(again.len(), 1, "one question again: {again:?}");
+    assert_ne!(again[0].0, id, "it is a new request, not the one answered");
+    assert_eq!(again[0].1, "pending");
+    assert!(late_said.contains(&again[0].0), "{late_said}");
 }

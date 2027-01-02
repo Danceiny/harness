@@ -1451,6 +1451,9 @@ fn retire(project: &Project, keep: &str, why: &str) {
 /// Why a question is taken back when the file asks for nothing any more, whether it changed or the terms were taken.
 const SETTLED: &str = "what the project file says is accepted here now";
 
+/// How long a yes to a contract question settles the same question in another checkout of the place.
+const SAME_QUESTION_DAYS: i64 = 30;
+
 /// What the human weighs with the question: what an answer that does not come holds up.
 const REASON: &str = "what done means here is the human's to loosen; until they answer, the terms accepted before hold \
                       and no task in this checkout can be closed";
@@ -1519,7 +1522,25 @@ pub fn review(project: &Project, task: &str, session: &str) -> Result<Terms> {
         &scope,
         "the project file no longer makes this change to the contract",
     );
-    let refused = crate::auth::find_for(Some(project), SCENARIO, &scope, &["denied"])?;
+    // One question is one answer in a place. What a person answered for these words in another
+    // checkout of this repository settles this checkout too: the same words would be asked again
+    // for nobody to read differently. The newest answer is the one that counts. A checkout that
+    // holds a request of its own spends or waits for that one, and a red line is asked every time.
+    let earlier = crate::auth::find_answered(Some(project), SCENARIO, &scope)?;
+    let own_live = crate::auth::find_for(
+        Some(project),
+        SCENARIO,
+        &scope,
+        &[crate::auth::PENDING, "approved", crate::auth::NEEDS_PLAN],
+    )?;
+    let earlier = earlier.filter(|_| own_live.is_none());
+    let refused = match &earlier {
+        Some(answer) if answer["state"] == "denied" => Some(
+            crate::auth::find_for(Some(project), SCENARIO, &scope, &["denied"])?
+                .unwrap_or_else(|| answer.clone()),
+        ),
+        _ => crate::auth::find_for(Some(project), SCENARIO, &scope, &["denied"])?,
+    };
     if let Some(refused) = refused {
         put(&mut verdict, "state", Value::String("refused".into()));
         put(
@@ -1534,6 +1555,47 @@ pub fn review(project: &Project, task: &str, session: &str) -> Result<Terms> {
                 .get("id")
                 .cloned()
                 .unwrap_or(Value::String(String::new())),
+        );
+        return Ok(Value::Object(verdict));
+    }
+    let red_line = crate::auth::load_policy(Some(project), false)
+        .level_of(SCENARIO, "contract", &scope)
+        == crate::auth::RED;
+    // A yes is remembered for a while, so that a person can still be asked again later;
+    // a no stands as it always did.
+    let fresh = earlier.as_ref().is_some_and(|answer| {
+        answer
+            .get("decided")
+            .and_then(Value::as_str)
+            .and_then(|at| util::parse_iso(at).ok())
+            .is_some_and(|at| util::now() - at <= chrono::TimeDelta::days(SAME_QUESTION_DAYS))
+    });
+    if let (Some(approved), false, true) = (earlier, red_line, fresh) {
+        let ident = approved
+            .get("id")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string();
+        store(project, &now, &ident)?;
+        journal::log(
+            "contract.accept",
+            Some(project),
+            vec![
+                ("request", Value::String(ident)),
+                (
+                    "changes",
+                    Value::Array(changes.into_iter().map(Value::String).collect()),
+                ),
+                (
+                    "settled_by",
+                    Value::String("an earlier answer in this repository".into()),
+                ),
+            ],
+        );
+        put(
+            &mut verdict,
+            "settled_by",
+            Value::String("an earlier answer in this repository".into()),
         );
         return Ok(Value::Object(verdict));
     }
@@ -3454,36 +3516,163 @@ mod tests {
     }
 
     #[test]
-    fn an_answer_settles_what_waits_and_nothing_that_comes_later() {
+    fn an_answer_settles_the_same_question_in_a_checkout_that_comes_later() {
         for yes in [true, false] {
             let mut home = Home::new("contract-later-");
             let (_dir, roots) = place_with(&mut home, "contract-later-", &["second", "third"]);
             home.set_more("HARNESS_NOW", "2026-03-01T09:00:00Z");
-            auth::decide(
-                &request_of(&wants(&roots[0], "true")),
-                yes,
-                "tty",
-                false,
-                "",
-                false,
-                "",
-            )
-            .unwrap();
+            let first = request_of(&wants(&roots[0], "true"));
+            auth::decide(&first, yes, "tty", false, "", false, "").unwrap();
             let there = review(&Project::new(&roots[0]), "", "").unwrap();
             assert_eq!(state_of(&there), if yes { "ok" } else { "refused" });
 
-            // A checkout with terms of its own that comes by the same change later asks for itself, ...
+            // A checkout with terms of its own that comes by the same words later is settled by
+            // that answer: the same question is not put to the human twice in one repository.
             home.set_more("HARNESS_NOW", "2026-03-01T10:00:00Z");
-            assert_eq!(state_of(&wants(&roots[1], "true")), "pending");
-            // ... all the more so once the human has changed their mind.
+            let later = wants(&roots[1], "true");
+            assert_eq!(state_of(&later), if yes { "ok" } else { "refused" });
+            if yes {
+                assert_eq!(request_of(&later), "", "nothing was filed");
+            } else {
+                assert_eq!(
+                    request_of(&later),
+                    first,
+                    "it names the request that was refused"
+                );
+            }
+            assert_eq!(waiting(), 0);
+            assert_eq!(
+                gate_of(&roots[1]),
+                if yes { "true" } else { "test -f app.txt" }
+            );
+            if yes {
+                let record = util::read_json(&paths::contract_file(&roots[0]))
+                    .unwrap()
+                    .unwrap();
+                let own = &record["checkouts"][paths::checkout(&roots[1]).as_str()];
+                assert_eq!(
+                    own["by"].as_str().unwrap(),
+                    first,
+                    "the checkout keeps a record of its own, naming the answer"
+                );
+                let answers = journal::tail(100, &["contract.accept"], "");
+                assert_eq!(answers.len(), 2, "the answer, then the checkout it settled");
+                assert!(answers[0].get("settled_by").is_none());
+                assert_eq!(
+                    answers[1]["settled_by"],
+                    "an earlier answer in this repository"
+                );
+            }
+
+            // What the first checkout accepts since is its own: the answer to these words stands.
             let other = if yes { "test -f app.txt" } else { "true" };
             accept(&project_with(&roots[0], other), "tty").unwrap();
             home.set_more("HARNESS_NOW", "2026-03-01T11:00:00Z");
-            assert_eq!(state_of(&wants(&roots[2], "true")), "pending");
-            for root in &roots[1..] {
-                assert_eq!(gate_of(root), "test -f app.txt");
+            let third = wants(&roots[2], "true");
+            if yes {
+                assert_eq!(
+                    (state_of(&third).as_str(), request_of(&third).as_str()),
+                    ("ok", "")
+                );
+                assert_eq!(gate_of(&roots[2]), "true");
+            } else {
+                assert_eq!(state_of(&third), "refused");
+                assert_eq!(gate_of(&roots[2]), "test -f app.txt");
             }
+            assert_eq!(waiting(), 0);
         }
+    }
+
+    #[test]
+    fn a_no_elsewhere_refuses_a_checkout_that_comes_later() {
+        let mut home = Home::new("contract-newest-");
+        let (_dir, roots) = place_with(&mut home, "contract-newest-", &["second", "third"]);
+        home.set_more("HARNESS_NOW", "2026-03-01T09:00:00Z");
+        let asked = request_of(&wants(&roots[0], "true"));
+        auth::decide(&asked, false, "tty", false, "", false, "").unwrap();
+        home.set_more("HARNESS_NOW", "2026-03-01T10:00:00Z");
+        let refused = wants(&roots[1], "true");
+        assert_eq!(state_of(&refused), "refused");
+        assert_eq!(
+            request_of(&refused),
+            asked,
+            "it names the request that was refused"
+        );
+        assert_eq!(waiting(), 0, "nobody is asked again");
+        assert_eq!(
+            gate_of(&roots[1]),
+            "test -f app.txt",
+            "the loosening is not in force"
+        );
+        // The human may still take the file as it stands in a checkout of their own.
+        accept(&project_with(&roots[1], "true"), "tty").unwrap();
+        assert_eq!(gate_of(&roots[1]), "true");
+        assert_eq!(
+            state_of(&wants(&roots[2], "true")),
+            "refused",
+            "and only there"
+        );
+    }
+
+    #[test]
+    fn a_keyboard_default_elsewhere_refuses_only_the_checkout_it_was_given_in() {
+        let mut home = Home::new("contract-keyboard-");
+        let (_dir, roots) = place_with(&mut home, "contract-keyboard-", &["second"]);
+        home.set_more("HARNESS_NOW", "2026-03-01T09:00:00Z");
+        let asked = request_of(&wants(&roots[0], "true"));
+        // Nobody was at the keyboard: empty input stops that checkout and says nothing for another.
+        auth::decline_at_keyboard(&asked, "").unwrap();
+        home.set_more("HARNESS_NOW", "2026-03-01T10:00:00Z");
+        let later = wants(&roots[1], "true");
+        assert_eq!(
+            state_of(&later),
+            "pending",
+            "the other checkout is asked for itself"
+        );
+        assert_ne!(request_of(&later), asked);
+    }
+
+    #[test]
+    fn a_yes_settles_later_checkouts_for_a_month_and_then_the_question_is_asked_again() {
+        let mut home = Home::new("contract-month-");
+        let (_dir, roots) = place_with(&mut home, "contract-month-", &["second", "third"]);
+        home.set_more("HARNESS_NOW", "2026-03-01T09:00:00Z");
+        let asked = request_of(&wants(&roots[0], "true"));
+        auth::decide(&asked, true, "tty", false, "", false, "").unwrap();
+        home.set_more("HARNESS_NOW", "2026-03-31T09:00:00Z");
+        let soon = wants(&roots[1], "true");
+        assert_eq!(
+            (state_of(&soon).as_str(), request_of(&soon).as_str()),
+            ("ok", "")
+        );
+        home.set_more("HARNESS_NOW", "2026-04-01T09:00:01Z");
+        let late = wants(&roots[2], "true");
+        assert_eq!(
+            state_of(&late),
+            "pending",
+            "a month later the human is asked again"
+        );
+        assert_ne!(request_of(&late), "");
+    }
+
+    #[test]
+    fn a_question_made_a_red_line_is_not_settled_by_an_earlier_answer() {
+        let mut home = Home::new("contract-red-later-");
+        let (_dir, roots) = place_with(&mut home, "contract-red-later-", &["second"]);
+        home.set_more("HARNESS_NOW", "2026-03-01T09:00:00Z");
+        let asked = request_of(&wants(&roots[0], "true"));
+        auth::decide(&asked, true, "tty", false, "", false, "").unwrap();
+        fs::create_dir_all(home.engineer()).unwrap();
+        fs::write(
+            home.engineer().join("policy.toml"),
+            "[scenario.owner-decision]\nlevel = \"red\"\n",
+        )
+        .unwrap();
+        home.set_more("HARNESS_NOW", "2026-03-01T10:00:00Z");
+        accept(&project_with(&roots[1], "test -f app.txt"), "tty").unwrap();
+        let later = wants(&roots[1], "true");
+        assert_eq!(state_of(&later), "pending", "a red line asks every time");
+        assert_ne!(request_of(&later), "");
     }
 
     #[test]

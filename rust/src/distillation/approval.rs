@@ -1,6 +1,7 @@
 //! Local, advisory only. Rebuild from retained answers so withdrawal and
 //! retention take effect without a second copy of the authorization ledger.
 mod attention;
+mod chains;
 mod independence;
 mod merge;
 pub(crate) mod preflight;
@@ -625,6 +626,7 @@ pub(crate) fn report(project: &Project, everywhere: bool) -> util::Result<Value>
     result["expirations"] = expirations;
     result["over_budget"] = over_budget;
     result["over_budget_outcomes"] = outcomes;
+    result["operation_chains"] = chains::report(&rows, now);
     result["shadow"] = shadow::report(&rows, &events, now);
     result["notification_events"] = attention::report(&rows, &events, now);
     result["observed_routing"] = observed(&rows, &events, now);

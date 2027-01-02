@@ -5,6 +5,8 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- Agent 声明时带上的命令先由绊线读一遍。不需要审批的命令不开单；读出来是红线或另一场景的，不按声明的名义开单。人自己输入的声明照原样开单。 <!-- cli fix approval-declared-command -->
+- `harness auth replay` 新增 `operation_chains`：按 PR、分支、输入或文字认出同一操作的重提，并说明重提时前一张申请的状态。 <!-- cli feature approval-operation-chains -->
 - **你在 Orca 里打的字算你说的，Orca 加在上面的注释不算。** <!-- cli fix typed-under-orca-notes -->
   以前消息开头只要有这种注释，整条都不收：你在下面打的字既进不了摘录，整理历史要求时也看不到。现在只去掉注释，连同它带的清单和引用。几个人共用一个 Agent 时，别人打的字不收；Orca 不会每条都说明是谁写的，没有说明的那些以前会算成你说的，现在也不收。分不清是谁写的，或你的话从哪里开始时，注释下面的也不收（[发出去什么](docs/sessions.zh-CN.md#提炼出值得记住的)）。有这种话的会话会再待审一次，以前没找到你说过什么的会话也一样。什么算批准，没有变。
   在 Claude 桌面应用里由一个会话开另一个会话、Orca 派活或自己开始干活，或 Orca 里的 Agent 互相写信时，这些文字就写在人打字的位置。`harness session distill` 把它们当成你的话发给模型，提议就可能引用它们来说明你想要什么；`harness govern` 也把它们算进你提的要求。现在两者都看这一轮由谁发起，以及这类文字固定的开头。这些会话仍在 `harness session list` 里，标题不变；只有程序说过话的会话不再送给模型读。工具没有标明是谁写的，仍算你的（[发出去什么](docs/sessions.zh-CN.md#提炼出值得记住的)）。以前留下的提议标注不变：保留之前先看引文是谁说的。在 `harness govern` 里，含有这类任务说明的会话会再待审一次：你决定过的不会再问，还没决定的等这次审完再列出来。

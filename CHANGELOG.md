@@ -8,7 +8,8 @@ All notable changes to this project are recorded here. The format follows
 
 ## [Unreleased]
 - **Check the PR result before repeating a spent merge request.** <!-- cli fix approval-spent-merge-check -->
-  An exact retry on the same task and checkout first checks the outcome. A fresh execution still needs
+  An exact retry on the same task and checkout first checks the outcome. A merge retried outside
+  its original proof command can also prompt a check. A fresh execution still needs
   authorization. Approval replay separates withdrawals after an answer and excludes late predictions
   from graded observations. A separate offline comparison tests a cold-start hypothesis for pinned merges.
 - **What a task started is found and given back from any directory.** <!-- cli fix leases-by-task -->

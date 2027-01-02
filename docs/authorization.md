@@ -959,6 +959,11 @@ The same task in the same checkout also checks the actual PR result before repea
 head-pinned merge whose one-time answer was spent less than four hours ago. Spending says nothing
 about success. Check the PR and its original head. A squash merge can have a different commit ID.
 An existing denial still goes to the normal gate, even in the second it was recorded.
+When an agent retries a pinned merge on its own after requesting it inside `harness prove`,
+the same task and checkout can also get a reminder to check the earlier question and PR state.
+The original question must still be pending for less than a day or have been withdrawn by its
+requester less than fifteen minutes ago without evidence of an answer. The estimate counts
+these matches under `prior_proof`. Neither command can use the other's answer.
 Only requester withdrawals with no recorded answer can teach the withdrawal check.
 The `withdrawal_breakdown` in the estimate and follow-up distinguishes these from withdrawals
 after an answer, confirmed automatic closures and unknown sources. Missing evidence of an answer

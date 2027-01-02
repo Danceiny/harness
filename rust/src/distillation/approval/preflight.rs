@@ -12,6 +12,7 @@ use std::collections::{BTreeMap, BTreeSet};
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Check {
     PriorRequest,
+    PriorProof,
     Withdrawals,
 }
 
@@ -66,6 +67,73 @@ fn spent_merge(row: &Value, candidate: &Value, decided: util::Moment, at: util::
         && matches!(crate::github_sync::merge_target(row), Some((_, _, Some(_))))
 }
 
+// The same task can remove "harness prove ... --" after a question was
+// filed for the whole script. Recognise the nested action, never equate the
+// scripts or transfer an answer. A textual suffix alone can be a comment.
+fn prior_proof(row: &Value, candidate: &Value) -> bool {
+    let command = field(candidate, "command");
+    let previous = field(row, "command");
+    if row["origin"] != "tripwire"
+        || candidate["origin"] != "tripwire"
+        || row["rule"] != "shared-change.pull-request-merge"
+        || field(row, "task").trim().is_empty()
+        || ["task", "checkout", "scope", "rule"]
+            .iter()
+            .any(|&k| row[k] != candidate[k])
+        || !previous
+            .strip_suffix(command)
+            .is_some_and(|prefix| prefix.ends_with(" -- "))
+        || !auth::pinned_merge(command)
+        || (command
+            .split_ascii_whitespace()
+            .nth(4)
+            .is_some_and(|flag| matches!(flag, "-R" | "--repo"))
+            && crate::github_sync::merge_target(candidate).is_none())
+        || !command
+            .split_whitespace()
+            .nth(3)
+            .and_then(|s| s.parse::<u64>().ok())
+            .is_some_and(|n| n > 0)
+        || row["fingerprint"] != auth::fingerprint(previous)
+        || candidate["fingerprint"] != auth::fingerprint(command)
+        || ["GH_HOST", "GH_REPO", "GH_CONFIG_DIR", "PATH=", "--admin"]
+            .iter()
+            .any(|s| previous.contains(s))
+    {
+        return false;
+    }
+    let parts = auth::read(previous, "");
+    let [prefix @ .., proof, action] = parts.as_slice() else {
+        return false;
+    };
+    proof.name() == "harness"
+        && proof.args().first().is_some_and(|s| s == "prove")
+        && proof.remote.is_empty()
+        && proof.env.is_empty()
+        && proof.redirects.is_empty()
+        && proof
+            .args()
+            .iter()
+            .position(|s| s == "--")
+            .is_some_and(|i| {
+                !proof.args()[..i]
+                    .iter()
+                    .any(|s| s == "--check" || s.starts_with("--check="))
+                    && proof.args()[i + 1..] == action.words
+            })
+        && action
+            .words
+            .iter()
+            .map(String::as_str)
+            .eq(command.split_ascii_whitespace())
+        && action.remote.is_empty()
+        && action.env.is_empty()
+        && action.redirects.is_empty()
+        && !prefix.iter().any(|s| {
+            s.name() == "gh" && matches!(s.args(), [pr, merge, ..] if pr=="pr" && merge=="merge")
+        })
+}
+
 // Only the opening attributes of the candidate and strictly earlier
 // observations are visible. Withdrawal is never a vote.
 fn reason(rows: &[Value], candidate: &Value, at: util::Moment) -> Option<Check> {
@@ -74,6 +142,7 @@ fn reason(rows: &[Value], candidate: &Value, at: util::Moment) -> Option<Check> 
     }
     let mut outcomes = BTreeMap::new();
     let mut receipt = false;
+    let mut proof = false;
     for r in rows {
         if r["project"] != candidate["project"]
             || r["scenario"] != candidate["scenario"]
@@ -110,6 +179,16 @@ fn reason(rows: &[Value], candidate: &Value, at: util::Moment) -> Option<Check> 
                 .strip_suffix(previous)
                 .is_some_and(|prefix| !prefix.is_empty() && prefix.ends_with(char::is_whitespace));
         let open = decision.is_none_or(|end| end >= at);
+        let pending = decision.map_or_else(
+            || r["state"] == "pending" && field(r, "decided").is_empty(),
+            |end| end > at,
+        ) && at - opened < chrono::Duration::hours(24);
+        let withdrawn = decision
+            .is_some_and(|end| end < at && at - end < chrono::Duration::seconds(RETRY_SECONDS))
+            && requester_without_answer_evidence(r);
+        if (pending || withdrawn) && prior_proof(r, candidate) {
+            proof = true;
+        }
         let recent_answer = decision.is_some_and(|end| {
             end < at && at - end < chrono::Duration::hours(4) && label(r) == Some(true)
         });
@@ -144,6 +223,9 @@ fn reason(rows: &[Value], candidate: &Value, at: util::Moment) -> Option<Check> 
     }
     if receipt {
         return Some(Check::PriorRequest);
+    }
+    if proof {
+        return Some(Check::PriorProof);
     }
     let mut recent = outcomes.values().rev().take(3).map(Option::as_ref);
     let latest = recent.next()??;
@@ -200,6 +282,7 @@ impl Withdrawals {
 
 pub(super) fn estimate(rows: &[Value], now: util::Moment) -> Value {
     let (mut eligible_count, mut receipt, mut recheck, mut answered) = (0, 0, 0, 0);
+    let mut proof = 0;
     let mut withdrawals = Withdrawals::default();
     for r in rows.iter().filter(|r| eligible(r)) {
         let Ok(at) = util::parse_iso(field(r, "created")) else {
@@ -224,6 +307,7 @@ pub(super) fn estimate(rows: &[Value], now: util::Moment) -> Value {
         eligible_count += 1;
         match reason(rows, &projected, at) {
             Some(Check::PriorRequest) => receipt += 1,
+            Some(Check::PriorProof) => proof += 1,
             Some(Check::Withdrawals) => recheck += 1,
             None => continue,
         }
@@ -232,7 +316,8 @@ pub(super) fn estimate(rows: &[Value], now: util::Moment) -> Value {
     let withdrawn = withdrawals.total();
     json!({"candidates":eligible_count,"prior_receipt":receipt,"prior_withdrawals":recheck,
         "withdrawal_breakdown":withdrawals,
-        "later_withdrawn":withdrawn,"later_answered":answered,"other":receipt+recheck-withdrawn-answered})
+        "prior_proof":proof,
+        "later_withdrawn":withdrawn,"later_answered":answered,"other":receipt+proof+recheck-withdrawn-answered})
 }
 
 const RETRY_SECONDS: i64 = 15 * 60;
@@ -317,6 +402,15 @@ pub(crate) fn check(
         "task":task,"rule":decision.rule,"fingerprint":decision.mark,
         "level":decision.level,"origin":"tripwire","checkout":checkout,"command":command});
     let now = util::now();
+    if rows.iter().any(|r| {
+        r["project"] == current["project"]
+            && r["scope"] == current["scope"]
+            && first(r)["state"] == "denied"
+            && util::parse_iso(field(first(r), "decided"))
+                .is_ok_and(|t| t.timestamp() == now.timestamp())
+    }) {
+        return None;
+    }
     let why = reason(&rows, &current, now)?;
     if policy.decide(false, true, false) != "check" {
         return None;
@@ -326,6 +420,10 @@ pub(crate) fn check(
         return None;
     }
     let (cause, detail) = match why {
+        Check::PriorProof => (
+            "proof",
+            "This task already asked about a proof command ending in this pinned merge. Check the earlier request, repository, head and actual PR state before retrying without the wrapper. Never transfer approval.",
+        ),
         Check::PriorRequest if decision.rule == "shared-change.pull-request-merge" => (
             "receipt",
             "A related merge was already requested. Check the original checkout, receipt, PR head and actual merge result. A squash commit SHA can differ from the original head. Never reuse the earlier approval.",
@@ -482,6 +580,89 @@ mod tests {
     }
 
     const PINNED: &str = "gh pr merge 12 -R org/shop --squash --match-head-commit 1111111111111111111111111111111111111111";
+
+    #[test]
+    fn approval_preflight_rechecks_a_merge_retried_outside_prove() {
+        let _home = crate::testutil::Home::new("proof-retry-");
+        let mut prior = merge(0, &format!("cd . && harness prove -t T-demo -- {PINNED}"));
+        prior.as_object_mut().unwrap().remove("used");
+        prior["state"] = json!("withdrawn");
+        prior["via"] = json!("asker");
+        let check = |r: &Value, next: &Value| {
+            estimate(&[r.clone(), next.clone()], at(300))["prior_proof"].clone()
+        };
+        let current = merge(2, PINNED);
+        assert_eq!(check(&prior, &current), 1);
+        let implicit = PINNED.replace("-R org/shop ", "");
+        let mut implicit_prior = prior.clone();
+        let wrapped = format!("cd . && harness prove -t T-demo -- {implicit}");
+        implicit_prior["fingerprint"] = json!(auth::fingerprint(&wrapped));
+        implicit_prior["command"] = json!(wrapped);
+        assert_eq!(check(&implicit_prior, &merge(2, &implicit)), 1);
+        let mut wrong_repo = prior.clone();
+        let mut wrong_target = current.clone();
+        wrong_repo["scope"] = json!("pull-request-merge:org/other");
+        wrong_target["scope"] = wrong_repo["scope"].clone();
+        assert_eq!(check(&wrong_repo, &wrong_target), 0);
+        let mut last = current.clone();
+        last["created"] = json!(util::iso(at(16) - chrono::Duration::seconds(1)));
+        assert_eq!(check(&prior, &last), 1);
+        assert_eq!(check(&prior, &merge(16, PINNED)), 0);
+        assert_eq!(check(&prior, &merge(1, PINNED)), 0);
+        for (k, v) in [
+            ("checkout", "other"),
+            ("task", "T-other"),
+            ("fingerprint", "bad"),
+            ("via", "chat"),
+            ("by", "human"),
+            ("state", "denied"),
+            ("rule", "other"),
+        ] {
+            let mut bad = prior.clone();
+            bad[k] = json!(v);
+            assert_eq!(check(&bad, &current), 0, "{k}");
+        }
+        for cmd in [
+            PINNED.replace("111", "222"),
+            PINNED.replace("12 ", "14 "),
+            PINNED.replace("--squash", "--merge"),
+        ] {
+            assert_eq!(check(&prior, &merge(2, &cmd)), 0);
+        }
+        for prefix in [
+            "echo",
+            "harness auth check --",
+            "GH_HOST=example.invalid; harness prove --",
+            "PATH=/other; harness prove --",
+            "gh pr merge 8 --admin # harness prove --",
+            "gh pr merge 8 && harness prove --",
+            "harness prove --check other --",
+        ] {
+            let mut bad = prior.clone();
+            let cmd = format!("{prefix} {PINNED}");
+            bad["fingerprint"] = json!(auth::fingerprint(&cmd));
+            bad["command"] = json!(cmd);
+            assert_eq!(check(&bad, &current), 0, "{prefix}");
+        }
+        for state in ["pending", "denied", "used", "withdrawn"] {
+            let mut open = prior.clone();
+            open["state"] = json!(state);
+            open["decided"] = if state == "pending" {
+                json!("")
+            } else {
+                json!(util::iso(at(3)))
+            };
+            assert_eq!(check(&open, &current), 1, "{state}");
+            if state == "pending" {
+                let mut stale = current.clone();
+                stale["created"] = json!(util::iso(at(1440)));
+                assert!(!matches!(
+                    reason(&[open], &stale, at(1440)),
+                    Some(Check::PriorProof)
+                ));
+            }
+        }
+    }
 
     #[test]
     fn approval_preflight_checks_only_the_exact_spent_merge_in_this_task() {

@@ -63,9 +63,9 @@ Triage each message in `harness inbox list`:
 harness inbox triage M-4 --kind task|change|question|decision|feedback|stop|other [--task <id>] [--note "<intent>"]
 ```
 
-`task` → `harness task new … --from M-4` (needs the task: `--from M-4` or `--task <id>`). `change` → update DoD.
+`task` → `harness task new … --from M-4` (or link via `--task <id>`). `change` → update DoD.
 `feedback` requires `--scope personal` (preferences), `--scope task` (this DoD) or `--scope project`
-(future contributors). Route steps and mixed intents via `harness inbox route M-4 --input -` (task-lifecycle). Commit shared guidance first. For checkable rules, add or reuse a test and show a violation fails. Cite it with `harness inbox triage M-4 --kind feedback --scope project --rule 'AGENTS.md#make verify'`.
+(future contributors). Route steps and mixed intents via `harness inbox route M-4 --input -` (task-lifecycle). Commit shared guidance first. Show a test catches each checkable violation. Cite it via `harness inbox triage M-4 --kind feedback --scope project --rule 'AGENTS.md#make verify'`.
 Keep private text out of Git. Explain exceptions with `--note`. Save personal feedback only if authorized after triage. See `harness playbook super-agent`.
 `stop` → pauses the task. Several tasks can be open; one is in hand (`harness board`, `harness task focus`).
 

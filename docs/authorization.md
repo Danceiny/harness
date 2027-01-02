@@ -878,6 +878,16 @@ abstentions. The last fifth by opening time also gets a frozen evaluation. All-p
 cannot demonstrate the ability to recognize a refusal. Saved interruptions remain unknown without
 observation of human attention.
 
+`abstention_causes` separates missing context, unseen scenarios, sparse evidence and conflicting answers.
+The offline `merge_hypothesis` asks what would happen if a single, task-bound ordinary PR merge with an
+explicit matching repository, command fingerprint and full head pin predicted approval, and an explicit
+administrator override predicted refusal. A contrary example for that kind of merge in the same project
+and repository suspends the guess. Other requests keep the adaptive prediction. The comparison keeps
+the same denominator, time split and requirement for both outcomes in the frozen test. Its scores are
+exploratory. Retained fields may have changed on retry, and a test designed after seeing historical
+cases needs fresh validation. Its `target_met` applies only to the experiment. It cannot affect a live
+request, the main score or permission.
+
 The separate `shadow` section asks whether the requester will withdraw an ordinary shared
 change in under 30 seconds. This is not a vote. The score cannot grant permission, change
 a prompt or delay a request. A withdrawal may follow a human response.
@@ -899,6 +909,10 @@ Pausing distillation and managed profiles disable this personal prediction.
   local request journal adds a binding, a feature code, model version, suggested action
   and score in basis points when available. `settled` excludes unfinished or unresolvable
   outcomes. A score above half counts as a suggested recheck. No score is backfilled.
+  A prediction logged in the same second as the first decision or after it remains unresolved.
+  An earlier approval whose timestamp was overwritten by withdrawal also leaves the order unknown.
+  `settled_by_review` groups graded records by the requirement captured at filing. A system-level
+  or higher task or mandatory interrogation raises the bar. A missing record stays unknown.
 
 An agent checking a command sees related refusals and repeat patterns. At system level and above,
 or when the project requires interrogation, challenge the precedent against the new target.
@@ -940,6 +954,15 @@ A refusal in that window prevents learning a withdrawal pattern. A check runs no
 creates no request and notifies nobody. The CLI returns 3. If still needed after verification,
 repeat the exact request within 15 minutes for normal authorization. Explicit waits, high-bar
 tasks, red lines, freezes and remote changes skip this early stop.
+
+The same task in the same checkout also checks the actual PR result before repeating a literal,
+head-pinned merge whose one-time answer was spent less than four hours ago. Spending says nothing
+about success. Check the PR and its original head. A squash merge can have a different commit ID.
+An existing denial still goes to the normal gate, even in the second it was recorded.
+Only requester withdrawals with no recorded answer can teach the withdrawal check.
+The `withdrawal_breakdown` in the estimate and follow-up distinguishes these from withdrawals
+after an answer, confirmed automatic closures and unknown sources. Missing evidence of an answer
+cannot establish that the human was undisturbed.
 
 During an interactive retry the agent can get a receipt check instead of another form
 instruction for up to 90 seconds, bounded by the task budget. A Codex form answer does

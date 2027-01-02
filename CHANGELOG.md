@@ -7,6 +7,10 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **Check the PR result before repeating a spent merge request.** <!-- cli fix approval-spent-merge-check -->
+  An exact retry on the same task and checkout first checks the outcome. A fresh execution still needs
+  authorization. Approval replay separates withdrawals after an answer and excludes late predictions
+  from graded observations. A separate offline comparison tests a cold-start hypothesis for pinned merges.
 - **What a task started is found and given back from any directory.** <!-- cli fix leases-by-task -->
   A lease registered for a task from another project, or from outside any project, was invisible to the task's `leases`
   item and to `harness gc --task`: the server still ran, the item said `PASS` and the task could be finished. Both now go

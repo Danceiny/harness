@@ -31,8 +31,43 @@ fn eligible(row: &Value) -> bool {
         && auth::remote_of(row).is_empty()
 }
 
+// Giving back an unused approval overwrites via and decided, but leaves
+// by (even "unverified") and once. No answer evidence says nothing about
+// whether a person saw the request.
+fn requester_without_answer_evidence(row: &Value) -> bool {
+    row["state"] == "withdrawn"
+        && row["via"] == "asker"
+        && row.get("by").is_none()
+        && row.get("prior_denial").is_none()
+        && row["once"] != true
+        && row["external_merge_observation"] != true
+}
+
+// Spending a receipt establishes neither that gh succeeded nor that the
+// pull request is still open. Only ask the same task to check that result.
+fn spent_merge(row: &Value, candidate: &Value, decided: util::Moment, at: util::Moment) -> bool {
+    let via = field(row, "via");
+    row["state"] == "used"
+        && row["origin"] == "tripwire"
+        && candidate["origin"] == "tripwire"
+        && !field(row, "task").trim().is_empty()
+        && ["checkout", "task", "command", "scope", "rule", "fingerprint"]
+            .iter()
+            .all(|&k| row[k] == candidate[k])
+        && row.get("prior_denial").is_none()
+        && (matches!(via, "tty" | "terminal" | "chat")
+            || via.strip_prefix("channel:").is_some_and(|name| !name.trim().is_empty()))
+        && util::parse_iso(field(row, "used")).is_ok_and(|used| {
+            decided <= used && used < at && at - used < chrono::Duration::hours(4)
+        })
+        && auth::pinned_merge(field(row, "command"))
+        // Require an explicit repository matching the scope, a positive PR
+        // number, a full head and the fingerprint of this exact command.
+        && matches!(crate::github_sync::merge_target(row), Some((_, _, Some(_))))
+}
+
 // Only the opening attributes of the candidate and strictly earlier
-// observations are visible. Withdrawal describes wasted work, never a vote.
+// observations are visible. Withdrawal is never a vote.
 fn reason(rows: &[Value], candidate: &Value, at: util::Moment) -> Option<Check> {
     if !eligible(candidate) {
         return None;
@@ -92,15 +127,16 @@ fn reason(rows: &[Value], candidate: &Value, at: util::Moment) -> Option<Check> 
             continue;
         }
         let end = decision?;
+        if spent_merge(r, candidate, end, at) {
+            receipt = true;
+        }
         if at - end > chrono::Duration::days(7) {
             continue;
         }
         // Timestamps have second precision. A batch is one observation,
         // regardless of input order. Any other outcome makes it ambiguous.
-        let removed =
-            r["state"] == "withdrawn" && r["via"] == "asker" && r.get("prior_denial").is_none();
         let batch = outcomes.entry(end).or_insert_with(|| Some(BTreeSet::new()));
-        if !removed {
+        if !requester_without_answer_evidence(r) {
             *batch = None;
         } else if let Some(commands) = batch {
             commands.insert(field(r, "command"));
@@ -117,9 +153,54 @@ fn reason(rows: &[Value], candidate: &Value, at: util::Moment) -> Option<Check> 
         .then_some(Check::Withdrawals)
 }
 
+#[derive(Default, serde::Serialize)]
+struct Withdrawals {
+    requester_without_answer_evidence: usize,
+    requester_after_answer: usize,
+    automatic: usize,
+    unknown: usize,
+}
+
+impl Withdrawals {
+    fn total(&self) -> usize {
+        self.requester_without_answer_evidence
+            + self.requester_after_answer
+            + self.automatic
+            + self.unknown
+    }
+
+    // Keep the outcome categories disjoint. A prior denial counts as an
+    // answer until a later withdrawal is actually observable.
+    fn observe(&mut self, row: &Value, at: util::Moment, now: util::Moment, answered: &mut usize) {
+        let visible = |r| util::parse_iso(field(r, "decided")).is_ok_and(|d| at <= d && d <= now);
+        if row["state"] != "withdrawn" || !visible(row) {
+            if visible(first(row)) && label(row).is_some() {
+                *answered += 1;
+            }
+            return;
+        }
+        let prior_answer = !field(row, "by").is_empty()
+            || row["once"] == true
+            || (visible(first(row)) && label(row) == Some(false));
+        if requester_without_answer_evidence(row) {
+            self.requester_without_answer_evidence += 1;
+        } else if row["via"] == "asker" && prior_answer && row["external_merge_observation"] != true
+        {
+            self.requester_after_answer += 1;
+        } else if row["external_merge_observation"] == true
+            && field(row, "via").is_empty()
+            && !prior_answer
+        {
+            self.automatic += 1;
+        } else {
+            self.unknown += 1;
+        }
+    }
+}
+
 pub(super) fn estimate(rows: &[Value], now: util::Moment) -> Value {
-    let (mut eligible_count, mut receipt, mut recheck, mut withdrawn, mut answered) =
-        (0, 0, 0, 0, 0);
+    let (mut eligible_count, mut receipt, mut recheck, mut answered) = (0, 0, 0, 0);
+    let mut withdrawals = Withdrawals::default();
     for r in rows.iter().filter(|r| eligible(r)) {
         let Ok(at) = util::parse_iso(field(r, "created")) else {
             continue;
@@ -137,6 +218,8 @@ pub(super) fn estimate(rows: &[Value], now: util::Moment) -> Value {
                 continue;
             }
             projected["origin"] = json!("tripwire");
+            // A projected declaration cannot establish a same-task tripwire retry.
+            projected["task"] = Value::Null;
         }
         eligible_count += 1;
         match reason(rows, &projected, at) {
@@ -144,15 +227,11 @@ pub(super) fn estimate(rows: &[Value], now: util::Moment) -> Value {
             Some(Check::Withdrawals) => recheck += 1,
             None => continue,
         }
-        if util::parse_iso(field(first(r), "decided")).is_ok_and(|d| at <= d && d <= now) {
-            if label(r).is_some() {
-                answered += 1;
-            } else if r["state"] == "withdrawn" {
-                withdrawn += 1;
-            }
-        }
+        withdrawals.observe(r, at, now, &mut answered);
     }
+    let withdrawn = withdrawals.total();
     json!({"candidates":eligible_count,"prior_receipt":receipt,"prior_withdrawals":recheck,
+        "withdrawal_breakdown":withdrawals,
         "later_withdrawn":withdrawn,"later_answered":answered,"other":receipt+recheck-withdrawn-answered})
 }
 
@@ -220,15 +299,22 @@ pub(crate) fn check(
     };
     let rows = auth::requests(Some(project), &[]).ok()?;
     let checkout = paths::checkout(&project.root);
+    // Live evidence includes a refusal in this very second. Never hide it
+    // behind a suggestion to retry. The ordinary gate owns denial expiry.
+    // Historical estimates, separately, must not learn from tied answers.
     if rows.iter().any(|r| {
         r["checkout"] == checkout
-            && r["origin"] == "tripwire"
+            && matches!(field(r, "origin"), "tripwire" | "native")
             && r["command"] == command
-            && matches!(field(r, "state"), "approved" | "pending" | "needs-plan")
+            && matches!(
+                field(r, "state"),
+                "approved" | "pending" | "needs-plan" | "denied"
+            )
     }) {
         return None;
     }
     let current = json!({"scenario":decision.scenario,"scope":decision.scope,"project":auth::project_key(Some(project)),
+        "task":task,"rule":decision.rule,"fingerprint":decision.mark,
         "level":decision.level,"origin":"tripwire","checkout":checkout,"command":command});
     let now = util::now();
     let why = reason(&rows, &current, now)?;
@@ -240,6 +326,10 @@ pub(crate) fn check(
         return None;
     }
     let (cause, detail) = match why {
+        Check::PriorRequest if decision.rule == "shared-change.pull-request-merge" => (
+            "receipt",
+            "A related merge was already requested. Check the original checkout, receipt, PR head and actual merge result. A squash commit SHA can differ from the original head. Never reuse the earlier approval.",
+        ),
         Check::PriorRequest => (
             "receipt",
             "A related command was already requested. Check its original checkout, receipt and actual result. An answer cannot transfer to another command or checkout.",
@@ -296,7 +386,8 @@ fn follow_up(rows: &[Value], checks: &BTreeMap<&str, util::Moment>, now: util::M
             entry.1 = None;
         }
     }
-    let (mut filed, mut answered, mut withdrawn, mut elapsed) = (0, 0, 0, 0i64);
+    let (mut filed, mut answered, mut elapsed) = (0, 0, 0i64);
+    let mut withdrawals = Withdrawals::default();
     let (mut same_second, mut window_open, mut no_link_in_window) = (0, 0, 0);
     for (&key, &start) in checks {
         let Some(&(at, row)) = first_filing.get(key) else {
@@ -314,15 +405,11 @@ fn follow_up(rows: &[Value], checks: &BTreeMap<&str, util::Moment>, now: util::M
         filed += 1;
         elapsed += (at - start).num_seconds();
         let Some(row) = row else { continue };
-        if util::parse_iso(field(first(row), "decided")).is_ok_and(|d| at <= d && d <= now) {
-            if label(row).is_some() {
-                answered += 1;
-            } else if row["state"] == "withdrawn" && row["via"] == "asker" {
-                withdrawn += 1;
-            }
-        }
+        withdrawals.observe(row, at, now, &mut answered);
     }
+    let withdrawn = withdrawals.total();
     json!({"filed":filed,"answered":answered,"withdrawn":withdrawn,"unresolved":filed-answered-withdrawn,
+        "withdrawal_breakdown":withdrawals,
         "seconds_to_filing_total":elapsed,"same_second":same_second,"window_open":window_open,
         "no_link_in_window":no_link_in_window})
 }
@@ -380,6 +467,104 @@ mod tests {
             "created":util::iso(at(minute)),"decided":util::iso(at(minute+1)),"via":"asker","state":"withdrawn"})
     }
 
+    fn merge(minute: i64, command: &str) -> Value {
+        let mut row = sample(minute);
+        row["origin"] = json!("tripwire");
+        row["task"] = json!("T-demo");
+        row["rule"] = json!("shared-change.pull-request-merge");
+        row["scope"] = json!("pull-request-merge:org/shop");
+        row["command"] = json!(command);
+        row["fingerprint"] = json!(auth::fingerprint(command));
+        row["state"] = json!("used");
+        row["via"] = json!("channel:codex");
+        row["used"] = json!(util::iso(at(minute + 2)));
+        row
+    }
+
+    const PINNED: &str = "gh pr merge 12 -R org/shop --squash --match-head-commit 1111111111111111111111111111111111111111";
+
+    #[test]
+    fn approval_preflight_checks_only_the_exact_spent_merge_in_this_task() {
+        let _home = crate::testutil::Home::new("spent-merge-");
+        let prior = merge(0, PINNED);
+        let current = merge(4, PINNED);
+        let check = |row: &Value, c: &Value| reason(std::slice::from_ref(row), c, at(4));
+        assert_eq!(check(&prior, &current), Some(Check::PriorRequest));
+        let long = PINNED.replace("-R", "--repo");
+        assert_eq!(
+            check(&merge(0, &long), &merge(4, &long)),
+            Some(Check::PriorRequest)
+        );
+        for (key, value) in [
+            ("task", "T-next"),
+            ("project", "demo@b"),
+            ("level", "red"),
+            ("scope", "pull-request-merge:org/shop#other"),
+            ("rule", "shared-change.protected-push"),
+            ("fingerprint", "invalid"),
+            ("via", "asker"),
+            ("via", ""),
+            ("via", "channel:"),
+            ("via", "unknown"),
+            ("state", "approved"),
+            ("state", "denied"),
+        ] {
+            let mut bad = prior.clone();
+            bad[key] = json!(value);
+            assert_eq!(check(&bad, &current), None, "{key}={value}");
+        }
+        let mut no_task = current.clone();
+        no_task["task"] = json!("");
+        let mut earlier = prior.clone();
+        earlier["task"] = json!("");
+        assert_eq!(check(&earlier, &no_task), None);
+        for cmd in [
+            PINNED.replace("12 ", "13 "),
+            PINNED.replace("111", "222"),
+            PINNED.replace("org/shop", "org/other"),
+            PINNED.replace("--squash", "--merge"),
+            long,
+        ] {
+            assert_eq!(check(&prior, &merge(4, &cmd)), None, "{cmd}");
+        }
+        for cmd in [
+            PINNED.replace("-R org/shop ", ""),
+            PINNED.replace("org/shop", "org/other"),
+            PINNED.replace("12 ", "0 "),
+            PINNED.split_once(" --match").unwrap().0.to_owned(),
+        ] {
+            assert_eq!(check(&merge(0, &cmd), &merge(4, &cmd)), None, "{cmd}");
+        }
+        let mut refused = merge(1, PINNED);
+        refused["state"] = json!("denied");
+        assert_eq!(reason(&[prior, refused], &current, at(4)), None);
+    }
+
+    #[test]
+    fn approval_preflight_never_projects_a_future_merge_use_into_replay() {
+        let _home = crate::testutil::Home::new("spent-replay-");
+        let mut prior = merge(0, PINNED);
+        let count = |row: &Value, next| {
+            estimate(&[row.clone(), merge(next, PINNED)], at(300))["prior_receipt"].clone()
+        };
+        assert_eq!(count(&prior, 3), 1);
+        assert_eq!(count(&prior, 2), 0);
+        assert_eq!(count(&prior, 241), 1);
+        assert_eq!(count(&prior, 242), 0);
+        let mut declaration = merge(4, PINNED);
+        declaration["origin"] = json!("declared");
+        assert_eq!(
+            estimate(&[prior.clone(), declaration], at(300))["prior_receipt"],
+            0
+        );
+        prior.as_object_mut().unwrap().remove("used");
+        assert_eq!(count(&prior, 4), 0);
+        for used in ["invalid".to_owned(), util::iso(at(0)), util::iso(at(5))] {
+            prior["used"] = json!(used);
+            assert_eq!(count(&prior, 4), 0);
+        }
+    }
+
     #[test]
     fn approval_preflight_observes_only_prior_distinct_outcomes() {
         let mut rows = vec![sample(0), sample(2), sample(4)];
@@ -409,6 +594,80 @@ mod tests {
         rows.push(sample(9));
         assert_eq!(reason(&rows, &c, at(11)), None);
         assert_eq!(reason(&[sample(0), sample(0)], &c, at(6)), None);
+    }
+
+    #[test]
+    fn approval_preflight_requires_requester_withdrawals_without_answer_evidence() {
+        let candidate = sample(6);
+        let check = |rows: &[Value]| reason(rows, &candidate, at(6));
+        assert_eq!(check(&[sample(0), sample(2)]), Some(Check::Withdrawals));
+        for (key, value) in [
+            ("by", json!("unverified")),
+            ("by", json!(null)),
+            ("once", json!(true)),
+            ("external_merge_observation", json!(true)),
+            ("via", json!("")),
+            (
+                "prior_denial",
+                json!({"via":"tty","state":"denied","decided":util::iso(at(2))}),
+            ),
+        ] {
+            let mut row = sample(2);
+            row[key] = value;
+            assert_eq!(check(&[sample(0), row.clone()]), None, "{key}");
+            assert_eq!(check(&[sample(0), sample(2), row.clone()]), None, "{key}");
+            assert_eq!(check(&[row, sample(2), sample(0)]), None, "{key}");
+        }
+        let mut denial = sample(0);
+        denial["state"] = json!("denied");
+        denial["via"] = json!("tty");
+        assert_eq!(check(&[denial, sample(2), sample(4)]), None);
+    }
+
+    #[test]
+    fn approval_preflight_reports_the_same_withdrawal_evidence_in_replay_and_follow_up() {
+        let mut row = sample(4);
+        row["origin"] = json!("tripwire");
+        row["fingerprint"] = json!("mark");
+        let key = check_key(&row, "", "mark");
+        let checks = BTreeMap::from([(key.as_str(), at(3))]);
+        for (changes, bucket) in [
+            (json!({}), "requester_without_answer_evidence"),
+            (json!({"by":"unverified"}), "requester_after_answer"),
+            (
+                json!({"via":"","external_merge_observation":true}),
+                "automatic",
+            ),
+            (json!({"via":""}), "unknown"),
+            (
+                json!({"prior_denial":{"via":"tty","state":"denied","decided":util::iso(at(4))}}),
+                "requester_after_answer",
+            ),
+        ] {
+            let mut r = row.clone();
+            r.as_object_mut()
+                .unwrap()
+                .extend(changes.as_object().unwrap().clone());
+            let rows = [sample(0), sample(2), r];
+            let before = estimate(&rows, at(4));
+            assert_eq!(before["later_withdrawn"], 0);
+            assert_eq!(
+                before["later_answered"],
+                usize::from(changes.get("prior_denial").is_some())
+            );
+            let replay = estimate(&rows, at(5));
+            let observed = follow_up(&rows, &checks, at(5));
+            assert_eq!(replay["later_withdrawn"], 1);
+            assert_eq!(replay["later_answered"], 0);
+            assert_eq!(replay["other"], 0);
+            assert_eq!(observed["withdrawn"], 1);
+            assert_eq!(observed["unresolved"], 0);
+            assert_eq!(replay["withdrawal_breakdown"][bucket], 1);
+            assert_eq!(
+                replay["withdrawal_breakdown"],
+                observed["withdrawal_breakdown"]
+            );
+        }
     }
 
     #[test]

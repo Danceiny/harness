@@ -1,6 +1,6 @@
 //! Predict a verifiable outcome, never a person's consent. The journal is
 //! the only consumer at filing time. Nothing here can grant, defer or retry.
-use super::{family, field};
+use super::{family, field, Review};
 use crate::{auth, distillation::local, paths::Project, util};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -68,6 +68,7 @@ impl Features {
 struct Example<'a> {
     id: &'a str,
     opened: i64,
+    first_decision: Option<i64>,
     features: Features,
     withdrawn: bool,
 }
@@ -82,23 +83,38 @@ fn example(row: &Value, features: Features, now: i64) -> Option<Example<'_>> {
     if id.is_empty() || opened + WINDOW >= now {
         return None;
     }
-    let withdrawn = match field(row, "state") {
-        "pending" if field(row, "decided").is_empty() => false,
+    let (first_decision, withdrawn) = match field(row, "state") {
+        "pending"
+            if row.get("decided").is_none_or(|d| d == "") && row.get("prior_denial").is_none() =>
+        {
+            (None, false)
+        }
         "withdrawn" | "expired" | "used" | "approved" | "denied" => {
             let end = time(row, "decided")?;
             if end < opened || end > now {
                 return None;
             }
-            row["state"] == "withdrawn"
+            let first = if let Some(prior) = row.get("prior_denial") {
+                let denied = time(prior, "decided")?;
+                if prior["state"] != "denied" || !(opened..=end).contains(&denied) {
+                    return None;
+                }
+                denied
+            } else {
+                end
+            };
+            let withdrawn = row["state"] == "withdrawn"
                 && row["via"] == "asker"
                 && row.get("prior_denial").is_none()
-                && end < opened + WINDOW
+                && end < opened + WINDOW;
+            (Some(first), withdrawn)
         }
         _ => return None,
     };
     Some(Example {
         id,
         opened,
+        first_decision,
         features,
         withdrawn,
     })
@@ -240,6 +256,7 @@ pub(crate) fn prediction(project: &Project, request: &Value) -> Option<Value> {
         local::approval_snapshot(project).and_then(|model| model.predict(request, features));
     Some(
         json!({"version":VERSION, "key":binding(request), "input":features.code(),
+        "review":super::review_at_filing(project,field(request,"task")),
         "score_bp":score,"action":score.map(action).unwrap_or("unknown")}),
     )
 }
@@ -291,6 +308,7 @@ impl Metrics {
 struct Opening {
     input: u8,
     score: Option<u16>,
+    review: Review,
 }
 
 impl Opening {
@@ -306,7 +324,17 @@ impl Opening {
                 Some(bp)
             }
         };
-        Some(Self { input, score })
+        let review = match s["review"].as_str() {
+            Some("standard") => Review::Standard,
+            Some("high") => Review::High,
+            Some("unbound") => Review::Unbound,
+            _ => Review::Unknown,
+        };
+        Some(Self {
+            input,
+            score,
+            review,
+        })
     }
 
     fn features(self) -> Features {
@@ -336,13 +364,15 @@ pub(super) fn report(rows: &[Value], events: &[Value], now: util::Moment) -> Val
         logged
             .entry(key)
             .and_modify(|old: &mut Option<(i64, Opening)>| {
-                if old.is_some_and(|(_, prior)| prior != op) {
+                if *old != Some((at, op)) {
                     *old = None;
                 }
             })
             .or_insert(Some((at, op)));
     }
     let (mut total, mut scored, mut settled) = (0, 0, Metrics::default());
+    let (mut ambiguous_order, mut after_decision) = (0usize, 0usize);
+    let mut by_review = BTreeMap::<Review, Metrics>::new();
     let mut projects = BTreeMap::new();
     let mut times = Vec::new();
     for r in rows {
@@ -355,19 +385,40 @@ pub(super) fn report(rows: &[Value], events: &[Value], now: util::Moment) -> Val
                 .flatten()
                 .and_then(|(at, op)| {
                     let opened = time(r, "created")?;
-                    (at >= opened && at < opened + WINDOW).then_some(op)
+                    (at >= opened && at < opened + WINDOW).then_some((at, op))
                 })
         };
-        if let Some(op) = live {
+        if let Some((_, op)) = live {
             total += 1;
             scored += usize::from(op.score.is_some());
         }
-        let Some(x) = live.map(Opening::features).or_else(|| Features::read(r)) else {
+        let Some(x) = live
+            .map(|(_, op)| op.features())
+            .or_else(|| Features::read(r))
+        else {
             continue;
         };
         if let Some(row) = example(r, x, now) {
-            if let Some(op) = live {
-                settled.count(&row, op.score, None);
+            if let Some((at, op)) = live {
+                // Filing and logging are separate writes. Only a log strictly
+                // before the first decision proves a prospective prediction.
+                // An approved request can later be withdrawn. Its original
+                // decision time is overwritten, so a score before withdrawal
+                // need not have preceded the answer.
+                let overwritten = r["state"] == "withdrawn"
+                    && r.get("prior_denial").is_none()
+                    && (r.get("by").is_some() || r["once"] == true);
+                match row.first_decision {
+                    Some(end) if at > end => after_decision += 1,
+                    Some(end) if at == end || overwritten => ambiguous_order += 1,
+                    _ => {
+                        settled.count(&row, op.score, None);
+                        by_review
+                            .entry(op.review)
+                            .or_default()
+                            .count(&row, op.score, None);
+                    }
+                }
             }
             times.push(row.opened);
             projects
@@ -395,7 +446,9 @@ pub(super) fn report(rows: &[Value], events: &[Value], now: util::Moment) -> Val
     json!({"version": VERSION, "question":"asker_withdrawal", "window_seconds":WINDOW,
         "cutoff":cutoff, "rolling":rolling.report(), "frozen":frozen.report(),
         "observed":{"total":total,"scored":scored,"abstained":total-scored,
-        "unresolved":total-settled.total,"settled":settled.report()}})
+        "unresolved":total-settled.total,"ambiguous_order":ambiguous_order,
+        "after_decision":after_decision,"settled":settled.report(),
+        "settled_by_review":by_review.into_iter().map(|(k,v)|(k,v.report())).collect::<BTreeMap<_,_>>()}})
 }
 
 #[cfg(test)]
@@ -488,11 +541,71 @@ mod tests {
         assert!(snapshot.predict(&row(300, 1), x).is_none());
     }
 
+    fn opening(r: &Value, second: i64) -> Value {
+        json!({"kind":"auth.request","request":r["id"],"ts":util::iso(at(second)),
+            "approval_shadow":{"version":VERSION,"key":binding(r),"input":8,"score_bp":6750,"action":"check_first"}})
+    }
+
+    #[test]
+    fn approval_shadow_grades_only_predictions_logged_before_the_first_decision() {
+        let r = row(0, 10);
+        let observed = |r: &Value, second| {
+            report(std::slice::from_ref(r), &[opening(r, second)], at(60))["observed"].clone()
+        };
+        assert_eq!(observed(&r, 9)["settled"]["hit"], 1);
+        assert_eq!(observed(&r, 9)["settled_by_review"]["unknown"]["total"], 1);
+        for (key, value) in [("by", json!("unverified")), ("once", json!(true))] {
+            let mut overwritten = r.clone();
+            overwritten[key] = value;
+            let seen = observed(&overwritten, 2);
+            assert_eq!(seen["ambiguous_order"], 1);
+            assert_eq!(seen["scored"], 1);
+            assert_eq!(seen["settled"]["total"], 0);
+        }
+        for (second, key) in [(10, "ambiguous_order"), (20, "after_decision")] {
+            let result = observed(&r, second);
+            assert_eq!(result["scored"], 1);
+            assert_eq!(result[key], 1);
+            assert_eq!(result["unresolved"], 1);
+            assert_eq!(result["settled"]["total"], 0);
+            assert_eq!(result["settled"]["hit"], 0);
+            assert!(result["settled"]["brier"].is_null());
+        }
+        for second in [-1, 30, 61] {
+            assert_eq!(observed(&r, second)["total"], 0);
+        }
+
+        let mut pending = r.clone();
+        pending["state"] = json!("pending");
+        pending["decided"] = json!("");
+        assert_eq!(observed(&pending, 0)["settled"]["total"], 1);
+        pending["decided"] = json!(42);
+        assert_eq!(observed(&pending, 0)["settled"]["total"], 0);
+
+        let mut revised = row(0, 25);
+        revised["state"] = json!("approved");
+        revised["via"] = json!("tty");
+        revised["prior_denial"] = json!({"state":"denied","decided":util::iso(at(10))});
+        assert_eq!(observed(&revised, 9)["settled"]["total"], 1);
+        assert_eq!(observed(&revised, 10)["ambiguous_order"], 1);
+        assert_eq!(observed(&revised, 11)["after_decision"], 1);
+        for invalid in [
+            json!(util::iso(at(-1))),
+            json!(util::iso(at(26))),
+            json!("bad"),
+        ] {
+            revised["prior_denial"]["decided"] = invalid;
+            assert_eq!(observed(&revised, 0)["settled"]["total"], 0);
+        }
+        for r in [row(0, -1), row(0, 61)] {
+            assert_eq!(observed(&r, 0)["settled"]["total"], 0);
+        }
+    }
+
     #[test]
     fn approval_shadow_joins_the_original_filing_and_never_backfills_a_prediction() {
         let mut r = row(0, 10);
-        let mut e = json!({"kind":"auth.request","request":r["id"],"ts":r["created"],
-            "approval_shadow":{"version":VERSION,"key":binding(&r),"input":8,"score_bp":6750,"action":"check_first"}});
+        let mut e = opening(&r, 0);
         let live = |row: &Value, events: &[Value], n| {
             report(std::slice::from_ref(row), events, at(n))["observed"].clone()
         };
@@ -504,6 +617,10 @@ mod tests {
         let observed = live(&r, &[e.clone(), e.clone()], 31);
         assert_eq!(observed["total"], 1);
         assert_eq!(observed["settled"]["hit"], 1);
+        let late = opening(&r, 20);
+        for events in [[e.clone(), late.clone()], [late, e.clone()]] {
+            assert_eq!(live(&r, &events, 31)["total"], 0);
+        }
         let mut conflict = e.clone();
         conflict["approval_shadow"]["score_bp"] = json!(9900);
         assert_eq!(live(&r, &[e.clone(), conflict], 31)["total"], 0);

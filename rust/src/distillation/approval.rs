@@ -1,5 +1,6 @@
 //! Local, advisory only. Rebuild from retained answers so withdrawal and
 //! retention take effect without a second copy of the authorization ledger.
+mod merge;
 pub(crate) mod preflight;
 pub(crate) mod shadow;
 use super::evaluation::Rule;
@@ -223,6 +224,8 @@ fn replay(rows: &[Value], now: util::Moment) -> Value {
     let mut baseline = Score::default();
     let mut states = BTreeMap::new();
     let mut adaptive = Score::default();
+    let mut pilot = merge::Pilot::new(&data);
+    let (mut sparse, mut conflicting, mut missing_context) = (0usize, 0usize, 0usize);
     let mut frozen = Score::default();
     let mut validation_denied = 0;
     let mut cold = 0;
@@ -256,7 +259,7 @@ fn replay(rows: &[Value], now: util::Moment) -> Value {
         };
         *states.entry(state).or_insert(0usize) += 1;
     }
-    for c in &data {
+    for (index, c) in data.iter().enumerate() {
         let h = history(
             &data,
             c.opened,
@@ -267,7 +270,21 @@ fn replay(rows: &[Value], now: util::Moment) -> Value {
         if h.scenario.yes + h.scenario.no == 0 {
             cold += 1
         }
-        adaptive.observe(h.predict(), c.yes);
+        let prediction = h.predict();
+        if prediction.is_none() {
+            if ["project", "scenario", "scope"]
+                .iter()
+                .any(|k| field(c.row, k).is_empty())
+            {
+                missing_context += 1;
+            } else if h.scenario.yes > 0 && h.scenario.no > 0 {
+                conflicting += 1;
+            } else if h.scenario.yes + h.scenario.no > 0 {
+                sparse += 1;
+            }
+        }
+        adaptive.observe(prediction, c.yes);
+        pilot.observe(&data, index, c.opened, prediction, false);
         if let Some(split) = cutoff.filter(|t| c.opened >= *t) {
             let prior = history(
                 &data,
@@ -277,6 +294,7 @@ fn replay(rows: &[Value], now: util::Moment) -> Value {
                 field(c.row, "scope"),
             );
             frozen.observe(prior.predict(), c.yes);
+            pilot.observe(&data, index, split, prior.predict(), true);
             validation_denied += usize::from(!c.yes);
         }
         exact.observe(h.exact.unanimous(), c.yes);
@@ -298,6 +316,9 @@ fn replay(rows: &[Value], now: util::Moment) -> Value {
         "reconsidered":rows.iter().filter(|r|r.get("prior_denial").is_some()).count(),
         "unknown":unknown,"invalid_timing":invalid,"duplicate_rows":duplicates,
         "cold_start":cold,"adaptive":adaptive,
+        "abstention_causes":{"unseen":cold-missing_context,"missing_context":missing_context,
+            "sparse":sparse,"conflict":conflicting},
+        "merge_hypothesis":pilot.report(data.len(),tested,validation_denied),
         "holdout":{"start":cutoff.map(util::iso),"total":tested,"denied":validation_denied,"adaptive":frozen},
         "routing_estimate":routing(rows,now),
         "preflight_estimate":preflight::estimate(rows,now),
@@ -371,22 +392,49 @@ pub(crate) fn report(project: &Project, everywhere: bool) -> util::Result<Value>
     Ok(result)
 }
 
-fn high_bar(project: &Project, task_id: &str) -> bool {
+// The same review requirement drives live routing and the filing-time
+// observation. Never reconstruct an earlier review from today's task.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum Review {
+    Unbound,
+    Unknown,
+    Standard,
+    High,
+}
+
+fn review_at_filing(project: &Project, task_id: &str) -> Review {
     let task = if task_id.is_empty() {
         tasks::focused_in(&project.root)
     } else if task_id.starts_with("T-") && !task_id.contains(['/', '\\']) {
         tasks::load(task_id).ok()
     } else {
-        return true;
+        return Review::Unknown;
     };
     let Some(task) = task else {
-        return !task_id.is_empty();
+        return if task_id.is_empty() {
+            Review::Unbound
+        } else {
+            Review::Unknown
+        };
     };
-    interrogate::required_for(Some(project), &task)
+    if interrogate::required_for(Some(project), &task)
         || !matches!(
             Layer::parse(&task.layer),
             Ok(Layer::Entry | Layer::Task | Layer::Module)
         )
+    {
+        Review::High
+    } else {
+        Review::Standard
+    }
+}
+
+fn high_bar(project: &Project, task_id: &str) -> bool {
+    matches!(
+        review_at_filing(project, task_id),
+        Review::High | Review::Unknown
+    )
 }
 
 pub(crate) fn advice(

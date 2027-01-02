@@ -6717,6 +6717,115 @@ mod command_tests {
     }
 
     #[test]
+    fn approval_preflight_spent_merge_rechecks_the_result_once_at_the_original_bar() {
+        for (layer, review, refusal) in [
+            ("task", "standard", None),
+            ("system", "high", None),
+            ("task", "standard", Some(false)),
+            ("task", "standard", Some(true)),
+        ] {
+            let mut sandbox = Sandbox::new("merge-observe-");
+            sandbox.home.set_more("HARNESS_DISTILL", "on");
+            sandbox.policy("[defaults]\nauto_after = 0\n");
+            sandbox.at("2026-12-18T09:00:00Z");
+            sandbox.ok(
+                "task new",
+                &[
+                    "Check delivery",
+                    "--layer",
+                    layer,
+                    "--dod",
+                    "Check the result",
+                ],
+            );
+            let project = sandbox.project();
+            let log = sandbox.repo.join("delivered");
+            config::set_value(
+                &paths::engineer_config(),
+                "notify",
+                "command",
+                &json!(format!("cat >> {}", shell::quote(&log.to_string_lossy()))),
+            )
+            .unwrap();
+            agent_merge(&mut sandbox, PINNED_MERGE).ends_with("pending", auth::EXIT_ASK);
+            let row = auth::pending(Some(&project)).unwrap().remove(0);
+            assert!(!text_of(&row, "task").is_empty());
+            sandbox.at("2026-12-18T09:01:00Z");
+            let id = row["id"].as_str().unwrap();
+            sandbox
+                .human("auth approve", &[id, "--once"])
+                .ends_with("one use", EXIT_OK);
+            let d = auth::gate(
+                Some(&project),
+                "Bash",
+                PINNED_MERGE,
+                "",
+                "test",
+                "",
+                "tool",
+                false,
+                None,
+                "",
+                None,
+                None,
+            )
+            .unwrap();
+            assert_eq!(d.action, auth::ALLOW);
+            assert_eq!(auth::get_request(id).unwrap()["state"], "used");
+            sandbox.at("2026-12-18T09:02:00Z");
+            let before = fs::read(&log).unwrap();
+            let report = crate::distillation::approval::report(&project, false).unwrap();
+            assert_eq!(
+                report["shadow"]["observed"]["settled_by_review"][review]["total"], 1,
+                "{report}"
+            );
+            if let Some(native) = refusal {
+                // Direct gate calls do not consult the preflight cache.
+                let next = auth::gate(
+                    Some(&project),
+                    "Bash",
+                    PINNED_MERGE,
+                    "",
+                    "test",
+                    "",
+                    "tool",
+                    native,
+                    None,
+                    "",
+                    None,
+                    None,
+                )
+                .unwrap();
+                assert_eq!(next.action, auth::ASK);
+                sandbox
+                    .human("auth deny", &[next.request["id"].as_str().unwrap()])
+                    .ends_with("no", EXIT_OK);
+                agent_merge(&mut sandbox, PINNED_MERGE)
+                    .ends_with("same-second refusal wins", auth::EXIT_DENY);
+                assert!(auth::pending(Some(&project)).unwrap().is_empty());
+                continue;
+            }
+            if layer == "task" {
+                agent_merge(&mut sandbox, PINNED_MERGE)
+                    .ends_with("check actual result", auth::EXIT_ASK)
+                    .says("No approval requested");
+                assert_eq!(fs::read(&log).unwrap(), before);
+                assert!(auth::pending(Some(&project)).unwrap().is_empty());
+            }
+            // A high-bar task goes straight to the normal gate. A retry of
+            // a standard task does too. Neither can reuse the spent answer.
+            agent_merge(&mut sandbox, PINNED_MERGE)
+                .ends_with("fresh pending", auth::EXIT_ASK)
+                .says("Waiting for the human");
+            assert!(fs::read(&log).unwrap().len() > before.len());
+            let pending = auth::pending(Some(&project)).unwrap();
+            assert_eq!(pending.len(), 1);
+            assert_ne!(pending[0]["id"], id);
+            assert_eq!(auth::get_request(id).unwrap()["state"], "used");
+        }
+    }
+
+    #[test]
     fn approval_preflight_respects_an_exact_refusal_on_both_paths() {
         let mut sandbox = Sandbox::new("merge-refusal-");
         sandbox.home.set_more("HARNESS_DISTILL", "on");

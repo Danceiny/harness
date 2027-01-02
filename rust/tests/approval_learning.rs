@@ -129,6 +129,7 @@ fn approval_shadow_learns_without_changing_authorization() {
     assert!(prompt.contains(id) && retry.contains(id));
     let prediction = &logged[0]["approval_shadow"];
     assert_eq!(prediction["version"], 1);
+    assert_eq!(prediction["review"], "unbound");
     assert!(prediction["score_bp"].as_u64().unwrap() <= 10_000);
     assert_eq!(prediction["action"], "check_first");
     let actual: Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
@@ -217,4 +218,65 @@ fn replay_uses_only_answers_known_at_request_time_and_leaves_authority_untouched
     assert_eq!(combined["correct"], 1);
     assert_eq!(combined["abstained"], 5);
     assert_eq!(fs::read(path).unwrap(), bytes);
+}
+
+#[test]
+fn approval_replay_compares_bounded_and_override_merges_without_acting() {
+    let home = Home::new();
+    let bin = env!("CARGO_BIN_EXE_harness");
+    let project = format!("demo@{}", harness::paths::place(&home.0.join("user/repo")));
+    let mut ledger = json!({"requests": {}, "grants": [], "streaks": {}, "agents": []});
+    for i in 0..10 {
+        let id = format!("R-20270101-{i:06x}");
+        let override_flag = if i % 2 == 1 { "--admin " } else { "" };
+        let command = format!(
+            "gh pr merge {} -R acme/shop --merge {override_flag}--match-head-commit {:040x}",
+            i + 1,
+            i + 11
+        );
+        ledger["requests"][&id] = json!({
+            "id":id, "project":project, "checkout":"here", "task":"T-demo",
+            "scenario":"shared-change","level":"scenario","origin":"tripwire",
+            "rule":"shared-change.pull-request-merge","scope":"pull-request-merge:acme/shop",
+            "what":"private-fixture","command":command, "fingerprint":harness::auth::fingerprint(&command),
+            "created":format!("2027-01-01T23:{i:02}:00Z"),"decided":format!("2027-01-01T23:{i:02}:01Z"),
+            "state":if i%2==1 {"denied"} else {"used"},"via":"chat"
+        });
+    }
+    let path = home.0.join("home/engineers/default/auth.json");
+    let score = |ledger: &Value| {
+        let before = serde_json::to_vec(ledger).unwrap();
+        fs::write(&path, &before).unwrap();
+        let output = home.run(bin, &["auth", "replay"]);
+        assert_eq!(fs::read(&path).unwrap(), before);
+        let out = String::from_utf8(output).unwrap();
+        assert!(!out.contains("acme/shop") && !out.contains("private-fixture"));
+        serde_json::from_str::<Value>(&out).unwrap()
+    };
+    let report = score(&ledger);
+    let pilot = &report["merge_hypothesis"];
+    assert_eq!(pilot["rolling"]["correct"], 10);
+    assert_eq!(pilot["holdout"]["correct"], 2);
+    assert_eq!(pilot["target_met"], true);
+    assert_eq!(report["target_met"], false);
+    assert!(report["interruptions_saved"].is_null());
+    // Flip only a held-out decision. A plausible pinned PR can still be refused.
+    ledger["requests"]["R-20270101-000008"]["state"] = json!("denied");
+    let changed = score(&ledger);
+    let pilot = &changed["merge_hypothesis"];
+    assert_eq!(pilot["rolling"]["false_positive"], 1);
+    assert_eq!(pilot["holdout"]["false_positive"], 1);
+    assert_eq!(pilot["target_met"], false);
+    // The last forecast must change in rolling evaluation, but the frozen
+    // split cannot learn of a refusal inside that same split.
+    ledger["requests"]["R-20270101-000009"]["command"] =
+        ledger["requests"]["R-20270101-000008"]["command"].clone();
+    ledger["requests"]["R-20270101-000009"]["fingerprint"] =
+        ledger["requests"]["R-20270101-000008"]["fingerprint"].clone();
+    let challenged = score(&ledger);
+    let pilot = &challenged["merge_hypothesis"];
+    assert_eq!(pilot["challenged"], 1);
+    assert_eq!(pilot["rolling"]["abstained"], 1);
+    assert_eq!(pilot["holdout"]["false_positive"], 2);
+    assert_eq!(pilot["target_met"], false);
 }

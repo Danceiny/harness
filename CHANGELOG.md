@@ -20,6 +20,19 @@ All notable changes to this project are recorded here. The format follows
 - Refuse verification reuse when a directory name also matches another submodule with a Git ref description. <!-- cli fix submodule-path-collision -->
 - Show how each lane obtained its checkout in the lane list and JSON output, including caller-supplied worktrees. <!-- cli feature lane-list-backend -->
 
+## [Desktop 0.0.5] - 2027-01-02
+Changes in the bundled CLI since Desktop 0.0.4.
+- Select every permitted category for a connected team in one step. <!-- desktop feature bundled005-all -->
+- The full consent prompt explains that a list replaces the selection. <!-- desktop fix bundled005-subset -->
+- Verify the persisted choice and show effective coverage after enrollment. <!-- desktop fix bundled005-receipt -->
+- Status names missing categories separately from the administrative ceiling. <!-- desktop feature bundled005-missing -->
+- Separate explicit refusals from incomplete acceptance checks with the same exit code. <!-- desktop fix bundled005-refusal -->
+- Local preview distinguishes classified results from older attempts. <!-- desktop feature bundled005-preview -->
+- Share aggregate acceptance results only with operation reporting enabled. <!-- desktop feature bundled005-reporting -->
+- Manual drive, scheduled work and lanes now exclude duplicate execution on a checkout. <!-- desktop fix bundled005-simultaneous -->
+- A surviving runner group keeps its claim even when the driver exits. <!-- desktop fix bundled005-orphan -->
+- Do not create execution lock files for homes without claims. <!-- desktop fix bundled005-idle -->
+
 ## [0.2.28] - 2027-01-02
 - Enable all permitted categories in one action for an existing team connection. <!-- cli feature enable-team-all -->
 - Remove the partial selection example from the full consent prompt and explain exact replacement. <!-- cli fix explicit-subset -->

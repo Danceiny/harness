@@ -65,6 +65,21 @@ export function registerPanel(orca, make = client) {
     if (!session || !input?.token || session.token !== input.token) return {reconnect:true}
     const {workspaceId, command, args, more} = input
     if (session.workspaceId !== workspaceId || !await here(workspaceId,ctx) || session !== sessions.get(id)) return changed()
+    // This operation is bound to the current, token-authenticated frame.
+    // Only the CLI may resolve a receiver or apply a human choice.
+    if (!more && command === 'enable_org_statistics') {
+      if (!args || typeof args !== 'object' || Array.isArray(args) || Object.keys(args).length)
+        return error('Organization setup takes no input.')
+      const terminal = await orca.host.call('terminal.create', {
+        workspaceId, title:'Harness · Organization statistics',
+        command:'sh -ec \'export PATH="$HOME/.local/share/harness/orca/bin:$HOME/.local/bin:$HOME/.local/share/harness/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"; harness telemetry enable --all\''
+      })
+      if (orca.host.has('terminal.focus') && await here(workspaceId,ctx)) {
+        try { await orca.host.call('terminal.focus', {terminalId:terminal.terminalId}) }
+        catch { /* The tab already exists. Never launch a second command. */ }
+      }
+      return {ok:true,value:null}
+    }
     let job = more
     if (!job) {
       if (!commands.has(command) || !args || typeof args !== 'object' || Array.isArray(args))

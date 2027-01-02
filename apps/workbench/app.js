@@ -714,6 +714,39 @@ function choose(key, reveal = true) {
   if (reveal) document.querySelector('.ticket[aria-current]')?.scrollIntoView({ block: 'nearest' })
 }
 const syncTime = () => tr('已同步 ', 'Synced ') + new Date(state.readAt).toLocaleTimeString(state.lang, { hour:'2-digit', minute:'2-digit', hour12:false })
+// Enrollment is a deliberate, local action. No store lookup, prompt or CLI
+// invocation on page load, including for users who chose local-only mode.
+function statistics(data) {
+  if (!tauri || onPhone || state.demo || state.problem || !data) return
+  const projects = new Map()
+  if (!panel) for (const task of data.open) {
+    if (task.root && !projects.has(task.root)) projects.set(task.root, task.id)
+  }
+  if (!panel && !projects.size) return
+  const selectProject = !panel && el('select', {'aria-label':tr('项目目录','Project folder')},
+    projects.size > 1 && el('option', {value:'',disabled:true,selected:true},tr('选择项目','Choose project')),
+    [...projects].map(([root]) => el('option', {value:root},root)))
+  return el('details', {'data-key':'org-sharing',class:'org-sharing'},
+    el('summary', {}, tr('组织统计设置','Organization statistics')),
+    el('p', {}, tr('向所选项目所属组织共享全部允许类别的汇总统计。首次加入请在终端核对接收地址。',
+      'Share all permitted aggregate categories with the selected project’s organization. Review the recipient in the terminal on first use.')),
+    selectProject,
+    button('org-enable',tr('开启全部组织统计','Share all with organization'),async event => {
+      const control = event.currentTarget
+      const root = selectProject && selectProject.value
+      if (!panel && !projects.has(root)) {
+        say(tr('请先选择项目。','Choose a project first.'), 'error')
+        return
+      }
+      control.disabled = true
+      try {
+        await tauri.core.invoke('enable_org_statistics', panel ? {} : {id:projects.get(root),root})
+        say(tr('请在终端查看实际生效范围。','Check the terminal for the effective selection.'))
+      } catch (error) { say(wrong(error), 'error') }
+      finally { control.disabled = false }
+    }))
+}
+
 function sidebar(data) {
   const c = captions()
   const navigate = (key, glyph, amount) => button('nav-' + key,
@@ -743,6 +776,7 @@ function sidebar(data) {
         navigate('all','layers'), tauri && navigate('bulletins','list'), tauri && navigate('team','team'), tauri && navigate('impact','chart'),
         tauri && navigate('governance','history')
       ]),
+      statistics(data),
       projects.size > 0 && el('section', { class:'projects' }, el('h2', {},tr('项目','Projects')),
         [...projects].sort((a,b) => b[1]-a[1]).map(([name, total]) =>
           button('project-' + name, [txt('', 'dot tone-' + [...name].reduce((n,ch) => (n*31+ch.codePointAt(0))%6, 0)),cut(name),txt(total,'num')],

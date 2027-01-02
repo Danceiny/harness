@@ -462,3 +462,8 @@
 .governance table { width:100%; font-variant-numeric:tabular-nums; border-collapse:collapse; text-align:right; }
 .governance :is(th,td) { border-bottom:1px solid var(--line); white-space:nowrap; padding:7px; }
 .governance :is(th,td):first-child { text-align:left; }
+
+.desktop .org-sharing { margin:10px 7px; font-size:12px; color:var(--dim); }
+.desktop .org-sharing summary { cursor:pointer; }
+.desktop .org-sharing p { margin:8px 0; }
+.desktop #bar .org-sharing :is(select,button) { display:block; width:100%; margin:6px 0; white-space:normal; color:var(--text); background:var(--paper); }

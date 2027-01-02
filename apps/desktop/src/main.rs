@@ -3,6 +3,7 @@
 //! their own terminal. A paired phone gets the same, through this app. Close it and harness works as before.
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
+mod enrollment;
 mod harness;
 #[cfg(target_os = "macos")]
 mod install_update;
@@ -150,6 +151,23 @@ fn check_merge(app: AppHandle, id: String, revision: String, number: u32) -> Opt
         return None;
     }
     merge::lookup(&board, row, number)
+}
+
+#[tauri::command(async)]
+fn enable_org_statistics(app: AppHandle, id: String, root: String) -> Result<(), Problem> {
+    {
+        let desk = app.state::<Desk>();
+        let shown = desk.lock();
+        if !shown
+            .recent
+            .as_ref()
+            .is_some_and(|(_, reading)| reading.problem.is_none())
+        {
+            return Err(harness::failed("Refresh the board first."));
+        }
+        enrollment::checkout(&shown.board, &id, &root)?;
+    }
+    enrollment::open(&binary()?, &root)
 }
 
 #[tauri::command(async)]
@@ -493,6 +511,7 @@ fn main() {
             accept,
             check_merge,
             setup_approvals,
+            enable_org_statistics,
             evidence,
             handoff,
             decide,

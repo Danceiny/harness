@@ -18,7 +18,11 @@ function bridge(t, call) {
     async request(name, input) { return wire(await handlers.get(name)(wire(input),ctx)) }
   }
   const harness = {
-    host:{call:async name => {
+    host:{has:()=>false,call:async (name, args) => {
+      if (name==='terminal.create') {
+        host.launches.push(args)
+        return {terminalId:'test'}
+      }
       assert.equal(name,'workspace.readContext')
       return {...host}
     }},
@@ -81,4 +85,19 @@ test('a dropped continuation never replays an accepted operation', async t => {
   }
   await assert.rejects(requestWorkbench('team',{},'a'),/restarted/)
   assert.equal(writes,1)
+})
+
+test('only the current frame can open the fixed organization setup terminal', async t => {
+  const {host,plugin} = bridge(t, () => assert.fail('must use a human terminal'))
+  host.launches=[]
+  const command='enable_org_statistics'
+  assert.deepEqual(await plugin.request('harness.workbench',{workspaceId:'a',command,args:{}}),{reconnect:true})
+  assert.equal((await requestWorkbench(command,{root:'/other'},'a')).ok,false)
+  assert.equal(host.launches.length,0)
+  assert.equal((await requestWorkbench(command,{},'a')).ok,true)
+  assert.equal(host.launches[0].workspaceId,'a')
+  assert.match(host.launches[0].command,/harness telemetry enable --all'/)
+  host.workspaceId='b'
+  assert.equal((await requestWorkbench(command,{},'a')).ok,false)
+  assert.equal(host.launches.length,1)
 })

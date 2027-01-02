@@ -4,9 +4,10 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Harness</title>
+    <link rel="stylesheet" href="startup.css" />
     <link rel="stylesheet" href="style.css" />
     <link rel="stylesheet" href="desk.css" />
-    <script type="module" src="app.js"></script>
+    <script type="module" src="startup.js"></script>
   </head>
   <body>
     <header id="bar"></header>
@@ -16,10 +17,13 @@
       <button id="dismiss-feedback" type="button" hidden>×</button>
     </div>
     <main id="view" tabindex="-1">
-      <div class="first-paint" role="status">
-        <img src="mark.svg" width="40" height="40" alt="" />
-        <strong>Harness</strong>
-        <span>正在打开工作区… · Opening workspace…</span>
+      <div id="startup">
+        <aside aria-hidden="true"><strong>Harness</strong><i></i><i></i><i></i><i></i><i></i><i></i></aside>
+        <section>
+          <p><span id="startup-status" role="status">正在打开工作区… · Opening workspace…</span>
+            <a href="./index.html">重新加载 · Reload</a></p>
+          <div aria-hidden="true"><b></b><b></b><b></b><b></b><b></b><b></b></div>
+        </section>
       </div>
     </main>
   </body>

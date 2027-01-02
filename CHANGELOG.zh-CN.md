@@ -6,6 +6,9 @@
 
 ## [Unreleased]
 
+- **`harness schedule` 预览逐行解释调度结果：每个就绪任务写明选中或未选中的原因，每行带依赖链与排序依据，同一快照始终输出逐字节相同的 JSON，不启动进程也不消耗模型调用（Refs [#708](https://github.com/Danceiny/harness/issues/708)）。** <!-- cli feature schedule-preview-explanation -->
+  每个就绪行新增 `ordering_basis`：比较器实际用到的依据（`priority <级别> (<来源>): <理由>`、分数及五部分、等待加分、损害来源或依赖已满足、平局规则行，以及人工指定顺序；`--rank rec05` 下为车道规则、损害分解 `实际损害 N = 直接 a + 继承 b（来源：…）` 与相邻理由）。未被选中的就绪行用 `not_selected` 写明文字原因（`capacity: higher-ranked … took the 2 available slot(s) (cap 2, occupied 0)`、`workspace reserved: higher-ranked … took this workspace's slot first`、`pass or model budget: model_limit: over_budget`、`paused: stop (harness schedule --stop)` / `paused: governance (governance paused)`、`incomplete inventory: …`），`deferred` 的代码保持不变；既有的等待原因也保持不变。每个就绪行与等待行都带 `dependency_chain`：沿 `needs` 展开到根（`T-mid needs T-root (done)`、`T-gone needs T-missing (missing)`），循环在闭合处写成 `(…, cycle)` 并由 `cycle` 保存环路，绝不挂死；顶层 `ranking` 为 `priority` 或 `rec05`。预览保持确定（同一快照两次调用逐字节一致）、不启动任何进程（压力采样改为在进程内读取内核计数，不再运行 `memory_pressure`、`sysctl`、`vm_stat`）、不写工程师目录下的任何文件（任务记录、焦点、schedule 台账、模型轮次文件），也不消耗模型额度。`cargo test --test schedule_preview` 用真实二进制在临时 home 里逐项验证。
+
 ## [0.2.31] - 2027-01-02
 - 文件系统报告删除后文件仍存在，或读取被忽略的依赖元数据失败时，LayerFS 会要求重新核验。 <!-- cli fix layerfs-unreadable-dependency -->
 - 同一次任务复核只查找一次嵌套仓库，基本功检查与测试检查共用本次结果。再次打开时会重新查找。 <!-- cli fix review-shared-roots -->

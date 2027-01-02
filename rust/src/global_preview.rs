@@ -272,8 +272,12 @@ fn rank_with(all: &[Task], now: Moment, rec05: bool) -> Result<Value> {
         ready.push((key, row));
     }
     ready.sort_by(|(left, _), (right, _)| left.cmp(right));
+    let stated = if legacy {
+        Vec::new()
+    } else {
+        order::stated_ids()
+    };
     if !legacy {
-        let stated = order::stated_ids();
         order::apply_stated(&mut ready, |((level, _, _, _, _, _, id), _)| {
             if *level == "P0" {
                 return None;
@@ -285,12 +289,187 @@ fn rank_with(all: &[Task], now: Moment, rec05: bool) -> Result<Value> {
     let mut waiting: Vec<Value> = waiting;
     if rec05 {
         apply_rec05(&mut ready, &mut waiting, &by_id, now);
+    } else {
+        // A3 (#708): every ready row says why it stands where it does, in the priority order.
+        for row in ready.iter_mut() {
+            let Some(id) = row["id"].as_str().map(str::to_string) else {
+                continue;
+            };
+            let (Some(task), Some(decision)) = (by_id.get(id.as_str()), decisions.get(&id)) else {
+                continue;
+            };
+            let basis = priority_basis(row, task, decision, &heard, &stated, legacy);
+            row["ordering_basis"] = json!(basis);
+        }
     }
+    // A3 (#708): every row carries its `needs` chain to its roots; a cycle is named where it
+    // closes and that branch stops, so a cycle can neither hang nor expand forever.
+    annotate_chains(&mut ready, &mut waiting, &by_id);
     let mut report = json!({"ready":ready, "waiting":waiting});
+    // A3 (#708): which ordering produced the list, so a reader can cite the right rules.
+    report["ranking"] = json!(if rec05 { "rec05" } else { "priority" });
     if legacy {
         report["promote_after_seconds"] = json!(14_400);
     }
     Ok(report)
+}
+
+/// A3 (#708): the priority ordering's reasons for one ready row, in the order the comparator
+/// uses them: priority level and why, score and its parts (descending), the wait bonus, harm
+/// sources and satisfied dependencies, then the shared tie-breaks and any human stated order.
+fn priority_basis(
+    row: &Value,
+    task: &Task,
+    decision: &priority::Decision,
+    heard: &std::collections::HashMap<String, String>,
+    stated: &[String],
+    legacy: bool,
+) -> Vec<String> {
+    let id = row["id"].as_str().unwrap_or("");
+    let sources: Vec<&str> = row["harm_sources"]
+        .as_array()
+        .map(|list| list.iter().filter_map(Value::as_str).collect())
+        .unwrap_or_default();
+    let mut basis = Vec::new();
+    if legacy {
+        if row["promoted"] == true {
+            basis.push("legacy order: wait threshold reached (ready ≥ 4h)".into());
+        } else {
+            basis.push("legacy order: harm sources, then ready since, then deadline".into());
+        }
+        basis.push(format!(
+            "harm sources: {}",
+            if sources.is_empty() {
+                "none".to_string()
+            } else {
+                sources.join(", ")
+            }
+        ));
+    } else {
+        basis.push(format!(
+            "priority {} ({}): {}",
+            row["priority"].as_str().unwrap_or(""),
+            row["priority_source"].as_str().unwrap_or(""),
+            row["priority_reason"].as_str().unwrap_or("")
+        ));
+        let p = &decision.points;
+        basis.push(format!(
+            "score {} = impact {} + delay {} + dependencies {} + intent {} + waiting {}",
+            decision.score, p.impact, p.delay, p.dependencies, p.intent, p.waiting
+        ));
+        basis.push(format!(
+            "wait bonus {} (ready since {})",
+            row["wait_bonus"].as_u64().unwrap_or(0),
+            row["ready_since"].as_str().unwrap_or("")
+        ));
+        if sources.is_empty() {
+            basis.push("dependencies satisfied".into());
+        } else {
+            basis.push(format!("ongoing harm from {}", sources.join(", ")));
+        }
+        if task.needs.is_empty() {
+            basis.push("no dependencies".into());
+        } else {
+            basis.push(format!("dependencies done: {}", task.needs.join(", ")));
+        }
+    }
+    let deadline = row["deadline"]
+        .as_str()
+        .map(str::to_string)
+        .unwrap_or_else(|| "none".into());
+    let heard_at = heard.get(id).cloned().unwrap_or_default();
+    basis.push(format!(
+        "tie-break: deadline {deadline} (earliest), human message {} (latest), created {}, id {id}",
+        if heard_at.is_empty() {
+            "none".into()
+        } else {
+            heard_at
+        },
+        task.created
+    ));
+    if !legacy && row["priority"] != "P0" {
+        if let Some(at) = stated.iter().position(|named| named == id) {
+            basis.push(format!(
+                "human stated order: position {} of {}",
+                at + 1,
+                stated.len()
+            ));
+        }
+    }
+    basis
+}
+
+/// A3 (#708): `dependency_chain` on every ready and waiting row, following `needs` towards the
+/// roots; a missing task is named `missing`, a done task stops the chain, and a cycle is written
+/// `(…, cycle)` and stops that branch. `cycle` holds the closed loop when one was met.
+fn annotate_chains(ready: &mut [Value], waiting: &mut [Value], by_id: &BTreeMap<&str, &Task>) {
+    for row in ready.iter_mut().chain(waiting.iter_mut()) {
+        let Some(id) = row["id"].as_str().map(str::to_string) else {
+            continue;
+        };
+        let (lines, cycle) = dependency_chain(&id, by_id);
+        row["dependency_chain"] = json!(lines);
+        if row.get("cycle").is_none() {
+            if let Some(cycle) = cycle {
+                row["cycle"] = json!(cycle);
+            }
+        }
+    }
+}
+
+fn dependency_chain(id: &str, by_id: &BTreeMap<&str, &Task>) -> (Vec<String>, Option<Vec<String>>) {
+    fn visit(
+        from: &str,
+        by_id: &BTreeMap<&str, &Task>,
+        stack: &mut Vec<String>,
+        expanded: &mut BTreeSet<String>,
+        lines: &mut Vec<String>,
+        cycle: &mut Option<Vec<String>>,
+    ) {
+        if !expanded.insert(from.to_string()) {
+            return;
+        }
+        let Some(task) = by_id.get(from) else {
+            return;
+        };
+        let mut needs: Vec<&str> = task.needs.iter().map(String::as_str).collect();
+        needs.sort_unstable();
+        needs.dedup();
+        if needs.is_empty() {
+            lines.push(format!("{from} has no dependencies"));
+            return;
+        }
+        for need in needs {
+            let state = by_id
+                .get(need)
+                .map_or("missing".to_string(), |task| task.state.clone());
+            if let Some(at) = stack.iter().position(|seen| seen == need) {
+                let mut path: Vec<String> = stack[at..].to_vec();
+                path.push(need.to_string());
+                if cycle.is_none() {
+                    *cycle = Some(path);
+                }
+                let line = format!("{from} needs {need} ({state}, cycle)");
+                if !lines.contains(&line) {
+                    lines.push(line);
+                }
+                continue;
+            }
+            lines.push(format!("{from} needs {need} ({state})"));
+            if state == "done" {
+                continue;
+            }
+            stack.push(need.to_string());
+            visit(need, by_id, stack, expanded, lines, cycle);
+            stack.pop();
+        }
+    }
+    let mut lines = Vec::new();
+    let mut cycle = None;
+    let mut stack = vec![id.to_string()];
+    let mut expanded = BTreeSet::new();
+    visit(id, by_id, &mut stack, &mut expanded, &mut lines, &mut cycle);
+    (lines, cycle)
 }
 
 /// Order ready tasks by REC-05: ready tasks are units of the seeded engine, unmet `needs` are
@@ -462,17 +641,35 @@ fn apply_rec05(
                     .collect()
             })
             .unwrap_or_default();
-        reasons.push(format!(
+        // #708: one machine-readable basis list, the same reasons a person reads.
+        let mut basis: Vec<String> = vec![format!(
             "排序依据：{}",
             if lane == "promoted" {
                 format!("已提升（等待 ≥ {promote}），提升后按就绪先后")
             } else {
                 "实际损害从大到小，同损害按就绪先后".into()
             }
-        ));
+        )];
+        if let Some(d) = damage.get(key) {
+            let sources: Vec<&str> = d["sources"]
+                .as_array()
+                .map(|list| list.iter().filter_map(|s| s["task"].as_str()).collect())
+                .unwrap_or_default();
+            basis.push(format!(
+                "实际损害 {} = 直接 {} + 继承 {}（来源：{}）",
+                d["total"].as_i64().unwrap_or(0),
+                d["direct"].as_i64().unwrap_or(0),
+                d["inherited"].as_i64().unwrap_or(0),
+                if sources.is_empty() {
+                    "无".to_string()
+                } else {
+                    sources.join(", ")
+                }
+            ));
+        }
         if let Some((ahead, behind)) = order.neighbours.get(key) {
             if let Some(ahead) = ahead.as_ref().filter(|a| !a.is_null()) {
-                reasons.push(format!(
+                basis.push(format!(
                     "排在 {} 之后：{}",
                     ahead["key"].as_str().unwrap_or(""),
                     neighbour_text(
@@ -485,7 +682,7 @@ fn apply_rec05(
                 ));
             }
             if let Some(behind) = behind.as_ref().filter(|b| !b.is_null()) {
-                reasons.push(format!(
+                basis.push(format!(
                     "排在 {} 之前：{}",
                     behind["key"].as_str().unwrap_or(""),
                     neighbour_text(
@@ -498,6 +695,8 @@ fn apply_rec05(
                 ));
             }
         }
+        reasons.extend(basis.iter().cloned());
+        row["ordering_basis"] = json!(basis);
         row["rank"] = json!(rank + 1);
         row["lane"] = json!(lane);
         row["promoted"] = json!(lane == "promoted");
@@ -1059,6 +1258,135 @@ mod tests {
         assert_eq!(result["ready"][0]["harm_sources"], json!(["T-b"]));
         assert_eq!(result["ready"][0]["priority"], "P0");
         assert_eq!(result["waiting"][0]["queue_leader"], "T-a");
+    }
+
+    #[test]
+    fn a3_preview_explains_chain_and_ordering_basis_and_stays_stable() {
+        let mut home = Home::new("global-a3-");
+        home.set_more("HARNESS_NOW", "2026-01-02T04:00:00Z");
+        // T-root is done, T-mid needs T-root (ready), T-leaf needs T-mid (waiting),
+        // T-loop-a and T-loop-b need each other, and T-gone needs a missing task.
+        let mut done = task(&home, "T-root", &[]);
+        done.state = "done".into();
+        done.closed = Some("2026-01-01T12:00:00Z".into());
+        let mid = task(&home, "T-mid", &["T-root"]);
+        let leaf = task(&home, "T-leaf", &["T-mid"]);
+        let a = task(&home, "T-loop-a", &["T-loop-b"]);
+        let b = task(&home, "T-loop-b", &["T-loop-a"]);
+        let gone = task(&home, "T-gone", &["T-missing"]);
+        for t in [done, mid, leaf, a, b, gone] {
+            save(&t);
+        }
+        let first = preview().unwrap();
+        let second = preview().unwrap();
+        // Byte-for-byte identical JSON for the same snapshot.
+        assert_eq!(first.to_string(), second.to_string());
+        assert_eq!(first["ranking"], json!("priority"));
+        let ready = &first["ready"];
+        assert_eq!(ready[0]["id"], "T-mid", "{first}");
+        let basis = ready[0]["ordering_basis"].as_array().unwrap();
+        assert!(
+            basis[0]
+                .as_str()
+                .unwrap()
+                .starts_with("priority P2 (default): ordinary work"),
+            "{basis:?}"
+        );
+        assert!(
+            basis
+                .iter()
+                .any(|line| line.as_str().unwrap().starts_with("score ")),
+            "{basis:?}"
+        );
+        assert!(
+            basis
+                .iter()
+                .any(|line| line.as_str().unwrap().starts_with("wait bonus ")),
+            "{basis:?}"
+        );
+        assert!(
+            basis
+                .iter()
+                .any(|line| line.as_str().unwrap().contains("dependencies done: T-root")),
+            "{basis:?}"
+        );
+        // The chain names the ready dependency and stops at the done root.
+        assert_eq!(
+            ready[0]["dependency_chain"],
+            json!(["T-mid needs T-root (done)"])
+        );
+        // A waiting dependent's chain walks to its root, not just one hop.
+        let leaf = row(&first, "waiting", "T-leaf");
+        assert_eq!(
+            leaf["dependency_chain"],
+            json!(["T-leaf needs T-mid (queued)", "T-mid needs T-root (done)"])
+        );
+        // A cycle is named where it closes and does not hang or expand forever.
+        let loop_a = row(&first, "waiting", "T-loop-a");
+        assert_eq!(
+            loop_a["dependency_chain"],
+            json!([
+                "T-loop-a needs T-loop-b (queued)",
+                "T-loop-b needs T-loop-a (queued, cycle)"
+            ])
+        );
+        assert_eq!(loop_a["cycle"], json!(["T-loop-a", "T-loop-b", "T-loop-a"]));
+        // A missing dependency is named as missing.
+        let gone = row(&first, "waiting", "T-gone");
+        assert_eq!(
+            gone["dependency_chain"],
+            json!(["T-gone needs T-missing (missing)"])
+        );
+    }
+
+    #[test]
+    fn a3_rec05_rows_carry_basis_with_damage_and_pairs() {
+        let home = Home::new("global-a3-rec05-");
+        let now = util::parse_iso("2026-01-05T12:00:00Z").unwrap();
+        let mut old = task(&home, "T-old", &[]);
+        old.created = "2026-01-05T06:00:00Z".into();
+        old.updated = "2026-01-05T06:00:00Z".into();
+        let mut hurt = task(&home, "T-hurt", &[]);
+        hurt.created = "2026-01-05T11:50:00Z".into();
+        hurt.updated = "2026-01-05T11:50:00Z".into();
+        hurt.harm = "now".into();
+        hurt.why_urgent = "Orders are failing in production".into();
+        let report = rank_with(&[old, hurt], now, true).unwrap();
+        assert_eq!(report["ranking"], json!("rec05"));
+        let ready = report["ready"].as_array().unwrap();
+        assert_eq!(ready[0]["id"], "T-old");
+        let basis = ready[0]["ordering_basis"].as_array().unwrap();
+        assert!(
+            basis
+                .iter()
+                .any(|line| line.as_str().unwrap().starts_with("排序依据：已提升")),
+            "{basis:?}"
+        );
+        assert!(
+            basis.iter().any(|line| line
+                .as_str()
+                .unwrap()
+                .starts_with("实际损害 0 = 直接 0 + 继承 0")),
+            "{basis:?}"
+        );
+        let basis = ready[1]["ordering_basis"].as_array().unwrap();
+        assert!(
+            basis.iter().any(|line| line
+                .as_str()
+                .unwrap()
+                .starts_with("实际损害 5 = 直接 5 + 继承 0（来源：T-hurt）")),
+            "{basis:?}"
+        );
+        assert!(
+            basis
+                .iter()
+                .any(|line| line.as_str().unwrap().starts_with("排在 T-old 之后：")),
+            "{basis:?}"
+        );
+        assert_eq!(
+            ready[1]["dependency_chain"],
+            json!(["T-hurt has no dependencies"])
+        );
     }
 
     #[test]

@@ -166,3 +166,29 @@ A repair must correct the mistakes without losing existing correct answers or
 adding errors. No task-specific override is installed. The regular program
 rollback also restores keywords removed by the repair. If the keyword list has
 changed since then, rollback stops to preserve the newer edits.
+
+### Learning from unassigned reviews
+
+Include unassigned tasks in the same feedback file. The learner treats a missing
+prediction as a failure. It gives the runtime the reviewed failures, truncated
+training titles, goal catalog, active scorer and previous search results. It withholds
+related task families from fitting and from the training examples in the prompt.
+The runtime proposes up to eight scoring programs and chooses how to weight correct
+answers per task, recall per goal and wrong answers during candidate ranking.
+The denominator includes abstentions.
+
+Each program chooses word or character features, the relative weight of the task
+description, minimum document frequency, neighbor count, evidence weights and
+confidence thresholds. It may supply vocabulary for the goal descriptions. The local
+interpreter compares tasks with those descriptions, class centroids and neighbors
+using TF-IDF within a project. It rebuilds the index from confirmed members and
+leaves ties unassigned. Earlier routing stages keep precedence.
+
+Promotion requires gains on both the family check and the reviewed board, with no
+new mistakes or lost correct predictions on either check or the combined replay.
+The board also hides each family in turn across four folds. A regression in any
+fold blocks promotion, even if the overall score rises.
+The highest ranked experiment can fail this check. A rejected search stores only
+the latest diagnosis, scores and a bounded set of reviewed failure excerpts in
+the local portfolio for the next feedback run. It leaves the active program intact.
+Use fresh examples after freezing each version to measure generalization.

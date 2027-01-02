@@ -2,7 +2,7 @@
 //! exception, title rewriting or input filtering is applied at inference time.
 use super::*;
 
-fn profiles(v: &Value) -> Vec<&Value> {
+pub(super) fn profiles(v: &Value) -> Vec<&Value> {
     v["goals"]
         .as_array()
         .into_iter()
@@ -19,7 +19,7 @@ fn route(t: &Task, gs: &[&Value], program: &Program) -> Option<usize> {
     classify(t, gs).or_else(|| program.predict(t, gs).map(|v| v.0))
 }
 
-fn labels(
+pub(super) fn labels(
     pool: &Pool,
     saved: &Value,
     reviewed: &BTreeMap<String, usize>,
@@ -31,7 +31,9 @@ fn labels(
         }
     }
     // Re-evaluate the source without relying on a per-ID veto.
-    hidden["corrections"] = json!({});
+    if let Some(corrections) = hidden["corrections"].as_object_mut() {
+        corrections.retain(|id, _| !reviewed.contains_key(id));
+    }
     let board = super::super::refreshed(pool, &hidden);
     let mut result = BTreeMap::new();
     for g in profiles(&board) {
@@ -99,13 +101,48 @@ where
         reviewed.insert(id.clone(), to);
     }
     let before = labels(pool, saved, &reviewed);
+    let (repaired, mut audit) = repair_wrong(pool, saved, &reviewed, &before, &mut propose);
+    let base = repaired.as_ref().unwrap_or(saved);
+    let current = labels(pool, base, &reviewed);
+    if reviewed.iter().any(|(id, to)| {
+        !current.contains_key(id)
+            || (base["goal_program"]["active"]["scorer"].is_object()
+                && current.get(id) != Some(&gs[*to]["goal"]))
+    }) {
+        let (mut next, search) = search::run(pool, base, &reviewed, &current, propose);
+        if repaired.is_none() {
+            return Ok((next, search));
+        }
+        if let Some(v) = &mut next {
+            if search["promoted"] == true {
+                v["goal_program"]["previous"] = saved["goal_program"]["active"].clone();
+                v["goal_program"]["removed"] = base["goal_program"]["removed"].clone();
+            }
+        }
+        audit["search"] = search;
+        return Ok((next.or(repaired), audit));
+    }
+    Ok((repaired, audit))
+}
+
+fn repair_wrong<F>(
+    pool: &Pool,
+    saved: &Value,
+    reviewed: &BTreeMap<String, usize>,
+    before: &BTreeMap<String, Value>,
+    mut propose: F,
+) -> (Option<Value>, Value)
+where
+    F: FnMut(String) -> Result<(&'static str, Vec<u8>), &'static str>,
+{
+    let gs = profiles(saved);
     let original = load(saved, &gs).unwrap_or_default();
     let mut program = original.clone();
     let mut draft = saved.clone();
     let mut removed = vec![];
     let mut culprits = vec![];
     let mut targets = BTreeSet::new();
-    for (id, &to) in &reviewed {
+    for (id, &to) in reviewed {
         let t = &pool[id];
         let Some(wrong) = route(t, &gs, &original) else {
             continue;
@@ -173,7 +210,7 @@ where
     }
     let mut audit = json!({"mode":"repair","promoted":false,"reviewed":reviewed.len(),"mistakes":targets.len(),"sources":culprits,"rounds":[]});
     if culprits.is_empty() {
-        return Ok((None, audit));
+        return (None, audit);
     }
     let mut reference: BTreeMap<_, _> = cases(pool, saved, &gs)
         .into_iter()
@@ -247,7 +284,12 @@ Data: {}"#,
         }
         let mut trial = draft.clone();
         trial["goal_program"] = json!({"active":{"catalog":catalog(&gs),"code":candidate},"previous":saved["goal_program"]["active"],"removed":removed});
-        let after = labels(pool, &trial, &reviewed);
+        if let Some(scorer) = saved["goal_program"]["active"].get("scorer") {
+            if saved["goal_program"]["active"]["catalog"] == catalog(&gs) {
+                trial["goal_program"]["active"]["scorer"] = scorer.clone();
+            }
+        }
+        let after = labels(pool, &trial, reviewed);
         let mut regressions = 0;
         for (id, &to) in &reference {
             let a = prior[id];
@@ -279,7 +321,7 @@ Data: {}"#,
     if let Some(v) = &mut best {
         v["goal_program"]["active"]["audit"] = audit.clone();
     }
-    Ok((best, audit))
+    (best, audit)
 }
 
 #[cfg(test)]

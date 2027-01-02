@@ -2,12 +2,15 @@
 //! The runtime edits predicates. It cannot read the evaluation fold, call tools,
 //! set task state or select the program that is promoted.
 mod repair;
+mod search;
+mod similarity;
 use super::{
     classify, deliverable, keyword_match, policy, project, review_path, Pool, Task, UNASSIGNED,
 };
 use crate::{bail, gc_runtime, tasks, util};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+pub(super) use similarity::Index;
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -112,6 +115,7 @@ struct Case<'a> {
     task: &'a Task,
     to: usize,
     guard: bool,
+    fold: usize,
     family: usize,
     missed: bool,
 }
@@ -152,11 +156,12 @@ fn cases<'a>(pool: &'a Pool, saved: &Value, gs: &[&Value]) -> Vec<Case<'a>> {
         for (i, &(t, to)) in group.iter().enumerate() {
             let root = families[i];
             let hash = util::digest(&group[root].0.id, 8);
-            let guard = u32::from_str_radix(&hash, 16).unwrap_or_default() % 4 == 0;
+            let fold = u32::from_str_radix(&hash, 16).unwrap_or_default() as usize % 4;
             out.push(Case {
                 task: t,
                 to,
-                guard,
+                guard: fold == 0,
+                fold,
                 family: offset + root,
                 missed: t.parent.is_none() && classify(t, gs).is_none(),
             });
@@ -372,6 +377,11 @@ where
         rounds.push(log);
     }
     let mut proposed = json!({"catalog":catalog(&gs),"code":current});
+    if let Some(scorer) = saved["goal_program"]["active"].get("scorer") {
+        if saved["goal_program"]["active"]["catalog"] == proposed["catalog"] {
+            proposed["scorer"] = scorer.clone();
+        }
+    }
     let (board_gains, regressions) = replay(&cases, saved, &proposed);
     let promoted = seen >= 2 && board_gains >= 2 && regressions == 0 && current.rules.len() > start;
     let report = json!({"examples":cases.len(),"guard":guard,"rounds":rounds,"promoted":promoted,
@@ -437,7 +447,7 @@ pub(crate) fn update(runtime: &str, rollback: bool, feedback: &str) -> util::Res
 mod tests {
     use super::*;
     use crate::testutil::Home;
-    fn fixture() -> (Pool, Value) {
+    pub(super) fn fixture() -> (Pool, Value) {
         let mut pool = Pool::new();
         let mut pay = vec![];
         let mut fraud = vec![];
@@ -569,5 +579,86 @@ mod tests {
         assert!(p.predict(&t, &gs).is_none());
         t.id = "T-shop-20270102-x".into();
         assert!(p.predict(&t, &gs).is_none());
+    }
+
+    pub(super) fn retrieval_reply(reverse: bool) -> Vec<u8> {
+        let words = if reverse { ["cb", "iv"] } else { ["iv", "cb"] };
+        json!({"diagnosis":"abstentions","objective":[4,3,6],
+            "concepts":{"0":words[0],"1":words[1]},
+            "variants":[{"grams":"word","intent":4,"df":1,"k":1,
+                "weights":[1,0,0,0],"floor":0,"margin":0}]})
+        .to_string()
+        .into_bytes()
+    }
+
+    #[test]
+    fn a_miss_drives_search_and_rejection_is_a_training_signal() {
+        let (mut pool, saved) = fixture();
+        let id = "T-shop-20270103-novel";
+        pool.insert(
+            id.into(),
+            Task {
+                id: id.into(),
+                title: "new arrival".into(),
+                goal: "payment iv".into(),
+                ..Default::default()
+            },
+        );
+        let feedback = json!({(id):"invoices"});
+        let (rejected, audit) = repair::run(&pool, &saved, &feedback, |text| {
+            assert!(text.contains("new arrival"));
+            assert!(!text.contains(id));
+            Ok(("test", retrieval_reply(true)))
+        })
+        .unwrap();
+        assert_eq!(audit["missed"], 1);
+        assert_eq!(audit["promoted"], false);
+        let rejected = rejected.unwrap();
+        assert_eq!(rejected["goal_program"], saved["goal_program"]);
+        assert_eq!(rejected["goals"], saved["goals"]);
+        assert_eq!(rejected["goal_search"]["variants"][0]["replay"]["wrong"], 1);
+        let (next, audit) = repair::run(&pool, &rejected, &feedback, |text| {
+            assert!(text.contains("top_failures"));
+            Ok(("test", retrieval_reply(false)))
+        })
+        .unwrap();
+        assert_eq!(audit["promoted"], true, "{audit}");
+        let next = next.unwrap();
+        assert_eq!(next["goals"], saved["goals"]);
+        let board = super::super::refreshed(&pool, &next);
+        assert_eq!(board["program_decisions"][id]["goal"], "invoices");
+        assert!(board["unverified"].as_array().unwrap().contains(&json!(id)));
+        let mut stale = next.clone();
+        stale["goals"][0]["goal"] = json!("changed");
+        assert!(super::super::refreshed(&pool, &stale)["program_decisions"][id].is_null());
+        let mut veto = next.clone();
+        veto["goals"][0]["rules"] = json!(["!arrival"]);
+        assert!(super::super::refreshed(&pool, &veto)["program_decisions"][id].is_null());
+        let mut malformed = next;
+        malformed["goal_program"]["active"]["scorer"]["recipe"]["weights"] =
+            json!([255, 255, 255, 255]);
+        assert!(super::super::refreshed(&pool, &malformed)["program_decisions"][id].is_null());
+    }
+
+    #[test]
+    fn search_cannot_promote_from_feedback_alone_or_widen_the_dsl() {
+        let (pool, mut saved) = fixture();
+        let id = pool.keys().next().unwrap();
+        saved["unverified"] = json!(pool.keys().collect::<Vec<_>>());
+        let feedback = json!({(id):"chargebacks"});
+        let (next, audit) = repair::run(&pool, &saved, &feedback, |_| {
+            Ok(("test", retrieval_reply(false)))
+        })
+        .unwrap();
+        assert_eq!(audit["promoted"], false);
+        assert_eq!(next.unwrap()["goal_program"], saved["goal_program"]);
+        let mut invalid: Value = serde_json::from_slice(&retrieval_reply(false)).unwrap();
+        invalid["objective"] = json!([1, 0, 0]);
+        let (next, audit) = repair::run(&pool, &saved, &feedback, |_| {
+            Ok(("test", invalid.to_string().into_bytes()))
+        })
+        .unwrap();
+        assert!(next.is_none());
+        assert_eq!(audit["error"], "invalid search bounds");
     }
 }

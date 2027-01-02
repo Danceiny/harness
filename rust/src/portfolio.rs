@@ -796,6 +796,7 @@ fn refreshed(pool: &Pool, saved: &Value) -> Value {
     let mut decisions = json!({});
     let learned = program::load(saved, &profiles);
     let mut learned_hits = json!({});
+    let retrieval = program::Index::fit(pool, saved, &profiles);
     let router = if pool.len() > assigned.len() {
         policy::Router::fit(pool, &profiles, &assigned, &unverified)
     } else {
@@ -874,6 +875,14 @@ fn refreshed(pool: &Pool, saved: &Value) -> Value {
                             }
                             learned_hits[id] = json!({"goal":profiles[n]["goal"],"lines":lines});
                             Some(n)
+                        })
+                        .or_else(|| {
+                            let (n, trace) = retrieval.as_ref()?.predict(t, &profiles)?;
+                            if saved["corrections"][id] == profiles[n]["goal"] {
+                                return None;
+                            }
+                            learned_hits[id] = trace;
+                            Some(n)
                         }),
                     _ => None,
                 } {
@@ -903,6 +912,9 @@ fn refreshed(pool: &Pool, saved: &Value) -> Value {
     }
     if saved["corrections"].is_object() {
         board["corrections"] = saved["corrections"].clone();
+    }
+    if saved["goal_search"].is_object() {
+        board["goal_search"] = saved["goal_search"].clone();
     }
     if saved["goal_program"].is_object() {
         board["goal_program"] = saved["goal_program"].clone();

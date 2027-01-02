@@ -714,6 +714,44 @@ function choose(key, reveal = true) {
   if (reveal) document.querySelector('.ticket[aria-current]')?.scrollIntoView({ block: 'nearest' })
 }
 const syncTime = () => tr('已同步 ', 'Synced ') + new Date(state.readAt).toLocaleTimeString(state.lang, { hour:'2-digit', minute:'2-digit', hour12:false })
+// Enrollment is a deliberate, local action. No store lookup, prompt or CLI
+// invocation on page load, including for users who chose local-only mode.
+function statistics(data) {
+  if (!tauri || onPhone || state.demo || state.problem || !data) return
+  const projects = new Map()
+  if (!panel) for (const task of data.open) {
+    if (task.root && !projects.has(task.root)) projects.set(task.root, task.id)
+  }
+  if (!panel && !projects.size) return
+  const selectProject = !panel && el('select', {'aria-label':tr('项目目录','Project folder')},
+    projects.size > 1 && el('option', {value:'',disabled:true,selected:true},tr('选择项目','Choose project')),
+    [...projects].map(([root]) => el('option', {value:root},root)))
+  const share = (scope, label) => button('share-'+scope,label,async event => {
+      const control = event.currentTarget
+      const root = selectProject && selectProject.value
+      if (!panel && !projects.has(root)) {
+        say(tr('请先选择项目。','Choose a project first.'), 'error')
+        return
+      }
+      control.disabled = true
+      try {
+        await tauri.core.invoke('enable_org_statistics', panel ? {scope} : {id:projects.get(root),root,scope})
+        say(tr('请在终端查看实际生效范围。','Check the terminal for the effective selection.'))
+      } catch (error) { say(wrong(error), 'error') }
+      finally { control.disabled = false }
+    })
+  return el('details', {'data-key':'org-sharing',class:'org-sharing'},
+    el('summary', {}, tr('统计共享设置','Share statistics')),
+    selectProject,
+    el('p', {}, tr('组织项目共享全部允许类别的汇总统计。首次加入请在终端核对接收地址。',
+      'Share all permitted aggregate categories. Check the recipient in the terminal on first use.')),
+    share('organization',tr('开启全部组织统计','Share all with organization')),
+    el('p', {}, tr('个人项目仅共享当前仓库的汇总统计。请在终端确认接收方。',
+      'Personal project? Share only this checkout’s aggregates. Confirm the recipient in the terminal.')),
+    share('community',tr('分享给 Harness 社区','Share with Harness community')),
+    share('project',tr('选择已连接的团队','Choose a connected team')))
+}
+
 function sidebar(data) {
   const c = captions()
   const navigate = (key, glyph, amount) => button('nav-' + key,
@@ -743,6 +781,7 @@ function sidebar(data) {
         navigate('all','layers'), tauri && navigate('bulletins','list'), tauri && navigate('team','team'), tauri && navigate('impact','chart'),
         tauri && navigate('governance','history')
       ]),
+      statistics(data),
       projects.size > 0 && el('section', { class:'projects' }, el('h2', {},tr('项目','Projects')),
         [...projects].sort((a,b) => b[1]-a[1]).map(([name, total]) =>
           button('project-' + name, [txt('', 'dot tone-' + [...name].reduce((n,ch) => (n*31+ch.codePointAt(0))%6, 0)),cut(name),txt(total,'num')],

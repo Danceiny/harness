@@ -663,7 +663,8 @@ fn specs() -> &'static Vec<CmdSpec> {
         entry(&mut all, "telemetry status", "Show current policy and mode.", false, vec![], vec![]);
         entry(&mut all, "telemetry preview", "Inspect local counters and the pending batch.", false, vec![], vec![]);
         entry(&mut all, "telemetry local", "Keep local statistics only.", false, vec![], vec![]);
-        entry(&mut all, "telemetry enable", "Choose an approved destination interactively.", false, vec![flag("all", "Share all currently permitted categories with your already connected organization. Requires a human terminal.")], vec![]);
+        entry(&mut all, "telemetry project", "Share only this checkout with a connected team or the community.", false, vec![opt("to", "Connected GitHub organization or community.")], vec![]);
+        entry(&mut all, "telemetry enable", "Choose an approved destination interactively.", false, vec![flag("all", "Share all currently permitted categories with this organization. Confirm a new destination first. Requires a human terminal.")], vec![]);
         entry(&mut all, "telemetry disable", "Stop sending, keep local statistics.", false, vec![], vec![]);
         entry(&mut all, "telemetry off", "Stop all voluntary statistics.", false, vec![], vec![]);
         entry(&mut all, "telemetry purge", "Erase local telemetry and turn voluntary statistics off.", false, vec![], vec![]);

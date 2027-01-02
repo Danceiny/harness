@@ -7,7 +7,7 @@ description: Work from a goal and documents even without Git, or own an engineer
 
 After `harness init`, run `harness brief`. See `harness <command> --help`.
 
-Review the actual output against the original request in both directions. For disputed or consequential files use `harness dod review D1 --file <file>` and give a fresh reviewer only its brief, the original sources and the output. See `harness playbook definition-of-done`.
+Check output against the request both ways. For disputed or consequential files use `harness dod review D1 --file <file>` and give a fresh reviewer only its brief, the original sources and the output. See `harness playbook definition-of-done`.
 
 Use `harness playbook planning` for complex choices or handoffs. Open `harness plan show` in the host and check the latest review before acting. Keep simple replies short.
 
@@ -51,6 +51,8 @@ Scenarios: `external-message`, `shared-change`, `owner-decision`, red lines `mon
 reversible route), 4 denied. A red line first needs `harness auth plan <id> --impact … --rollback …`,
 then ask. Check policy: auto_after=0 disables counting.
 Never run `harness auth approve` or edit policy; once approved, re-run that exact command.
+
+Human terminal only: `harness telemetry enable --all` (team) or `harness telemetry project` (one checkout).
 
 ## The human's messages
 

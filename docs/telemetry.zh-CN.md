@@ -6,7 +6,7 @@
 
 - 用 `harness telemetry status` 查看当前策略和接收端。地址存在不代表发送成功。
 - 用 `harness telemetry local` 开启纯本地统计，`harness telemetry preview` 查看计数和待发批次。
-- 用 `harness telemetry enable` 在人工终端选择可用接收端。当前版本没有官方接收地址。企业端需要 HTTPS 和系统自带的 curl。
+- 用 `harness telemetry enable` 在人工终端选择可用接收端。社区上报需要逐项目选择。企业端需要 HTTPS 和系统自带的 curl。
 - 用 `harness telemetry disable` 终止自愿上报，保留本地统计。清空待发数据时，已发送的请求可能仍在途中。再次授权从新的统计窗口开始。
 - 用 `harness telemetry off` 关闭自愿统计并清除本地计数，或用 `harness telemetry purge` 重置损坏的统计文件。两者都保留当前范围的关闭偏好。
 
@@ -18,7 +18,7 @@
 
 ## 隐私与运维
 
-网络接收方可能接触 IP，聚合本身不能保证匿名。合并的贡献无法单独定位删除。每日汇总保存 90 天，月度汇总保存 24 个月。恢复副本和基础设施日志须单独审查。官方服务计划采用 Cloudflare 全球边缘和 D1 自动选址。费用、访问控制、跨境条件和隐私审查通过前保持关闭。[运维说明](../telemetry/README.md)列出配额、月报审核和恢复要求。
+网络接收方可能接触 IP，聚合本身不能保证匿名。合并的贡献无法单独定位删除。每日汇总保存 90 天，月度汇总保存 24 个月。恢复副本和基础设施日志须单独审查。官方服务计划采用 Cloudflare 全球边缘和 D1 自动选址。社区仅接收自愿开启的项目汇总。[运维说明](../telemetry/README.md)列出配额、月报审核和恢复要求。
 
 ## 流式查询
 
@@ -70,3 +70,11 @@ Desktop、Orca、插件动作与底层命令分开统计，处理成功不等于
 - 每次交付实测人工投入按分钟分为 `human_0m`、`human_1_15m`、`human_16_60m`、`human_gt_60m`。未知不能填零。
 
 自主交付指标分母仅限支持该指标的新版已评分关闭。分别统计四项达标且无需催促、四项达标且无需人工决策。必要授权仍须保留。
+
+## 无需额外安装
+
+在组织仓库运行 `harness telemetry enable --all`，首次核对接收方后按 y，已连接的团队沿用已确认地址。Desktop 和 Orca 的工作台提供统计入口。代理会话引导本人在终端操作。
+
+个人 Git 项目运行 `harness telemetry project` 选择已连接的组织，也可运行 `harness telemetry project --to community` 直接选择社区。核对地址后确认，仅对此检出目录生效。其他克隆独立选择。团队授权变更时暂停关联项目，切换接收方时重置队列。用 `harness telemetry status` 检查，`harness telemetry disable` 停止发送。
+
+[社区看板](https://harness-telemetry.harness-community.workers.dev/)由 Danceiny（隐私联系邮箱见看板首页）运营，仅公开审核后的月度汇总。Cloudflare 全球处理请求，网络服务商可能看到 IP。不上传项目名、路径或持久用户标识。每日汇总保留 90 天，月度保留 24 个月，已合并的数据不能单独撤回。

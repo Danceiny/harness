@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "harness",
   "name": "Harness",
-  "version": "0.2.29",
+  "version": "0.2.30",
   "license": "MIT",
   "description": "Use the Harness workbench, projects, handoffs, evidence and team blackboard in Orca. Includes CLI setup tools.",
   "cover": {

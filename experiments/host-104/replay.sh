@@ -21,7 +21,23 @@ fi
 
 TESTS_OUT="$(mktemp "${TMPDIR:-/tmp}/host104-tests.XXXXXX")"
 BENCH_OUT="$(mktemp "${TMPDIR:-/tmp}/host104-bench.XXXXXX")"
-trap 'rm -f "$TESTS_OUT" "$BENCH_OUT"' EXIT
+# Fixtures start in their own session. A killed replay must still stop the ones
+# this checkout started; other checkouts keep their own fixture paths.
+stop_replay_fixtures() {
+  pids=$(pgrep -f "$HERE/fixtures/" 2>/dev/null || true)
+  [ -n "$pids" ] || return 0
+  for pid in $pids; do
+    pgid=$(ps -o pgid= -p "$pid" 2>/dev/null | tr -d ' ')
+    [ -n "$pgid" ] || continue
+    kill -TERM "-$pgid" 2>/dev/null || kill -TERM "$pid" 2>/dev/null || true
+  done
+}
+cleanup_replay() {
+  stop_replay_fixtures
+  rm -f "$TESTS_OUT" "$BENCH_OUT"
+}
+trap cleanup_replay EXIT
+trap 'exit 130' HUP INT TERM
 
 python3 "$HERE/tests/test_host104.py" 2>&1 | tee "$TESTS_OUT" | grep -E "^(ok - |not ok - |skip - |host104 tests: )" || true
 TESTS_LINE="$(grep '^host104 tests: ' "$TESTS_OUT" | tail -1 || true)"

@@ -5,6 +5,8 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- **验证门禁占用整机重型槽位，macOS 把交换区耗尽判为 critical。** <!-- cli fix gate-host-slot -->
+  `harness verify` 和 `harness queue run` 先在共享的工程师主目录里等待重型槽位，再占位置槽位。嵌套调用不再占第二次。macOS 上交换区剩余不足 1 GiB，或已用达到 95%，即使空闲内存比例看起来还健康，也判为 critical。交换占用高但仍有余量，本身仍不算压力。host-104 夹具在状态目录或所监视的根目录消失后退出，被杀掉的测试不会留下 watcher（→ [主机资源](docs/host-resources.zh-CN.md)）。
 - 默认按结果拆分混合消息，单次操作无需单独建任务。 <!-- cli feature intent-routing -->
 - 跟踪承诺与观察期限，调查凭结论和可复核依据验收。 <!-- cli feature responsibility-acceptance -->
 - 新证据推翻旧结论时可重开原任务，保留历次闭环记录。 <!-- cli feature task-cycles -->

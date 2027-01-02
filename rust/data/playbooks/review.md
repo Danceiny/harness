@@ -8,7 +8,7 @@ load_when: reviewing somebody else's change, branch, pull request or design, wri
 Ask first whether it is the right thing, then whether it holds, then whether it can be read. Say what has to change in a form its author can act on, and say what you did not look at.
 
 ## Method
-1. **Get the facts.** `harness review <branch>` (a colleague's branch, after `git fetch`), `harness review <base>..<tip>`, or `harness review -t <task>`. It shows what the change touches, its tests, what its author says and what is not known, and runs nothing. Produces: the page.
+1. **Get the facts.** `harness review <branch>` (a colleague's branch, after `git fetch`), `harness review <base>..<tip>`, or `harness review -t <task>`. It shows what the change touches, its tests, what its author says and what is not known, and runs nothing. Use `harness delivery review -t TASK` for earlier failures and revision drift. Verify acceptance with the recipient. CI and merges cannot establish it.
 2. **Is it the right thing?** Say in one sentence what the change is for, from the issue or the scope, before you read the code. Then: does the change do that, only that, and does something here do it already? A wrong direction is said at once and alone; findings about lines wait. Produces: the sentence, or the one finding that stops the review.
 3. **Does it hold?** Begin where a mistake costs most: data, contracts, money, access. Take one real input through the changed path to the end. Then what is not in the diff: the other callers, the empty and the double case, the failing dependency, the old version still running beside the new one. Produces: findings.
 4. **Would a test notice?** Name one way to break the changed line and find the test that fails then. Where you can run it safely, do: a finding with a failing run needs no argument. Produces: a run, or a finding.
@@ -19,9 +19,6 @@ Ask first whether it is the right thing, then whether it holds, then whether it 
    - **Should**: works, and will cost somebody later. The author decides and says why.
    - **Question**: you do not know. Ask it as one; do not dress a guess as a fault.
 8. **Close it.** Say what you read, what you did not, and whether anything must change. For a task here each finding becomes an item, `harness dod add "<finding>" -t <task>`; when none is open, sign as the page shows. The session that did the work cannot sign. Produces: the signature, or open items.
-
-## Handoff after a retry
-For a local task, `harness delivery review -t TASK` lists revision drift and failed attempts alongside the evidence for each item. Inspect the failure even after a passing retry. Check whether the change addresses the same cause. A passing run, CI signal or merge cannot establish recipient acceptance. For a tracked request, record the actual receipt and use `harness delivery report` to find follow-ups.
 
 ## A design
 Read it before the code exists: a changed sentence is cheaper than a changed system. Look for the problem with its number, the options that lost and why, what happens when each dependency fails, how it goes out and comes back, what it costs to run, and what would show that it was wrong. A design with one option has not been compared with anything. The commonest gap is what is not written: ask what was left out on purpose.

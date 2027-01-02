@@ -5,6 +5,8 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+
+## [0.2.29] - 2027-01-02
 - 为 LayerFS 冷启动挂载单独放宽超时，状态查询仍沿用短超时。 <!-- cli fix layerfs-mount-timeout -->
 - 复核页、签字说明和任务范围共用一次检出快照，避免重复扫描工作区和运行声明的输入命令。 <!-- cli fix review-snapshot -->
 - 升级后从本机封存记录核对完整命令。只凭相同缩写无法消除失败提示。 <!-- cli fix review-legacy-retry -->
@@ -2218,7 +2220,11 @@
 - **集成。** Claude Code（hook、skill、插件）、Codex CLI、ZCode、Qoder、MiniMax Code、dsh 及任何读取 `AGENTS.md` 的工具；通往 LoopX 和 OpenViking 的桥；与 Orca 和 CC Switch 共存；Key 渠道。
 - **一条命令安装与卸载**（`install.sh`），以及 `harness doctor`。
 
-[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.25...HEAD
+[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.29...HEAD
+[0.2.29]: https://github.com/Danceiny/harness/compare/v0.2.28...v0.2.29
+[0.2.28]: https://github.com/Danceiny/harness/compare/v0.2.27...v0.2.28
+[0.2.27]: https://github.com/Danceiny/harness/compare/v0.2.26...v0.2.27
+[0.2.26]: https://github.com/Danceiny/harness/compare/v0.2.25...v0.2.26
 [0.2.25]: https://github.com/Danceiny/harness/compare/v0.2.24...v0.2.25
 [0.2.24]: https://github.com/Danceiny/harness/compare/v0.2.23...v0.2.24
 [0.2.23]: https://github.com/Danceiny/harness/compare/v0.2.22...v0.2.23

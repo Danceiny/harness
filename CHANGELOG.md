@@ -7,6 +7,8 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+
+## [0.2.29] - 2027-01-02
 - Allow a longer startup window for a LayerFS mount while keeping status queries short. <!-- cli fix layerfs-mount-timeout -->
 - Use the same checkout snapshot for task review, sign-off instructions and scope. This avoids rescanning the entire checkout and rerunning declared input commands. <!-- cli fix review-snapshot -->
 - Match retries across upgrades using sealed full commands. A shortened display alone never clears a failure. <!-- cli fix review-legacy-retry -->
@@ -3605,7 +3607,11 @@ The first release: the engineer kernel.
   `AGENTS.md` reader; bridges to LoopX and OpenViking; coexistence with Orca and CC Switch; a Key channel.
 - **One-command install** and uninstall (`install.sh`), and `harness doctor`.
 
-[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.25...HEAD
+[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.29...HEAD
+[0.2.29]: https://github.com/Danceiny/harness/compare/v0.2.28...v0.2.29
+[0.2.28]: https://github.com/Danceiny/harness/compare/v0.2.27...v0.2.28
+[0.2.27]: https://github.com/Danceiny/harness/compare/v0.2.26...v0.2.27
+[0.2.26]: https://github.com/Danceiny/harness/compare/v0.2.25...v0.2.26
 [0.2.25]: https://github.com/Danceiny/harness/compare/v0.2.24...v0.2.25
 [0.2.24]: https://github.com/Danceiny/harness/compare/v0.2.23...v0.2.24
 [0.2.23]: https://github.com/Danceiny/harness/compare/v0.2.22...v0.2.23

@@ -61,6 +61,7 @@ export const operationsSQL = `SELECT feature, SUM(reports) reports, json_object(
      'attempts',
      'success',
      'failure',
+     'request_ok', 'dod_ok', 'denied', 'request_error',
      'estimate_attempts',
      'estimate_success',
      'estimate_failure',

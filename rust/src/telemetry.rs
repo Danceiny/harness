@@ -196,7 +196,7 @@ fn review(p: &Policy, file: &Path) -> util::Result<()> {
     latest.generation = util::random_hex(16)?;
     save(file, &latest)?;
     consent::remember(file, &latest)?;
-    eprintln!("Sharing: {}", latest.effective(&current).join(","));
+    consent::receipt(&latest, &current);
     Ok(())
 }
 fn organization_settings(disconnect: bool) -> util::Result<i32> {
@@ -236,7 +236,13 @@ fn organization_settings(disconnect: bool) -> util::Result<i32> {
     Ok(0)
 }
 
+pub(crate) fn enable_all() -> util::Result<i32> {
+    manage_choice("telemetry enable", true)
+}
 pub fn manage(cmd: &str) -> util::Result<i32> {
+    manage_choice(cmd, false)
+}
+fn manage_choice(cmd: &str, all: bool) -> util::Result<i32> {
     if matches!(cmd, "telemetry organizations" | "telemetry disconnect") {
         return organization_settings(cmd == "telemetry disconnect");
     }
@@ -292,6 +298,7 @@ pub fn manage(cmd: &str) -> util::Result<i32> {
         "telemetry status" | "telemetry preview" => {
             let mut data = json!({"mode":mode,"organization":organization(&p),"destination":destination(&p,&s),"sending":active(&p,&s),"pending":s.pending.len(),"policy_expires_at":p.expires_at,"last_ack_at":s.last_ack,"retry_at":s.retry,"aggregate_only":p.aggregate_only,"sample_basis_points":if s.expires < now()/86400 {p.initial_rate} else {s.rate}});
             let effective = s.effective(&p);
+            data["missing_categories"] = json!(consent::missing(&effective));
             data["consent_categories"] = json!(s.grants());
             data["effective_categories"] = json!(effective);
             data["category_reviewed"] = json!(s.reviewed());
@@ -303,6 +310,7 @@ pub fn manage(cmd: &str) -> util::Result<i32> {
             data["category_limit"] = json!(s.ceiling(&p));
             if cmd.ends_with("preview") {
                 data["local"] = json!(s.totals);
+                data["acceptance"] = acceptance_summary(&s.totals);
                 data["queued"] = json!(s.pending);
                 data["today"] = json!(s.daily);
                 data["breakdown"] = json!(s.detail)
@@ -336,6 +344,13 @@ pub fn manage(cmd: &str) -> util::Result<i32> {
                 return Err(HarnessError::new("requires an interactive human terminal"));
             }
 
+            if all
+                && (organization(&p).is_none() || !active(&p, &s) || s.organization_url.is_none())
+            {
+                return Err(HarnessError::new(
+                    "connect a team interactively before using --all",
+                ));
+            }
             let mut chosen = vec![];
             let org = organization(&p);
             let target = endpoint(&p);
@@ -343,14 +358,18 @@ pub fn manage(cmd: &str) -> util::Result<i32> {
             if org.is_none() {
                 consent::explain(&p.categories);
             }
-            if let Some(name) = org {
+            if all {
+                eprintln!("Checking the existing team destination before enabling all permitted categories.");
+            } else if let Some(name) = org {
                 eprintln!("GitHub workspace {name}. Type team to check membership and view the private destination using GitHub CLI. No statistics sent yet.");
             } else if let Some(url) = target {
                 eprintln!("Send daily summaries to {url}. Network providers may see IPs. Merged totals cannot be individually withdrawn. Daily 90 days, monthly 24 months. Stop sending with 'telemetry disable'. Type send to agree.");
             } else {
                 eprintln!("Remote collection is unavailable.")
             }
-            eprint!("Type local for local only, Enter to decline: ");
+            if !all {
+                eprint!("Type local for local only, Enter to decline: ");
+            }
             io::stderr().flush()?;
             // Decline durably even when a terminal closes during the first invitation.
             if cmd.ends_with("invite") {
@@ -361,20 +380,37 @@ pub fn manage(cmd: &str) -> util::Result<i32> {
             let generation = s.generation.clone();
             drop(_lock);
             let mut input = String::new();
-            io::stdin().read_line(&mut input)?;
-            match input.trim() {
+            if !all {
+                io::stdin().read_line(&mut input)?;
+            }
+            match if all { "team" } else { input.trim() } {
                 "team" if org.is_some() => {
                     crate::commands::human("join organization telemetry")?;
                     let name = org.unwrap();
                     let profile = telemetry_org::fetch(name).map_err(HarnessError::new)?;
-                    check_profile(name, &profile, None)?;
+                    check_profile(
+                        name,
+                        &profile,
+                        if all {
+                            s.organization_url.as_deref()
+                        } else {
+                            None
+                        },
+                    )?;
                     s.org_categories = Some(profile.categories.clone());
-                    consent::explain(&s.ceiling(&p));
-                    eprint!("Share the selected daily aggregates for {name} with {}? No breakdowns. Network providers see IPs. Merged totals cannot be withdrawn. Daily 90 days, monthly 24 months. Type send or send followed by categories: ", profile.endpoint);
-                    io::stderr().flush()?;
-                    input.clear();
-                    io::stdin().read_line(&mut input)?;
-                    chosen = consent::select(input.trim(), &s.ceiling(&p))?;
+                    if !all {
+                        consent::explain(&s.ceiling(&p));
+                    }
+                    if all {
+                        eprintln!("Sharing with {name} at {}. Daily 90 days, monthly 24 months. Network providers see IPs. Merged totals cannot be withdrawn.",profile.endpoint);
+                        chosen = consent::select("send", &s.ceiling(&p))?;
+                    } else {
+                        eprint!("Share the selected daily aggregates for {name} with {}? No breakdowns. Network providers see IPs. Merged totals cannot be withdrawn. Daily 90 days, monthly 24 months. Type send or send followed by categories: ", profile.endpoint);
+                        io::stderr().flush()?;
+                        input.clear();
+                        io::stdin().read_line(&mut input)?;
+                        chosen = consent::select(input.trim(), &s.ceiling(&p))?;
+                    }
                     if resolve_for(true).scope != p.scope {
                         return Err(HarnessError::new("workspace policy changed"));
                     }
@@ -428,6 +464,17 @@ pub fn manage(cmd: &str) -> util::Result<i32> {
             save(&file, &s)?;
             consent::remember(&file, &s)?;
             crate::commands::say(&format!("Telemetry: {}", s.mode));
+            if s.mode == "send" {
+                let persisted = load(&file)?;
+                if persisted.generation != s.generation
+                    || persisted.effective(&current) != s.effective(&current)
+                {
+                    return Err(HarnessError::new(
+                        "telemetry choice changed; check telemetry status",
+                    ));
+                }
+                consent::receipt(&persisted, &current);
+            }
             return Ok(0);
         }
         _ => return Err(HarnessError::new("unknown telemetry operation")),
@@ -721,6 +768,9 @@ fn operation(path: &str) -> String {
 }
 
 pub fn completed(path: &str, code: i32, elapsed: Duration) {
+    completed_result(path, code, elapsed, true)
+}
+pub(crate) fn completed_result(path: &str, code: i32, elapsed: Duration, returned: bool) {
     let f = path.split_whitespace().next().unwrap_or("");
     let bucket = match elapsed.as_millis() {
         0..=100 => "latency_le_100",
@@ -752,7 +802,13 @@ pub fn completed(path: &str, code: i32, elapsed: Duration) {
         ];
         let _ = capture_checked(f, &combined, None, Some(path));
     } else {
-        let _ = capture_checked(f, &command, None, Some(path));
+        if matches!(path, "dod check" | "done") {
+            let mut metrics = command.to_vec();
+            metrics.extend(verdict(code, returned));
+            let _ = capture_checked(f, &metrics, None, Some(path));
+        } else {
+            let _ = capture_checked(f, &command, None, Some(path));
+        }
     }
 }
 
@@ -863,6 +919,33 @@ pub(crate) fn capture(f: &str, metrics: &[(&str, u64)]) -> util::Result<()> {
     capture_checked(f, metrics, None, None)
 }
 
+// These counters are local to the selected scope. Older attempts are unclassified.
+fn acceptance_summary(totals: &Counts) -> Value {
+    let mut out = json!({});
+    for key in ["op_dod_check", "op_done"] {
+        let read = |m: &str| totals.get(&format!("{key}/{m}")).copied().unwrap_or(0);
+        let checked = read("request_ok");
+        let passed = read("dod_ok");
+        let refused = read("denied");
+        let errors = read("request_error");
+        out[key] = json!({
+            "passed":passed, "not_met":checked.saturating_sub(passed),
+            "refused_or_pending":refused, "other_errors":errors,
+            "unclassified":read("attempts").saturating_sub(checked).saturating_sub(refused).saturating_sub(errors)
+        });
+    }
+    out
+}
+// An Err(refused) can share code 2 with Ok(NOT_DONE). Preserve the typed result.
+// Only the two operation rows get these aggregate counters, never the base family.
+fn verdict(code: i32, returned: bool) -> Vec<(&'static str, u64)> {
+    match (returned, code) {
+        (true, 0) => vec![("request_ok", 1), ("dod_ok", 1)],
+        (true, crate::commands::EXIT_NOT_DONE) => vec![("request_ok", 1)],
+        (_, util::EXIT_REFUSED | util::EXIT_DENY | util::EXIT_ASK) => vec![("denied", 1)],
+        _ => vec![("request_error", 1)],
+    }
+}
 fn capture_checked(
     f: &str,
     metrics: &[(&str, u64)],
@@ -939,13 +1022,20 @@ fn capture_checked(
         let op = operation(path);
         if valid("features", &op) {
             for &(m, n) in metrics {
-                if matches!(m, "attempts" | "success" | "failure") {
+                if matches!(m, "attempts" | "success" | "failure")
+                    || matches!(path, "dod check" | "done")
+                {
                     s.count(&op, m, n, send);
                 }
             }
         }
     }
     for &(m, n) in metrics {
+        if matches!(command, Some("dod check" | "done"))
+            && matches!(m, "request_ok" | "dod_ok" | "request_error" | "denied")
+        {
+            continue;
+        }
         if n > 0 && valid("metrics", m) {
             s.count(f, m, n, send)
         }
@@ -1150,6 +1240,13 @@ fn flush(p: &Policy, include_today: bool) -> util::Result<i32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn typed_verdict_is_not_an_exit_code_guess() {
+        assert_eq!(verdict(0, true), vec![("request_ok", 1), ("dod_ok", 1)]);
+        assert_eq!(verdict(2, true), vec![("request_ok", 1)]);
+        assert_eq!(verdict(2, false), vec![("denied", 1)]);
+        assert_eq!(verdict(1, false), vec![("request_error", 1)]);
+    }
     #[test]
     fn trial_protocol() {
         let mut s = State::default();

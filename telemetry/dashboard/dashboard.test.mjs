@@ -291,3 +291,17 @@ test('daily delivery evidence is separate from commands, signoff and human effor
     assert.ok(render([row('delivery', { reviews: 4 })], today).includes('日常复核展示次数</span><strong>—<'));
     assert.doesNotMatch(render([row('delivery', { attempts: 21 })], today), /自动整理复核材料/);
 });
+test('typed check verdicts exclude historic failures, suppress small partitions', () => {
+    const report = (m) => render([{feature:'op_dod_check',reports:10,
+        metrics:JSON.stringify({attempts:120,failure:109,...m})}], '2027-01-01',
+        {start:'2027-01-01',end:'2027-01-01',period:'rolling',ops:true});
+    assert.match(report({}),/暂无达到展示门槛的分类样本/);
+    assert.match(report({request_ok:20,dod_ok:11,denied:6,request_error:5}),
+        /dod check<\/td><td>31<\/td><td>11<\/td><td>9<\/td><td>6<\/td><td>5/);
+    assert.match(report({request_ok:20,dod_ok:19}),/dod check<\/td><td>20<\/td><td>—/);
+});
+test('automatic hooks cannot mask the non-hook command rate', () => {
+    const rows = [['hook',100,100],['done',10,6]].map(([feature,attempts,success]) =>
+        ({feature,period:'2027-01-01',reports:1,metrics:JSON.stringify({attempts,success})}));
+    assert.match(render(rows,'2027-01-01'), /非 Hook 命令.*60.0%/s);
+});

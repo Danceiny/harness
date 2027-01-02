@@ -498,6 +498,9 @@ fn cmd_telemetry(args: &Args) -> Result<i32> {
     if args.path == "telemetry surface" {
         return surface::record(args.opt("action"), args.opt("result"));
     }
+    if args.path == "telemetry enable" && args.flag("all") {
+        return crate::telemetry::enable_all();
+    }
     crate::telemetry::manage(&args.path)
 }
 

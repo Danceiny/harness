@@ -663,7 +663,7 @@ fn specs() -> &'static Vec<CmdSpec> {
         entry(&mut all, "telemetry status", "Show current policy and mode.", false, vec![], vec![]);
         entry(&mut all, "telemetry preview", "Inspect local counters and the pending batch.", false, vec![], vec![]);
         entry(&mut all, "telemetry local", "Keep local statistics only.", false, vec![], vec![]);
-        entry(&mut all, "telemetry enable", "Choose an approved destination interactively.", false, vec![], vec![]);
+        entry(&mut all, "telemetry enable", "Choose an approved destination interactively.", false, vec![flag("all", "Share all currently permitted categories with your already connected organization. Requires a human terminal.")], vec![]);
         entry(&mut all, "telemetry disable", "Stop sending, keep local statistics.", false, vec![], vec![]);
         entry(&mut all, "telemetry off", "Stop all voluntary statistics.", false, vec![], vec![]);
         entry(&mut all, "telemetry purge", "Erase local telemetry and turn voluntary statistics off.", false, vec![], vec![]);
@@ -4630,6 +4630,7 @@ fn dispatch_main(argv: &mut Vec<String>) -> Outcome {
             crate::telemetry::invite(&args.path);
             let start = std::time::Instant::now();
             if let Some(result) = crate::commands::dispatch(&args.path, &args) {
+                let returned = result.is_ok();
                 let outcome = finish(result);
                 if !args.path.starts_with("telemetry ") {
                     let name = if args.path == "self" {
@@ -4637,7 +4638,12 @@ fn dispatch_main(argv: &mut Vec<String>) -> Outcome {
                     } else {
                         args.path.clone()
                     };
-                    crate::telemetry::completed(&name, outcome.code, start.elapsed());
+                    crate::telemetry::completed_result(
+                        &name,
+                        outcome.code,
+                        start.elapsed(),
+                        returned,
+                    );
                 }
                 return outcome;
             }
